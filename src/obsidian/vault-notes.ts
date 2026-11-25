@@ -4,6 +4,7 @@ import type { NoteLookup } from "../core/mirror/apply";
 import type { MappingProfile } from "../core/mirror/profile";
 import type { PlanExecutor } from "../core/sync/types";
 import { vaultDirname } from "../vendor/kit/vault-path";
+import { ensureDir } from "../vendor/code-kit/ensure-dir";
 
 export type { PlanExecutor };
 
@@ -67,8 +68,8 @@ export class VaultNoteLookup implements NoteLookup {
     const targets = new Set<string>([...idx.values()].map((e) => e.path));
     for (const p of paths ?? []) targets.add(p);
     for (const path of targets) {
-      const file = this.app.vault.getAbstractFileByPath(path);
-      if (!(file instanceof TFile)) continue;
+      const file = this.app.vault.getFileByPath(path);
+      if (!file) continue;
       const cache = this.app.metadataCache.getFileCache(file);
       const frontmatter = cache?.frontmatter ?? {};
       const raw = await this.app.vault.cachedRead(file);
@@ -102,18 +103,11 @@ export class VaultNoteLookup implements NoteLookup {
   }
 }
 
+/** Der Ordner und seine fehlenden Eltern: `ensureDir` aus code-kit (prueft nach einem Wurf die Wirkung statt des Fehlertexts, der je nach
+ *  Obsidian-Version anders lautet). Angelegt ueber `vault.createFolder`, damit der Vault den Ordner sofort kennt; dieselbe Form wie mailstone. */
 async function ensureFolder(app: App, dir: string): Promise<void> {
   if (!dir) return;
-  let cur = "";
-  for (const part of dir.split("/").filter(Boolean)) {
-    cur = cur ? `${cur}/${part}` : part;
-    if (app.vault.getFolderByPath(cur)) continue;
-    try {
-      await app.vault.createFolder(cur);
-    } catch (e) {
-      if (!(e instanceof Error) || !e.message.includes("already exists")) throw e;
-    }
-  }
+  await ensureDir({ exists: (p) => app.vault.adapter.exists(p), mkdir: async (p) => { await app.vault.createFolder(p); } }, dir);
 }
 
 // Matches "---\n<block>\n---\n" at the very start of a document (Fallback, wenn metadataCache keinen Eintrag hat).
@@ -132,8 +126,8 @@ export function stripFrontmatter(raw: string, end: number | undefined): string {
 }
 
 function fileAt(app: App, path: string): TFile {
-  const f = app.vault.getAbstractFileByPath(path);
-  if (!(f instanceof TFile)) throw new Error(`Notiz nicht gefunden: ${path}`);
+  const f = app.vault.getFileByPath(path);
+  if (!f) throw new Error(`Notiz nicht gefunden: ${path}`);
   return f;
 }
 

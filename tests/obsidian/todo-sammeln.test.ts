@@ -20,6 +20,7 @@ function fakeApp(fm: Record<string, Record<string, unknown>>): App {
     vault: {
       getMarkdownFiles: () => dateien,
       getAbstractFileByPath: (p: string) => dateien.find((f) => f.path === p) ?? null,
+      getFileByPath: (p: string) => dateien.find((f) => f.path === p) ?? null,
     },
     metadataCache: { getFileCache: (f: TFile) => ({ frontmatter: fm[f.path] ?? {} }) },
   } as unknown as App;

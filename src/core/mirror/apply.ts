@@ -15,6 +15,7 @@ import type { Window } from "./window";
 import { upsertObject, removeObject, withSnapshot, type CollectionState, type RunInfo } from "../state/collection-state";
 import { sha256HexUtf8 } from "../../vendor/code-kit/sha256";
 import { assertNever } from "./kind";
+import { errorMessage } from "../../vendor/code-kit/error-message";
 
 export interface NoteLookup {
   byUid(uid: string, source: string, recurrenceId?: string): ExistingNote | undefined;
@@ -159,7 +160,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: obj.data, written, hash, notePath: pl.path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), at });
       }
     } catch (e) {
-      errors.push({ href: obj.href, message: e instanceof Error ? e.message : String(e) });
+      errors.push({ href: obj.href, message: errorMessage(e) });
       counts.errors++;
       // Objekt bleibt kaputt/unlesbar: kein neuer etag uebernommen, damit der naechste Lauf es
       // wieder als geaendert erkennt und erneut versucht statt es als erledigt zu betrachten.

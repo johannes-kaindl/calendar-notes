@@ -7,13 +7,10 @@ import { effectiveProfile, collectionSupports, sourceOf, type CollectionConfig, 
 import { countEventComposition } from "../state/composition";
 import { withRun, type CollectionState, type RunInfo } from "../state/collection-state";
 import type { CollectionRunResult, RunResult, SyncDeps } from "./types";
+import { errorMessage } from "../../vendor/code-kit/error-message";
 
 function zeroCounts(): RunInfo["counts"] {
   return { created: 0, updated: 0, skipped: 0, archived: 0, deleted: 0, errors: 0 };
-}
-
-function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 function errorStringOf(applyErrors: { href: string; message: string }[], execErrors: { path: string; message: string }[]): string | undefined {

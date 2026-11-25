@@ -1,4 +1,5 @@
 import { CoreError } from "../errors";
+import { escapeHtmlAttr } from "../../vendor/code-kit/html-escape";
 export const NS = {
   dav: "DAV:",
   caldav: "urn:ietf:params:xml:ns:caldav",
@@ -10,8 +11,9 @@ export const NS = {
 const XMLNS = `xmlns:d="${NS.dav}" xmlns:c="${NS.caldav}" xmlns:cr="${NS.carddav}" xmlns:cs="${NS.cs}" xmlns:ical="${NS.ical}"`;
 const HEAD = `<?xml version="1.0" encoding="utf-8"?>`;
 
+/** Text und Attributwerte im XML-Rumpf: `escapeHtmlAttr` aus code-kit (& < > " ', der Apostroph als `&#39;`, das XML wie HTML lesen). */
 export function xmlEscape(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  return escapeHtmlAttr(s);
 }
 
 const propTags = (props: string[]) => props.map((p) => `<${p}/>`).join("");

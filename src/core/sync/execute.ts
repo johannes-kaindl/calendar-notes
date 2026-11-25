@@ -6,6 +6,7 @@ import { applyDelta } from "../mirror/apply";
 import type { NotePlan } from "../mirror/plan";
 import { effectiveProfile, sourceOf, type PluginSettings } from "../settings";
 import type { SyncDeps } from "./types";
+import { errorMessage } from "../../vendor/code-kit/error-message";
 
 /** Neutrale Fehlercodes statt deutschsprachiger Strings (`src/core/**` bleibt i18n-frei) —
  *  die Obsidian-Schicht uebersetzt ueber `execute.error.<code>` (s. `obsidian/execute-i18n.ts`). */
@@ -85,7 +86,7 @@ export async function resyncObject(
     obj = await getObject(transport, href);
   } catch (e) {
     if (e instanceof DavError && e.status === 404) deleted = true;
-    else return { plans: [], error: e instanceof Error ? e.message : String(e) };
+    else return { plans: [], error: errorMessage(e) };
   }
 
   const etags = { ...state.snapshot.etags };
@@ -119,7 +120,7 @@ export async function resyncObject(
     try {
       await deps.executor.execute(plan);
     } catch (e) {
-      execErrors.push(e instanceof Error ? e.message : String(e));
+      execErrors.push(errorMessage(e));
       continue;
     }
     deps.events?.emit("changed", { path: plan.path, op: plan.op, uid: plan.uid });

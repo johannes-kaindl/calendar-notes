@@ -1,10 +1,10 @@
 {
   "sources": {
-    "obsidian-kit": { "ref": "0.108.0" },
-    "code-kit": { "ref": "0.88.0" }
+    "obsidian-kit": { "ref": "0.111.0" },
+    "code-kit": { "ref": "0.91.1" }
   },
   "targets": [
-    { "dir": "src/vendor/code-kit", "source": "code-kit", "from": "src/ts/pure", "modules": ["timeout", "sha256", "filename-template", "settings", "i18n", "busy-guard", "slug", "local-stamp", "marker-zone", "validate-input", "string-list", "frontmatter-field", "fold-case", "coded-error", "error-message", "rel-path", "ical-duration"] },
+    { "dir": "src/vendor/code-kit", "source": "code-kit", "from": "src/ts/pure", "modules": ["timeout", "sha256", "filename-template", "settings", "i18n", "busy-guard", "slug", "local-stamp", "marker-zone", "validate-input", "string-list", "frontmatter-field", "fold-case", "coded-error", "error-message", "rel-path", "ical-duration", "html-escape", "ensure-dir", "settings_schema", "num"] },
     { "dir": "src/vendor/kit", "source": "obsidian-kit", "from": "src/pure", "modules": ["frontmatter", "vault-path", "tool-provider"], "rewrite": [["../vendor/code-kit/pure/", "../code-kit/"]] },
     { "dir": "src/vendor/kit", "source": "code-kit", "from": "src/ts/pure", "modules": ["secrets", "split-list", "filename-policy", "text-window", "phone"] },
     {

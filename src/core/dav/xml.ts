@@ -1,5 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import { CoreError } from "../errors";
+import { isPlainObject } from "../../vendor/code-kit/settings_schema";
 
 export interface PropStat { status: number; props: Record<string, unknown> }
 export interface MsResponse { href: string; status?: number; propstats: PropStat[]; props: Record<string, unknown> }
@@ -80,7 +81,7 @@ export function parseMultistatus(xml: string, quelle?: string): Multistatus {
     const wo = quelle === undefined ? "" : ` to ${quelle}`;
     throw new CoreError("notMultistatus", `Response${wo} is not a DAV:multistatus (${beschreibeKoerper(xml)})`, [quelle ?? "", beschreibeKoerper(xml)]);
   }
-  const ms: Record<string, unknown> = roh !== null && typeof roh === "object" ? (roh as Record<string, unknown>) : {};
+  const ms: Record<string, unknown> = isPlainObject(roh) ? roh : {};
   const responses: MsResponse[] = [];
   const raw = (ms["response"] as unknown[] | undefined) ?? [];
   for (const r of raw) {

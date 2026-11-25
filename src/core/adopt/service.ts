@@ -8,6 +8,7 @@ import { effectiveProfile, sourceOf, type Account, type CollectionConfig, type P
 import type { SecretStore, StateStore } from "../sync/types";
 import type { ServerItem } from "./match";
 import { CoreError } from "../errors";
+import { errorMessage } from "../../vendor/code-kit/error-message";
 
 /** Strukturelle Teilmenge von `SyncDeps` (core/sync/types.ts) — jede `SyncDeps`-Instanz
  *  erfuellt dieses Interface automatisch, main.ts kann `this.deps` also direkt uebergeben,
@@ -51,7 +52,7 @@ function itemFrom(col: CollectionConfig, href: string, etag: string, raw: string
     const data = primaryEvent(parseEvents(raw));
     return data ? { item: { uid: data.uid, href, kind: "event", data, raw, etag } } : { error: "kein Master-Termin in der Serie (nur Overrides)" };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
+    return { error: errorMessage(e) };
   }
 }
 

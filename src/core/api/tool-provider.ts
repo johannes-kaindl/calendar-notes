@@ -1,6 +1,7 @@
 import type { ProviderCallOptions, ProviderResult, ProviderToolDef, ToolLang } from "../../vendor/kit/tool-provider";
 import { splitList } from "../../vendor/kit/split-list";
 import type { ApiContact, ApiError, ApiEvent, ApiPlan, ApiTargetRef, ContactsQuery, EventsQuery } from "./types";
+import { errorMessage } from "../../vendor/code-kit/error-message";
 
 /**
  * Werkzeug-Vertrag `tool-provider` (obsidian-kit 0.60): eine KLEINE Werkzeugmenge statt der 20 Kommandos
@@ -214,7 +215,7 @@ export function createToolProvider(host: ToolProviderHost): {
             return { ok: false, reason: "unknown-tool", message: `${T.unknownTool[lang]}: ${name}` };
         }
       } catch (e) {
-        return failed(e instanceof Error ? e.message : String(e));
+        return failed(errorMessage(e));
       }
     },
   };

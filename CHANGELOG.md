@@ -1,13 +1,12 @@
 # Changelog
 
-All notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html) (without a `v` prefix).
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (without a `v` prefix).
 
 ## [Unreleased]
 
 ### Changed
 - Kit pins move to obsidian-kit 0.108.0 and code-kit 0.88.0; the kit module `string-list` comes along (the schema check of `validate-input` reads its lists of names through it). No visible change: the plugin writes front matter through Obsidian itself (`processFrontMatter`), so the kit's new quoting of clock times such as `14:55` reaches no write path here.
+- Kit pins move on to obsidian-kit 0.111.0 and code-kit 0.91.1. Error texts, folder creation (vault and plugin state), the XML escaping of DAV requests (the apostrophe is now written `&#39;`, read by every XML parser like `&apos;`) and the object check use the library's functions. No visible change.
 
 ## [0.9.2] — 2026-11-24
 

@@ -344,8 +344,8 @@ export default class CalendarNotesPlugin extends Plugin {
     const failed: { path: string; message: string }[] = [];
     for (const link of links) {
       try {
-        const file = this.app.vault.getAbstractFileByPath(link.path);
-        if (!(file instanceof TFile)) throw new Error(`Notiz nicht gefunden: ${link.path}`);
+        const file = this.app.vault.getFileByPath(link.path);
+        if (!file) throw new Error(`Notiz nicht gefunden: ${link.path}`);
         await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
           Object.assign(fm, link.set);
         });

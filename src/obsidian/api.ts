@@ -30,6 +30,7 @@ import { buildCommandContext } from "./command-context";
 import { tr, trPlan, trSchema } from "./command-i18n";
 import { isMailTransport, type MailTransportRegistry } from "./plugin-host";
 import { imipLabels, type InviteRouter } from "./invite";
+import { errorMessage } from "../vendor/code-kit/error-message";
 
 /** Was `createPluginApi` braucht — main.ts baut das aus den bereits vorhandenen
  *  Plugin-Feldern (`deps`, `inviteRouter`, `mailTransports`) zusammen, s. `src/main.ts`. */
@@ -41,7 +42,7 @@ export interface PluginApiHost {
 }
 
 function toErrorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  return errorMessage(e);
 }
 
 /** Fix M8 (Review-Runde 3): ueberspringt DEAKTIVIERTE Sammlungen — deren State wird seit dem

@@ -327,7 +327,7 @@ export class CommandFlow {
       // seine ETag-Karte stuetzt. Deshalb `entries`, nicht `values`.
       for (const [hp, obj] of Object.entries(state.objects)) {
         for (const note of Object.values(obj.notes)) {
-          if (!(this.app.vault.getAbstractFileByPath(note.path) instanceof TFile)) continue;
+          if (!this.app.vault.getFileByPath(note.path)) continue;
           gesehen.add(note.path);
           out.push({
             path: note.path,
@@ -358,8 +358,8 @@ export class CommandFlow {
   }
 
   private frontmatterVon(path: string): Record<string, unknown> {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    return file instanceof TFile ? (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) : {};
+    const file = this.app.vault.getFileByPath(path);
+    return file ? (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) : {};
   }
 
   /**

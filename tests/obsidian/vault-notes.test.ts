@@ -27,6 +27,7 @@ describe("buildNoteIndex", () => {
 
 function appWithFiles(entries: { path: string; frontmatter?: Record<string, unknown>; body?: string }[]): ReturnType<typeof makeFakeApp> {
   const app = makeFakeApp();
+  app.vault.getFileByPath = (p: string) => app.vault.getAbstractFileByPath(p);
   const files = entries.map((e) => Object.assign(new TFile(e.path), { __body: e.body ?? "" }));
   const byPath = new Map(files.map((f, i) => [f.path, { file: f, fm: entries[i]!.frontmatter }]));
   app.vault.getMarkdownFiles.mockReturnValue(files);
@@ -86,6 +87,7 @@ describe("VaultNoteLookup.prime() strips frontmatter from the body (M2a-Vertrag:
   it("byPath().body excludes the YAML block, keeping only the user content", async () => {
     const raw = "---\ndav_uid: u1\ndav_source: acc/kon\n---\nHello world\n";
     const app = makeFakeApp();
+  app.vault.getFileByPath = (p: string) => app.vault.getAbstractFileByPath(p);
     const file = Object.assign(new TFile("Contacts/A.md"), { __body: raw });
     app.vault.getMarkdownFiles.mockReturnValue([file]);
     app.vault.getAbstractFileByPath.mockImplementation((path: string) => (path === file.path ? file : null));
@@ -103,6 +105,7 @@ describe("VaultNoteLookup.prime() strips frontmatter from the body (M2a-Vertrag:
   it("without a frontmatterPosition (no cache entry), falls back to stripping the --- block via regex", async () => {
     const raw = "---\ndav_uid: u1\ndav_source: acc/kon\n---\nHello world\n";
     const app = makeFakeApp();
+  app.vault.getFileByPath = (p: string) => app.vault.getAbstractFileByPath(p);
     const file = Object.assign(new TFile("Contacts/A.md"), { __body: raw });
     app.vault.getMarkdownFiles.mockReturnValue([file]);
     app.vault.getAbstractFileByPath.mockImplementation((path: string) => (path === file.path ? file : null));
@@ -116,6 +119,7 @@ describe("VaultNoteLookup.prime() strips frontmatter from the body (M2a-Vertrag:
   it("prime() + userContent(): a note with only a dav block and no user text yields empty user content (delete:trash bleibt erreichbar)", async () => {
     const raw = "---\ndav_uid: u1\ndav_source: acc/kon\n---\n%% dav:begin %%\nsome managed content\n%% dav:end %%\n";
     const app = makeFakeApp();
+  app.vault.getFileByPath = (p: string) => app.vault.getAbstractFileByPath(p);
     const file = Object.assign(new TFile("Contacts/A.md"), { __body: raw });
     app.vault.getMarkdownFiles.mockReturnValue([file]);
     app.vault.getAbstractFileByPath.mockImplementation((path: string) => (path === file.path ? file : null));
@@ -144,6 +148,7 @@ function fileVaultApp(initialContent: Record<string, string>): { app: any; conte
   const app: any = {
     vault: {
       getAbstractFileByPath: (p: string) => files.get(p) ?? null,
+      getFileByPath: (p: string) => files.get(p) ?? null,
       process: async (file: TFile, fn: (d: string) => string) => {
         const cur = contents.get(file.path) ?? "";
         const out = fn(cur);
@@ -194,10 +199,12 @@ function loggingApp(opts: { existing?: Record<string, unknown> } = {}): { app: a
   const app: any = {
     vault: {
       getFolderByPath: (p: string) => (folders.has(p) ? {} : null),
+      adapter: { exists: async (p: string) => folders.has(p) || files.has(p) },
       createFolder: async (p: string) => { calls.push({ fn: "createFolder", args: [p] }); folders.add(p); },
       create: async (path: string, body: string) => { calls.push({ fn: "create", args: [path, body] }); const f = new TFile(path); files.set(path, f); return f; },
       process: async (file: TFile, fn: (d: string) => string) => { const out = fn(""); calls.push({ fn: "process", args: [file.path, out] }); return out; },
       getAbstractFileByPath: (p: string) => files.get(p) ?? null,
+      getFileByPath: (p: string) => files.get(p) ?? null,
     },
     fileManager: {
       processFrontMatter: async (file: TFile, fn: (fm: Record<string, unknown>) => void) => {

@@ -3,6 +3,7 @@ import { secretIdFor as kitSecretIdFor } from "../vendor/kit/secrets";
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
 import type { SchedulingInfo } from "./dav/scheduling";
 import type { SecretStore } from "./sync/types";
+import { isPlainObject } from "../vendor/code-kit/settings_schema";
 
 export interface Account {
   id: string;
@@ -196,7 +197,7 @@ function normalizeCollections(raw: unknown, accountIds: Set<string>, profileIds:
 }
 
 export function normalizeSettings(raw: unknown): PluginSettings {
-  const r = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const r = isPlainObject(raw) ? raw : {};
   const profiles = normalizeProfiles(r["profiles"]);
   const accounts = normalizeAccounts(r["accounts"]);
   const accountIds = new Set(accounts.map((a) => a.id));

@@ -1,5 +1,6 @@
 import { emptyState, parseState, type CollectionState } from "../core/state/collection-state";
 import type { StateStore } from "../core/sync/types";
+import { ensureDir } from "../vendor/code-kit/ensure-dir";
 
 export type { StateStore };
 
@@ -37,7 +38,7 @@ export function adapterStateStore(adapter: MinimalDataAdapter, pluginDir: string
       }
     },
     async save(state: CollectionState): Promise<void> {
-      if (!(await adapter.exists(dir))) await adapter.mkdir(dir);
+      await ensureDir(adapter, dir);
       await adapter.write(pathFor(state.source), JSON.stringify(state));
     },
     async remove(source: string): Promise<void> {
