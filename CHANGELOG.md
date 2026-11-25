@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - Kit pins move to obsidian-kit 0.108.0 and code-kit 0.88.0; the kit module `string-list` comes along (the schema check of `validate-input` reads its lists of names through it). No visible change: the plugin writes front matter through Obsidian itself (`processFrontMatter`), so the kit's new quoting of clock times such as `14:55` reaches no write path here.
-- Kit pins move on to obsidian-kit 0.111.0 and code-kit 0.91.1. Error texts, folder creation (vault and plugin state), the XML escaping of DAV requests (the apostrophe is now written `&#39;`, read by every XML parser like `&apos;`) and the object check use the library's functions. No visible change.
+- Kit pins move on to obsidian-kit 0.111.0 and code-kit 0.91.1. Error texts, folder creation (vault and plugin state), the XML escaping of DAV requests (the apostrophe is now written `&#39;`, read by every XML parser like `&apos;`) and the object check use the library's functions. No visible change. Before releasing: the integration test against Radicale (`npm run test:integration`) has not run since the apostrophe change.
 
 ## [0.9.2] — 2026-11-24
 
