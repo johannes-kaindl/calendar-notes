@@ -1,41 +1,22 @@
 # Aufnahme-Vertrag — README-Bilder
 
-Dieser Ordner soll die Bilder halten, die `README.md` und `README.de.md` einbetten. Diese
-Datei ist der **Vertrag** dafür: welche Bilder es geben soll, was jedes zeigen muss, in
-welcher Klasse es steht — und wie man sie reproduzierbar aufnimmt. Aufnahme über
-`scripts/shots.ts` (`npm run shots`), Prüfung über `readme_lint.py`
-(`npm run shots:check`).
+Dieser Ordner soll die Bilder halten, die `README.md` und `README.de.md` einbetten. Diese Datei ist der **Vertrag** dafür: welche Bilder es geben soll, was jedes zeigen muss, in welcher Klasse es steht — und wie man sie reproduzierbar aufnimmt. Aufnahme über `scripts/shots.ts` (`npm run shots`), Prüfung über `readme_lint.py` (`npm run shots:check`).
 
 ## Status
 
-**Aufnahme gefahren am 2026-08-23** (`npm run shots`, fünf Bilder, `npm run shots:check` ohne
-Befund). Beide READMEs binden die Bilder per absoluter GitHub-Raw-URL ein
-(`raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/…`) — die URL
-trägt erst, sobald das GitHub-Remote existiert (Handover „Erst-Release"); bis dahin sind die
-Bilder lokal unter `docs/images/` vorhanden.
+**Aufnahme gefahren am 2026-08-23** (`npm run shots`, fünf Bilder, `npm run shots:check` ohne Befund). Beide READMEs binden die Bilder per absoluter GitHub-Raw-URL ein (`raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/…`) — die URL trägt erst, sobald das GitHub-Remote existiert (Handover „Erst-Release"); bis dahin sind die Bilder lokal unter `docs/images/` vorhanden.
 
-Was die erste Aufnahme gelehrt hat (beides im Rezept verdrahtet): Discovery + aktivierte
-Sammlungen sind Voraussetzung für vier der fünf Bilder, und der deklarative Settings-Tab
-zeigt den Stand des letzten `update()` — wer `plugin.settings` am Tab vorbei setzt, muss
-`settingTab.update()` nachziehen. Zwischen den Bildern schließt das Rezept offene Modals. Modals werden bei 584 CSS-px
-Breite aufgenommen und deshalb mit `width="584"` eingebettet (`image-scale`).
+Was die erste Aufnahme gelehrt hat (beides im Rezept verdrahtet): Discovery + aktivierte Sammlungen sind Voraussetzung für vier der fünf Bilder, und der deklarative Settings-Tab zeigt den Stand des letzten `update()` — wer `plugin.settings` am Tab vorbei setzt, muss `settingTab.update()` nachziehen. Zwischen den Bildern schließt das Rezept offene Modals. Modals werden bei 584 CSS-px Breite aufgenommen und deshalb mit `width="584"` eingebettet (`image-scale`).
 
 ## Voraussetzung für den Lauf
 
-⚠️ **Vor dem Quit koordinieren — Obsidian ist geteilte Infrastruktur.** Dieses Rezept
-braucht den frischen Start (ein Bild pro Start, jeder Lauf hinterlässt Zustand); Mitnutzen ist
-hier keine Alternative. Aber Obsidian ist Single-Instance: der Quit trifft die Instanz, an der
-möglicherweise eine andere Session arbeitet, und zerstört deren Zustand. Der eigene Lauf ist
-danach sauber grün; der Schaden fällt nicht auf.
+⚠️ **Vor dem Quit koordinieren — Obsidian ist geteilte Infrastruktur.** Dieses Rezept braucht den frischen Start (ein Bild pro Start, jeder Lauf hinterlässt Zustand); Mitnutzen ist hier keine Alternative. Aber Obsidian ist Single-Instance: der Quit trifft die Instanz, an der möglicherweise eine andere Session arbeitet, und zerstört deren Zustand. Der eigene Lauf ist danach sauber grün; der Schaden fällt nicht auf.
 
 ```bash
 lsof -nP -iTCP:9222 -sTCP:LISTEN >/dev/null && echo "belegt — erst fragen, wem"
 ```
 
-Hört der Port, hängt jemand dran: **erst fragen, dann quitten.** ⚠️ Und die Prüfung ersetzt die
-Frage nicht — sie zeigt aktive CDP-Treiber, aber nicht, wer ein Fenster offen hält oder auf den
-Port wartet; am 2026-08-30 hätte sie einen zwei Stunden alten Reindex nicht gezeigt, denn der
-hing an Ollama, nicht am Port.
+Hört der Port, hängt jemand dran: **erst fragen, dann quitten.** ⚠️ Und die Prüfung ersetzt die Frage nicht — sie zeigt aktive CDP-Treiber, aber nicht, wer ein Fenster offen hält oder auf den Port wartet; am 2026-08-30 hätte sie einen zwei Stunden alten Reindex nicht gezeigt, denn der hing an Ollama, nicht am Port.
 
 ```bash
 # STAGING_VAULTS_DIR steht in ~/.zshenv (Ort: obsidian-plugins/AGENTS.md § Staging-Vaults).
@@ -50,16 +31,11 @@ npm run shots -- --port <port>                       # nimmt alle fünf Bilder a
 npm run shots:check                                  # gleicht Vertrag ↔ Dateien ↔ README ab
 ```
 
-Der Treiber startet für die Dauer des Laufs sein eigenes Radicale (Port 5299, getrennt von
-`scripts/dav-server.ts`s Standardport 5232 und dem GUI-Smoke-Port 5298, damit kein
-parallel laufender Server kollidiert) und stoppt es im `finally`. Fixture-Quelle ist
-`fixtures/vault/` — dasselbe Vault, das auch `scripts/gui-smoke.ts --setup` baut (s. dort
-„README-Screenshots" im Verwendungs-Abschnitt).
+Der Treiber startet für die Dauer des Laufs sein eigenes Radicale (Port 5299, getrennt von `scripts/dav-server.ts`s Standardport 5232 und dem GUI-Smoke-Port 5298, damit kein parallel laufender Server kollidiert) und stoppt es im `finally`. Fixture-Quelle ist `fixtures/vault/` — dasselbe Vault, das auch `scripts/gui-smoke.ts --setup` baut (s. dort „README-Screenshots" im Verwendungs-Abschnitt).
 
 ## Konventionen
 
-Verbindlich ist der workspace-weite Bild-Standard in `_docs/readme/readme-spec.json`
-(`images`-Block). Kurzfassung:
+Verbindlich ist der workspace-weite Bild-Standard in `_docs/readme/readme-spec.json` (`images`-Block). Kurzfassung:
 
 | Klasse | Einbettung | Grenze |
 |---|---|---|
@@ -67,9 +43,7 @@ Verbindlich ist der workspace-weite Bild-Standard in `_docs/readme/readme-spec.j
 | `feature` | `width="820"` | H/B ≤ 1.6 |
 | `detail` | Vorschaubild `width="380"`, verlinkt auf die Vollauflösung | keine Höhengrenze |
 
-Aufnahme bei 1200 px Breite, Thumbs 380 px unter `thumbs/`. Einbettung ausschließlich per
-`<img width="…">` (nie `![](…)`), absolute Raw-URLs, Alt-Text Pflicht. Budget: PNG ≤ 400 KB,
-GIF ≤ 2 MB, Ordner ≤ 5 MB.
+Aufnahme bei 1200 px Breite, Thumbs 380 px unter `thumbs/`. Einbettung ausschließlich per `<img width="…">` (nie `![](…)`), absolute Raw-URLs, Alt-Text Pflicht. Budget: PNG ≤ 400 KB, GIF ≤ 2 MB, Ordner ≤ 5 MB.
 
 ## Die Bilder
 
@@ -83,23 +57,11 @@ GIF ≤ 2 MB, Ordner ≤ 5 MB.
 
 ## UI-Strings (verbatim aus `src/i18n/strings.ts`)
 
-- Settings-Gruppen: **Accounts** · **Collections** · **Profiles** · **Sync** · **Actions**
-  (DE: **Konten** · **Sammlungen** · **Profile** · **Synchronisation** · **Aktionen**)
-- Konto-Zeile: **Test connection & find collections** · „No password stored on this device
-  yet." (DE: **Verbindung testen & Sammlungen finden**)
-- Adoption: **Adopt existing notes** · **Adopt all sure matches** · Spalten **Server entry**
-  / **Note** / **Reason / confidence** / **Action**
-- Befehle (Palette, EN): **Sync all collections** · **Preview sync (dry run)** ·
-  **Sync one collection…** · **Adopt existing notes…** · **Create mapping profile from
-  active note** · **Change event/contact…** · **Create event…** · **Create contact…** ·
-  **Undo last change** · **Write hand edits to the server**
+- Settings-Gruppen: **Accounts** · **Collections** · **Profiles** · **Sync** · **Actions** (DE: **Konten** · **Sammlungen** · **Profile** · **Synchronisation** · **Aktionen**)
+- Konto-Zeile: **Test connection & find collections** · „No password stored on this device yet." (DE: **Verbindung testen & Sammlungen finden**)
+- Adoption: **Adopt existing notes** · **Adopt all sure matches** · Spalten **Server entry** / **Note** / **Reason / confidence** / **Action**
+- Befehle (Palette, EN): **Sync all collections** · **Preview sync (dry run)** · **Sync one collection…** · **Adopt existing notes…** · **Create mapping profile from active note** · **Change event/contact…** · **Create event…** · **Create contact…** · **Undo last change** · **Write hand edits to the server**
 
 ## Fixture
 
-`fixtures/vault/` (s. `fixtures/vault/README.md`) — dasselbe Fixture wie beim GUI-Smoke,
-bewusst nicht dupliziert: eine Pallas-ähnliche Struktur (Kontakte/Termine) plus generische
-`Events/`/`Contacts/`-Ordner für die Standard-Profile. Server-Gegenstück:
-`fixtures/radicale/` (drei Termine — `simple-1`, `allday-1`, `rec-1` — samt Kontakten),
-gestartet über `scripts/dav-server.ts::startRadicale`. **Nichts Privates:** Namen und
-Adressen im Fixture sind generisch (s. `fixtures/vault/notes/Pallas/…/Alex Aguado.md`,
-`ADAC.md` — Platzhalter, keine echten Kontakte).
+`fixtures/vault/` (s. `fixtures/vault/README.md`) — dasselbe Fixture wie beim GUI-Smoke, bewusst nicht dupliziert: eine Pallas-ähnliche Struktur (Kontakte/Termine) plus generische `Events/`/`Contacts/`-Ordner für die Standard-Profile. Server-Gegenstück: `fixtures/radicale/` (drei Termine — `simple-1`, `allday-1`, `rec-1` — samt Kontakten), gestartet über `scripts/dav-server.ts::startRadicale`. **Nichts Privates:** Namen und Adressen im Fixture sind generisch (s. `fixtures/vault/notes/Pallas/…/Alex Aguado.md`, `ADAC.md` — Platzhalter, keine echten Kontakte).
