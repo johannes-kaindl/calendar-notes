@@ -39,7 +39,7 @@ npm run smoke:gui -- --keep                      # erzeugten Zustand NICHT zurü
 
 `--setup` baut den Vault einmalig aus dem Fixture (`fixtures/vault/`) — danach wird bei offenem Fenster automatisch `app:reload` ausgelöst und auf die Rückkehr des Fensters gewartet. Jeder `--section`-Lauf legt sein eigenes Konto (`acc-smoke`) + drei Sammlungen gegen das eigene Radicale an, snapshotet Vault-Notizen + Plugin-Settings + State-Dateien VOR jeder Änderung und stellt sie im `finally` wieder her (außer `--keep`) — unabhängig davon, ob die Prüfpunkte grün oder rot waren.
 
-⚠️ **Nie gegen das `10_Pallas`-Fenster laufen lassen** — der Treiber schreibt Testdaten und Server-Zugangsdaten in das Fenster, das über `--vault` (Default `calendar-notes`) ausgewählt wird; mehrere offene Vault-Fenster erzwingen eine eindeutige Auswahl (`Cdp.attach`/`attachTo` brechen sonst ab).
+⚠️ **Nie gegen das eigene Arbeits-Vault-Fenster laufen lassen** — der Treiber schreibt Testdaten und Server-Zugangsdaten in das Fenster, das über `--vault` (Default `calendar-notes`) ausgewählt wird; mehrere offene Vault-Fenster erzwingen eine eindeutige Auswahl (`Cdp.attach`/`attachTo` brechen sonst ab).
 
 ## Prüfpunkte
 
@@ -197,7 +197,7 @@ npm run smoke:gui -- --keep                      # erzeugten Zustand NICHT zurü
 
 `--setup` baut den Vault einmalig aus dem Fixture (`fixtures/vault/`) — danach wird bei offenem Fenster automatisch `app:reload` ausgelöst und auf die Rückkehr des Fensters gewartet. Jeder `--section`-Lauf legt sein eigenes Konto (`acc-smoke`) + drei Sammlungen gegen das eigene Radicale an, snapshotet Vault-Notizen + Plugin-Settings + State-Dateien VOR jeder Änderung und stellt sie im `finally` wieder her (außer `--keep`) — unabhängig davon, ob die Prüfpunkte grün oder rot waren.
 
-⚠️ **Nie gegen das `10_Pallas`-Fenster laufen lassen** — der Treiber schreibt Testdaten und Server-Zugangsdaten in das Fenster, das über `--vault` (Default `calendar-notes`) ausgewählt wird; mehrere offene Vault-Fenster erzwingen eine eindeutige Auswahl (`Cdp.attach`/`attachTo` brechen sonst ab).
+⚠️ **Nie gegen das eigene Arbeits-Vault-Fenster laufen lassen** — der Treiber schreibt Testdaten und Server-Zugangsdaten in das Fenster, das über `--vault` (Default `calendar-notes`) ausgewählt wird; mehrere offene Vault-Fenster erzwingen eine eindeutige Auswahl (`Cdp.attach`/`attachTo` brechen sonst ab).
 
 ## Prüfpunkte
 
@@ -329,7 +329,7 @@ Erster Lauf des getrackten CDP-Treibers (`scripts/gui-smoke.ts`, Skill `gui-smok
 ##### Umgebung
 
 - Obsidian **1.13.7**, macOS (Darwin 25.6.0), Debug-Port `9222`.
-- Staging-Vault: `~/StagingVaults/calendar-notes` (`STAGING_VAULTS_DIR` war ungesetzt — Treiber-Default `$HOME/StagingVaults/calendar-notes` griff, per Hinweiszeile angesagt). Fenster-Titel: „calendar-notes“; das `10_Pallas`-Fenster wurde zu keinem Zeitpunkt angefasst oder in den Vordergrund geholt (kein `--focus` in diesem Lauf, P8 entsprechend nicht gefahren).
+- Staging-Vault: `~/StagingVaults/calendar-notes` (`STAGING_VAULTS_DIR` war ungesetzt — Treiber-Default `$HOME/StagingVaults/calendar-notes` griff, per Hinweiszeile angesagt). Fenster-Titel: „calendar-notes“; das eigene Arbeits-Vault-Fenster wurde zu keinem Zeitpunkt angefasst oder in den Vordergrund geholt (kein `--focus` in diesem Lauf, P8 entsprechend nicht gefahren).
 - Deployte Plugin-Version: HEAD `bbd9fe0` — „fix(obsidian,adopt): Adoption — Fehlschläge pro Notiz behandeln, kaputte Server-Objekte sichtbar machen" (der parallele Agent hatte seine Adoption-Änderungen zu diesem Zeitpunkt bereits committet; `npm run build` + `OBSIDIAN_PLUGIN_DIR=.../calendar-notes npm run deploy` liefen gegen genau diesen Stand).
 - Radicale auf Port **5298** (eigener, vom Treiber gestarteter Server aus `fixtures/radicale/`; das produktive Radicale auf 5232 aus einer früheren manuellen Session war zu diesem Zeitpunkt gestoppt und wurde nicht berührt).
 
@@ -352,7 +352,7 @@ Fenster ist zurueck.
 
 (Die Log-Zeile „Notizen aus docs/images/fixture/notes“ ist eine feste Textkonstante aus `tools/obsidian-cdp/vault.ts`, die ursprünglich für den Screenshot-Treiber-Pfad formuliert wurde — tatsächlich kopiert wurde `fixtures/vault/notes`, verifiziert per Verzeichnis-Diff nach dem Lauf.)
 
-Verifiziert nach dem Setup: `find $VAULT -not -path '*/.obsidian/*'` zeigt `Welcome.md`, `Contacts/_index.md`, `Events/_index.md`, `Pallas/50_Ressourcen/10_Reference/10_Kontakte/{Alex Aguado.md,ADAC.md}`, `Pallas/30_Chronos/70_Termine/10_Anstehend/2026-09-01 Zahnärztin.md`.
+Verifiziert nach dem Setup: `find $VAULT -not -path '*/.obsidian/*'` zeigt `Welcome.md`, `Contacts/_index.md`, `Events/_index.md`, `Gewachsen/Kontakte/{Alex Aguado.md,ADAC.md}`, `Gewachsen/Termine/Anstehend/2026-09-01 Zahnärztin.md`.
 
 ##### Schritt 2 — `--section generic`
 
@@ -418,7 +418,7 @@ Commit `14e4506` — „fix(adopt): Review-Runde 2 — Kandidaten-Regel & Termin
 
 ##### Umgebung
 
-- Obsidian **1.13.7**, macOS, Debug-Port `9222`, Fenster „calendar-notes" (unverändert gegenüber Lauf 1). `10_Pallas`-Fenster erneut zu keinem Zeitpunkt angefasst, kein `Page.bringToFront`, kein `--focus`.
+- Obsidian **1.13.7**, macOS, Debug-Port `9222`, Fenster „calendar-notes" (unverändert gegenüber Lauf 1). Das eigene Arbeits-Vault-Fenster erneut zu keinem Zeitpunkt angefasst, kein `Page.bringToFront`, kein `--focus`.
 - `git log --oneline -3` vor dem Lauf: `14e4506` (Matcher-Fix) auf `9d60bb1` (dieser Treiber) auf `bbd9fe0`.
 - `npm run build` + `OBSIDIAN_PLUGIN_DIR=~/StagingVaults/calendar-notes/.obsidian/plugins/calendar-notes npm run deploy` liefen gegen `14e4506`.
 - Plugin **nicht** per Vault-Reload neu geladen, sondern gezielt per `app.plugins.disablePlugin("calendar-notes")` / `enablePlugin("calendar-notes")` über ein kurzlebiges, nicht getracktes Hilfsskript (per esbuild gebündelt, nach Gebrauch gelöscht) — Ausgabe: `Reload: vorher-Version=0.1.0, danach geladen=true`. Vault blieb dabei unverändert (kein `buildVault`/`--setup`-Aufruf).
@@ -476,7 +476,7 @@ Aufräumen erneut per Diff verifiziert — Vault, Settings, State-Dateien nach b
 
 ##### Umgebung
 
-- Gleiches Setup wie Lauf 1/2: Obsidian **1.13.7** (macOS, Debug-Port `9222`), Staging-Vault `~/StagingVaults/calendar-notes`, Fenster-Titel „calendar-notes“; das `10_Pallas`-Fenster wurde nicht angefasst.
+- Gleiches Setup wie Lauf 1/2: Obsidian **1.13.7** (macOS, Debug-Port `9222`), Staging-Vault `~/StagingVaults/calendar-notes`, Fenster-Titel „calendar-notes“; das eigene Arbeits-Vault-Fenster wurde nicht angefasst.
 - Deployte Plugin-Version: `npm run build` + `OBSIDIAN_PLUGIN_DIR=~/StagingVaults/calendar-notes/.obsidian/plugins/calendar-notes npm run deploy` gegen HEAD `a957d12` (Fix-Welle: Notice-Rejection nicht mehr verschluckt, `countTypeExcluded` im Adoptions-Modal, `loadCandidateNotes` ohne toten `body`-Read, `CollectionSuggestModal` mit eigenem Placeholder, `url`-Synonym in `EVENT_SYNONYMS`, GUI-Smoke-Treiber P8/P3b/P5 gehärtet). Plugin neu geladen per `app.plugins.disablePlugin("calendar-notes")` + `enablePlugin(...)` im laufenden Fenster (kein `app:reload`, kein Fensterwechsel) — kein `--focus` in diesem Lauf, P8 entsprechend nicht gefahren.
 - Radicale auf Port **5298** (eigener, vom Treiber gestarteter Server).
 
@@ -516,7 +516,7 @@ Radicale gestoppt.
 4/4 Pruefpunkte gruen.
 ```
 
-Nach beiden Schritten per Diff verifiziert: Vault (`find $VAULT -not -path '*/.obsidian/*'`) wieder exakt auf dem `--setup`-Stand (`Welcome.md`, `Contacts/_index.md`, `Events/_index.md`, `Pallas/50_Ressourcen/10_Reference/10_Kontakte/{Alex Aguado.md,ADAC.md}`, `Pallas/30_Chronos/70_Termine/10_Anstehend/2026-09-01 Zahnärztin.md`), `data.json` wieder `{accounts:[],collections:[]}` mit den zwei Default-Profilen (keine Nachwirkung der Adoptions-Profile).
+Nach beiden Schritten per Diff verifiziert: Vault (`find $VAULT -not -path '*/.obsidian/*'`) wieder exakt auf dem `--setup`-Stand (`Welcome.md`, `Contacts/_index.md`, `Events/_index.md`, `Gewachsen/Kontakte/{Alex Aguado.md,ADAC.md}`, `Gewachsen/Termine/Anstehend/2026-09-01 Zahnärztin.md`), `data.json` wieder `{accounts:[],collections:[]}` mit den zwei Default-Profilen (keine Nachwirkung der Adoptions-Profile).
 
 ##### Zusammenfassung (Lauf 3)
 
@@ -618,7 +618,7 @@ Full protocol of M1–M3: § "GUI-Smoke Baseline — 2026-08-22" above.
 
 #### Lauf 2 (nach Fix-Runde 1 — dieser Commit)
 
-Obsidian 1.13.7, macOS, Staging-Vault `~/StagingVaults/calendar-notes`, Fenster frisch über `obsidian://open?vault=calendar-notes` geöffnet (kein anderes Vault-Fenster gleichzeitig offen — insbesondere NICHT `10_Pallas`, per `curl http://127.0.0.1:9222/json` vor jedem Lauf geprüft). Build+Deploy vorab:
+Obsidian 1.13.7, macOS, Staging-Vault `~/StagingVaults/calendar-notes`, Fenster frisch über `obsidian://open?vault=calendar-notes` geöffnet (kein anderes Vault-Fenster gleichzeitig offen — insbesondere NICHT das eigene Arbeits-Vault, per `curl http://127.0.0.1:9222/json` vor jedem Lauf geprüft). Build+Deploy vorab:
 
 ```bash
 npm run build
@@ -670,7 +670,7 @@ Radicale gestoppt.
 
 #### Lauf 3 (nach Review-Runde 3 — dieser Commit)
 
-Whole-Branch-Review (1 Critical, 1 Important, 8 Minors) auf Commit `2b81195` — Fix-Commit s. Git-Log. Kein struktureller Smoke-Befund in dieser Runde (C1/I1/M1–M9 sind reine Unit-Test-/Code-Fixes, keiner davon aendert den GUI-Smoke-Pfad); Lauf 3 bestaetigt nur, dass keine Regression eingeschlichen ist. Obsidian 1.13.7, macOS, Staging-Vault `~/StagingVaults/calendar-notes`, Fenster frisch offen (per `curl :9222/json` vor jedem Lauf geprueft: nie `10_Pallas`), Plugin per `disablePlugin`/`enablePlugin` neu geladen (`commands().length` = 21, `version` = 1).
+Whole-Branch-Review (1 Critical, 1 Important, 8 Minors) auf Commit `2b81195` — Fix-Commit s. Git-Log. Kein struktureller Smoke-Befund in dieser Runde (C1/I1/M1–M9 sind reine Unit-Test-/Code-Fixes, keiner davon aendert den GUI-Smoke-Pfad); Lauf 3 bestaetigt nur, dass keine Regression eingeschlichen ist. Obsidian 1.13.7, macOS, Staging-Vault `~/StagingVaults/calendar-notes`, Fenster frisch offen (per `curl :9222/json` vor jedem Lauf geprueft: nie das eigene Arbeits-Vault), Plugin per `disablePlugin`/`enablePlugin` neu geladen (`commands().length` = 21, `version` = 1).
 
 ```bash
 npm run build

@@ -110,11 +110,11 @@ const SECRET_WEG = (idAusdruck: string): string =>
 // eigenem `import.meta.url`, s. Kommentar dort) — hier reicht HERE direkt als Repo-Wurzel.
 const REPO_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)));
 
-const ALEX_PATH = "Pallas/50_Ressourcen/10_Reference/10_Kontakte/Alex Aguado.md";
-const ADAC_PATH = "Pallas/50_Ressourcen/10_Reference/10_Kontakte/ADAC.md";
-const ZAHN_PATH = "Pallas/30_Chronos/70_Termine/10_Anstehend/2026-09-01 Zahnärztin.md";
-const KONTAKTE_FOLDER = "Pallas/50_Ressourcen/10_Reference/10_Kontakte";
-const ANSTEHEND_FOLDER = "Pallas/30_Chronos/70_Termine/10_Anstehend";
+const ALEX_PATH = "Gewachsen/Kontakte/Alex Aguado.md";
+const ADAC_PATH = "Gewachsen/Kontakte/ADAC.md";
+const ZAHN_PATH = "Gewachsen/Termine/Anstehend/2026-09-01 Zahnärztin.md";
+const KONTAKTE_FOLDER = "Gewachsen/Kontakte";
+const ANSTEHEND_FOLDER = "Gewachsen/Termine/Anstehend";
 
 // Soll-Liste (Nenner) ueber ALLE Abschnitte; die ID ist Teil des Namens (`kurz` der Bilanz zeigt sie
 // in der Rot-Zeile). Ein Lauf misst nur die Punkte seines Abschnitts, `sollFuer` liefert den Nenner.
@@ -306,6 +306,9 @@ async function pruneNewState(cdp: Cdp, before: string[]): Promise<void> {
 }
 
 // ── Konto + Discovery (P2) ──────────────────────────────────────────────────
+/** Rueckwaerts-Fenster des Abgleichs im Smoke: weit genug, dass feste Fixture-Daten nie herausfallen. */
+const FIXTURE_PAST_DAYS = 36500;
+
 async function seedAccount(cdp: Cdp, radicale: RunningServer): Promise<void> {
   await cdp.evaluate(`
     const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
@@ -316,7 +319,9 @@ async function seedAccount(cdp: Cdp, radicale: RunningServer): Promise<void> {
       username: ${JSON.stringify(radicale.user)},
       secretId: ${JSON.stringify(SECRET_ID)},
     };
-    plugin.settings = { ...plugin.settings, accounts: [...plugin.settings.accounts, account] };
+    // Die Fixture-Termine tragen feste Daten (September 2026). Mit dem Standardfenster (90 Tage zurueck) fielen sie seit dem
+    // 30.11.2026 aus dem Abgleich und sieben Punkte wurden rot; der Lauf weitet das Fenster, Aufraeumen stellt die Settings zurueck.
+    plugin.settings = { ...plugin.settings, sync: { ...plugin.settings.sync, pastDays: ${FIXTURE_PAST_DAYS} }, accounts: [...plugin.settings.accounts, account] };
     await plugin.saveSettings();
     app.secretStorage.setSecret(${JSON.stringify(SECRET_ID)}, ${JSON.stringify(radicale.pass)});
     return true;
@@ -1862,7 +1867,7 @@ async function main(): Promise<void> {
       `Kein Fenster fuer Vault "${vault}" auf Port ${port} gefunden. Pruefen:\n` +
         `  - Obsidian laeuft mit --remote-debugging-port=${port}\n` +
         `  - Der Staging-Vault ist als Fenster offen (ggf. window.electron.ipcRenderer.sendSync("vault-open", <pfad>, false) aus einem ANDEREN Fenster)\n` +
-        `  - NICHT das 10_Pallas-Fenster verwenden — dieser Treiber schreibt Testdaten.`,
+        `  - NICHT das eigene Arbeits-Vault verwenden — dieser Treiber schreibt Testdaten.`,
     );
     process.exitCode = 1;
     return;

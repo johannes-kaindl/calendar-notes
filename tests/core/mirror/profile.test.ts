@@ -41,12 +41,12 @@ describe("fmKeyFor / managedKeys", () => {
 describe("validateProfile", () => {
   it("accepts a default and a Pallas-like profile", () => {
     expect(validateProfile(defaultEventProfile()).ok).toBe(true);
-    const pallas = { ...defaultContactProfile(), id: "pallas-kontakte", name: "Pallas Kontakte", folder: "50_Ressourcen/10_Reference/10_Kontakte", uidField: "vcard_uid",
+    const pallas = { ...defaultContactProfile(), id: "pallas-kontakte", name: "Pallas Kontakte", folder: "Gewachsen/Kontakte", uidField: "vcard_uid",
       fields: { ...defaultContactProfile().fields, tel_cell: "mobil", tel_home: "telefon", org: "organisation", title: "rolle", adr: "adresse", url: "website" },
       onCreate: { type: "👤 Kontakt", status: "3-evergreen 🌿", up: "[[10_Kontakte]]" } };
     const r = validateProfile(pallas);
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.profile.folder).toBe("50_Ressourcen/10_Reference/10_Kontakte");
+    if (r.ok) expect(r.profile.folder).toBe("Gewachsen/Kontakte");
   });
   it("normalizes folder slashes", () => {
     const r = validateProfile({ ...defaultContactProfile(), folder: "/Kontakte/" });

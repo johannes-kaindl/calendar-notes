@@ -7,9 +7,9 @@ und für README-Screenshots.
 
 - **`notes/`** — Markdown-Dateien für das Staging-Vault, darunter:
   - `Welcome.md` — Willkommens-Notiz
-  - `Pallas/` — Pallas-ähnliche Beispielstruktur mit Kontakten und Terminen
-    - `50_Ressourcen/10_Reference/10_Kontakte/` — Kontakt-Notizen (z. B. Alex Aguado, ADAC)
-    - `30_Chronos/70_Termine/10_Anstehend/` — Termin-Notizen (z. B. Zahnärztin-Termin)
+  - `Gewachsen/` — Beispielstruktur eines gewachsenen Vaults mit Kontakten und Terminen
+    - `Kontakte/` — Kontakt-Notizen (z. B. Alex Aguado, ADAC)
+    - `Termine/Anstehend/` — Termin-Notizen (z. B. Zahnärztin-Termin)
   - `Contacts/` und `Events/` — generische Struktur-Platzhalter
 
 - **`obsidian/`** — Obsidian-Vault-Konfiguration:

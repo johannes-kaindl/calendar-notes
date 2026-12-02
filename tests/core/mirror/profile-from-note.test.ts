@@ -19,7 +19,7 @@ describe("suggestProfileFromNote — contact", () => {
   };
 
   it("maps the Pallas contact synonyms onto server fields", () => {
-    const { profile, mapped, unmapped } = suggestProfileFromNote("contact", frontmatter, { folder: "50_Ressourcen/10_Reference/10_Kontakte", name: "Pallas Kontakte", rand });
+    const { profile, mapped, unmapped } = suggestProfileFromNote("contact", frontmatter, { folder: "Gewachsen/Kontakte", name: "Pallas Kontakte", rand });
     expect(mapped).toEqual({ org: "organisation", title: "rolle", email: "email", tel_home: "telefon", tel_cell: "mobil", adr: "adresse" });
     expect(unmapped).toEqual([]);
     expect(profile.fields.org).toBe("organisation");

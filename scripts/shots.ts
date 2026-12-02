@@ -103,7 +103,8 @@ async function seedAccount(cdp: Cdp, radicale: RunningServer): Promise<void> {
       username: ${JSON.stringify(radicale.user)},
       secretId: ${JSON.stringify(SECRET_ID)},
     };
-    plugin.settings = { ...plugin.settings, accounts: [...plugin.settings.accounts, account] };
+    // Feste Fixture-Daten (September 2026): das Standardfenster von 90 Tagen zurueck liesse die Termine herausfallen.
+    plugin.settings = { ...plugin.settings, sync: { ...plugin.settings.sync, pastDays: 36500 }, accounts: [...plugin.settings.accounts, account] };
     await plugin.saveSettings();
     app.secretStorage.setSecret(${JSON.stringify(SECRET_ID)}, ${JSON.stringify(radicale.pass)});
     return true;
@@ -138,9 +139,9 @@ async function wirePallasForAdoption(cdp: Cdp): Promise<string> {
   return cdp.evaluate<string>(`
     const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
     const alex = app.vault.getAbstractFileByPath(
-      "Pallas/50_Ressourcen/10_Reference/10_Kontakte/Alex Aguado.md");
+      "Gewachsen/Kontakte/Alex Aguado.md");
     const zahn = app.vault.getAbstractFileByPath(
-      "Pallas/30_Chronos/70_Termine/10_Anstehend/2026-09-01 Zahnärztin.md");
+      "Gewachsen/Termine/Anstehend/2026-09-01 Zahnärztin.md");
     if (!alex || !zahn) throw new Error("Pallas-Fixture-Notizen fehlen — --setup gelaufen?");
     await plugin.createProfileFromNote("contact", alex);
     await plugin.createProfileFromNote("event", zahn);
