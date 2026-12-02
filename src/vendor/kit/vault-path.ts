@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.111.0, src/pure/vault-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/pure/vault-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vault-relative Pfade fügen und zerlegen — obsidian-frei, in Node testbar (PROF-OBS-03/04).
  *  Genau die drei Rechnungen, die im Ausgabe-Pfad jedes Export-Plugins vorkommen: Ordner
  *  normalisieren, Ordner + Dateiname fügen, Elternordner eines fertigen Pfads bestimmen.
@@ -44,6 +44,7 @@
  *  ankommt (jedes Repo hat dafür sein eigenes `sanitizeBase`/`sanitizeFilename`, das
  *  getrennt behandelt wird). `joinVaultPath` ist deshalb KEIN Ersatz für das Säubern.
  */
+import { foldCase } from "../code-kit/fold-case";
 
 /** Vault-Ordner ohne Slash-Rauschen: Backslashes werden zu `/`, Mehrfach-Slashes kollabiert,
  *  führende und schließende Slashes fallen weg. `null`/`undefined`/`""` und jede reine
@@ -87,4 +88,19 @@ export function joinVaultPath(dir: string | null | undefined, file: string): str
 export function vaultDirname(path: string): string {
   const i = path.lastIndexOf("/");
   return i < 0 ? "" : path.slice(0, i);
+}
+
+/** Ist `path` die Ordnernotiz seines Elternordners, also eine Notiz, die wie ihr Ordner heißt (`Projekt/Projekt.md`)? Eine Konvention von Obsidian-Vaults, deshalb hier und nicht in code-kit (Schichtfrage: ck38b, Welle 38).
+ *
+ *  Regel: Pfad an `/` zerlegen; weniger als zwei Teile (Vault-Wurzel, kein Ordner darüber) → `false`. Der Dateiname verliert ein abschließendes `.md` (Groß/klein egal), jede andere Endung bleibt am Namen (`Projekt/Projekt.canvas` → `false`); ein leerer Name (`a/.md`, `/.md`) → `false`. Sonst vergleicht `foldCase` (code-kit: NFC, dann lower, upper, lower) Datei- und Ordnernamen, so wie ein Dateisystem ohne Groß/klein und ohne Normalform vergleicht (macOS liefert Namen oft in NFD).
+ *
+ *  Grenzen: Ein Pfad ohne Endung zählt wie mit `.md` (`Projekt/Projekt` → `true`); der Aufrufer reicht Dateipfade, ein Ordner `Projekt/Projekt` wäre sonst auch eine Ordnernotiz. **ß:** `foldCase` macht `ß`, `ẞ`, `ss` und `SS` zu einem Schlüssel, `Straße/STRASSE.md` ist also eine Ordnernotiz. Ob APFS (macOS) und NTFS (Windows) diese beiden Namen ebenso als gleich ansehen, ist ungemessen; die Wahl folgt dem Kit-Schlüssel für Dateisystem-Namen (`folder-scope`), nicht einer Messung.
+ *
+ *  Herkunft: koda-agent `src/core/tools/list.ts:37` (bestes Exemplar: NFC, Leer-Ausschluss, Wurzel-Ausschluss), vault-rag `src/template_matcher.ts:92` (ohne NFC und ohne Leer-Ausschluss: `/.md` wäre dort `true`, beides Drift). */
+export function isFolderNote(path: string): boolean {
+  const parts = path.split("/");
+  if (parts.length < 2) return false;   // Wurzel; mit dem `?? ""` unten gleichwertig (Mutant `< 1` bleibt grün, gemessen), steht für die Lesbarkeit der Regel
+  const file = (parts[parts.length - 1] ?? "").replace(/\.md$/i, "");
+  if (file === "") return false;
+  return foldCase(file) === foldCase(parts[parts.length - 2] ?? "");
 }

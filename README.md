@@ -4,7 +4,7 @@
 
 **Mirror CalDAV events and tasks and CardDAV contacts as notes in your vault — the server stays the source of truth, and every change back to it goes through an explicit command.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/calendar-notes?label=release)](https://github.com/johannes-kaindl/calendar-notes/releases) ![Obsidian](https://img.shields.io/badge/obsidian-1.13.0%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/calendar-notes?label=release)](https://github.com/johannes-kaindl/calendar-notes/releases) ![Obsidian](https://img.shields.io/badge/obsidian-1.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 <p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/event-note.png" width="820" alt="A mirrored event note in reading view: frontmatter with type, dav_uid, dav_source, dav_etag, dav_state, title, start, end, all_day, online and rrule"></p>
 
@@ -24,7 +24,7 @@ Calendars, tasks and contacts usually live on a server you never see from inside
 
 ## Requirements
 
-- **Obsidian 1.13.0 or newer**, desktop or mobile (`isDesktopOnly` is not set).
+- **Obsidian 1.15.1 or newer**, desktop or mobile (`isDesktopOnly` is not set).
 - **A CalDAV/CardDAV server reachable over HTTPS** with Basic Auth — mailbox.org or Nextcloud are the intended targets; the plugin has been tested end-to-end against [Radicale](https://radicale.org) and follows the same standards (RFC 4791/6352/6578) those two servers implement, but neither has been verified live yet. Report a mismatch as an issue.
 - Nothing else. There is no telemetry and no third-party service beyond the DAV server and, optionally, a mail plugin you register yourself.
 

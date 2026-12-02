@@ -1,4 +1,4 @@
-// vendored from code-kit@0.91.1, src/ts/pure/frontmatter-field.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/frontmatter-field.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-letterhead@e500827 src/core/frontmatter.ts:63-84 (`norm`, `buildFmIndex`, `getField`), lifted and extended (Welle 36, h1, order 3 of the
 // hypertext-exporter design, spec sections 7.2, 7.3, 10, 14). Second carrier: epub-exporter src/core/frontmatter.ts (`ALIASES`, `pick`), which reads
 // the exact key only and therefore does not find `Titel` or `chapter title`; it stays as it is until the breadth moves it.
@@ -26,6 +26,7 @@
 // Pure, no import of a host, no I/O, never throws on user input; every regular expression is one character class in one pass (linear).
 
 import { foldCase } from "./fold-case";
+import { hasPlainPrototype } from "./is-record";
 
 /** A frontmatter object indexed by folded top-level key. Opaque: build it with {@link buildFmIndex}. */
 export type FmIndex = Readonly<Record<string, unknown>>;
@@ -42,16 +43,10 @@ export function normFieldKey(key: unknown): string {
   return typeof key === "string" ? foldCase(key).replace(/[\s_-]+/g, "") : "";
 }
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-}
-
 /** Index a note's top-level keys by {@link normFieldKey}. A value that is not a plain object (`null`, a string, an array) is an empty note. */
 export function buildFmIndex(fm: unknown): FmIndex {
   const idx: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-  if (isPlainObject(fm)) {
+  if (hasPlainPrototype(fm)) {
     for (const k of Object.keys(fm)) idx[normFieldKey(k)] = fm[k];
   }
   INDEXES.add(idx);
@@ -61,7 +56,7 @@ export function buildFmIndex(fm: unknown): FmIndex {
 const isSet = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
 
 function child(obj: unknown, segment: string): unknown {
-  if (!isPlainObject(obj)) return undefined;
+  if (!hasPlainPrototype(obj)) return undefined;
   let found: unknown;
   for (const k of Object.keys(obj)) if (normFieldKey(k) === segment) found = obj[k];
   return found;
@@ -106,4 +101,14 @@ export function readField(source: unknown, field: string, aliases: readonly stri
   if (Array.isArray(aliases)) names.push(...(aliases as readonly unknown[]));
   names.push(field);
   return getField(idx, names as string[]);
+}
+
+const TRUE_WORDS: ReadonlySet<string> = new Set(["true", "ja", "yes", "1"]);
+
+/** Whether a frontmatter value means "yes": the boolean `true`, the number `1` and the texts `true`, `ja`, `yes`, `1` (blanks around are ignored, case is folded with
+ *  {@link foldCase}). Everything else is no: `false`, `0`, `2`, `"nein"`, `"jaja"`, `""`, `null`, arrays and objects (`["ja"]` is a list, not a yes). Never throws.
+ *  Fits `FolderTreeOptions.isExcluded` and any switch field a user types by hand. Origin: hypertext-exporter `src/core/set.ts:31` (`isTrueValue`, private),
+ *  lifted unchanged in behaviour (Welle 40, ck40a, order 27). */
+export function isTrueValue(value: unknown): boolean {
+  return value === true || value === 1 || (typeof value === "string" && TRUE_WORDS.has(foldCase(value.trim())));
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.111.0, src/pure/tool-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.116.0, src/pure/tool-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vertrag `tool-provider` — ein Plugin bietet seine Fähigkeiten als LLM-Werkzeuge an, ein Wirt mit
  *  Agenten-Loop (koda-agent, später vault-crews) montiert sie, statt sie nachzubauen. Stern statt Netz:
  *  N Anbieter, 2 Wirte, ein Vertrag. Muster `pure/endpoint-source.ts`: EINE Quelle, der Anbieter
@@ -56,6 +56,7 @@
  *  Fehler sind Werte, nie Ausnahmen — der Wirt glaubt das aber nicht: `callProviderTool` fängt, was
  *  ein fremdes Plugin trotzdem wirft. */
 import { errorMessage } from "../code-kit/error-message";
+import { isRecord } from "../code-kit/is-record";
 
 export const TOOL_PROVIDER_API_VERSION = 1;
 
@@ -113,10 +114,6 @@ export interface ToolProviderApi {
   tools(opts?: { lang?: ToolLang }): ProviderToolDef[];
   /** Führt ein Werkzeug aus. Wirft nie: erwartbare Zustände und unbrauchbare Argumente sind Werte. */
   executeTool(name: string, args: Record<string, unknown>, opts?: ProviderCallOptions): Promise<ProviderResult>;
-}
-
-function isRecord(x: unknown): x is Record<string, unknown> {
-  return typeof x === "object" && x !== null && !Array.isArray(x);
 }
 
 type DefField = "name" | "description" | "parameters" | "writes";

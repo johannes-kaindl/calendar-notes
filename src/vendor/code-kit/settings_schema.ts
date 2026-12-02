@@ -1,4 +1,4 @@
-// vendored from code-kit@0.91.1, src/ts/pure/settings_schema.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/settings_schema.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Validierender Settings-Merge (**geschlossene Welt**) — das Ergebnis hat GENAU die
  *  Schlüssel von `defaults`, und jedes Feld ist entweder ein geprüfter Wert aus `raw` oder
  *  der Default. `data.json` liegt im Vault des Nutzers: handeditiert, von einem
@@ -51,6 +51,7 @@
  *    (das Ergebnis ändert sich nicht) und in einem zweiten Commit entfallen. */
 
 import { clampInt } from "./num";
+import { hasPlainPrototype, isRecord } from "./is-record";
 
 /** Prüft EIN Feld. Bekommt den ROHEN Wert (`unknown`, direkt aus `data.json`) und den
  *  Default des Feldes; liefert den gültigen Wert.
@@ -66,22 +67,21 @@ export type SettingsSchema<T> = { readonly [K in keyof T]?: FieldCheck<T[K]> };
 /** `typeof null === "object"` — die Null-Prüfung ist der eigentliche Punkt hier.
  *  Arrays zählen NICHT als Plain-Object.
  *
+ *  **Seit Welle 39 ein Alias von {@link isRecord} aus `./is-record`** (dort der Vertrag und
+ *  die Grenzen; derselbe Rumpf, kein Verhaltenswechsel für die Plugins, die ihn in Welle 38
+ *  vendort haben). Neuer Code ruft `isRecord`. Der Name ist irreführend: trotz „plain“ prüft
+ *  er keinen Prototyp; das enge Prädikat heißt `hasPlainPrototype`.
+ *
  *  Lag byte-nah dupliziert in `local-image-generator/src/core/settings.ts` und
  *  `apple-health/src/main.ts`; als Prädikat für `check()` gedacht (`sectionsCollapsed`,
  *  `collapsed`). Bewusst eine reine Laufzeit-Prüfung ohne Prototyp-Vergleich: sie
  *  beurteilt `JSON.parse`-Ausgabe, und die hat nie einen fremden Prototyp. */
-export function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === "object" && !Array.isArray(v);
-}
+export const isPlainObject: (v: unknown) => v is Record<string, unknown> = isRecord;
 
 /** Nur ein *echtes* Plain-Object wird vom Klon nachgebaut. Strenger als
  *  {@link isPlainObject}, und zwar mit Absicht: was der Klon nicht erkennt, reicht er
  *  unangetastet durch, statt eine Date/Map in ein leeres `{}` zu verwandeln. */
-function isRebuildable(v: unknown): v is Record<string, unknown> {
-  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-}
+const isRebuildable = hasPlainPrototype;
 
 /** Baut Arrays und Plain-Objects rekursiv neu auf; alles andere bleibt, wie es ist. */
 function cloneValue(value: unknown): unknown {

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.91.1, src/ts/pure/validate-input.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.97.0, src/ts/pure/validate-input.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Checks a tool call's arguments against the JSON Schema that describes the tool — a small subset of it (flat, and nested objects since
  *  order 12, see below), and an honest one: what it does not judge it can name ({@link unsupportedSchemaKeywords}).
  *
@@ -48,7 +48,8 @@
  *    field's name (else the first) is the one that is checked. Nothing is renamed or copied: read the value afterwards with
  *    `readField(note, name, aliases)`, the aliases being the ones the schema lists.
  *  - `futureValues: { live: "valid from version 2" }` on a string field: a value that is not in `enum` but is named there gets that
- *    sentence in its message (code `not-in-enum` as ever): "an unknown VALUE of a known key is an error that says from which version it holds".
+ *    sentence in its message, under the code `not-yet` (until 0.96.0 it was `not-in-enum` and a caller had to search the English message for
+ *    "is not available yet"; the message is unchanged): "an unknown VALUE of a known key is an error that says from which version it holds".
  *  - `unknownFields: "warn"` (option): an unknown key is an issue with `severity: "warning"` instead of an error, at every level; a
  *    reader of a newer version stays readable. `validateInput` then returns the warnings next to `ok: true` (`warnings`, only when there are some).
  *  Depth is limited to 32 levels (`too-deep`), so a hostile input cannot overflow the stack.
@@ -58,6 +59,7 @@
 
 import { normFieldKey } from "./frontmatter-field";
 import { isStringList } from "./string-list";
+import { isRecord } from "./is-record";
 
 export type StringFormat = "date-time" | "date" | "email" | "uri" | "multiline";
 
@@ -93,7 +95,7 @@ export interface ObjectSchema {
 }
 
 export type IssueCode =
-  | "not-object" | "missing" | "unknown-field" | "type" | "too-short" | "not-in-enum" | "format"
+  | "not-object" | "missing" | "unknown-field" | "type" | "too-short" | "not-in-enum" | "not-yet" | "format"
   | "below-minimum" | "above-maximum" | "unsupported-type" | "bad-schema" | "one-of" | "duplicate-key" | "too-deep";
 
 /** One problem. `path` is `field`, `field[2]`, `sections[2].overview[0]` or `""` (the input itself, or the schema). `message` is `path: text`.
@@ -112,7 +114,6 @@ export interface ValidateOptions {
   unknownFields?: "reject" | "ignore" | "warn";
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A schema value as text for a message: a string as it is, anything else as JSON (`undefined` when it has none). */
 const show = (v: unknown): string => {
   try { return typeof v === "string" ? v : JSON.stringify(v) ?? "undefined"; } catch { return typeof v; } // BigInt, cycles, a throwing toJSON
@@ -156,7 +157,7 @@ interface Ctx { unknown: UnknownMode }
 /** What is wrong with an object schema's own keywords (not with its fields), as text, or `null`. The texts of the first three are the ones the flat root always gave. */
 function objectSchemaProblem(s: Record<string, unknown>): string | null {
   const props = s["properties"] ?? {};
-  if (!isObj(props)) return "properties must be an object";
+  if (!isRecord(props)) return "properties must be an object";
   const required: unknown = s["required"] ?? [];
   if (!isStringList(required)) return "required must be a list of names";
   // A required name the schema does not list can never be satisfied in reject mode and is a lie in ignore mode (it would
@@ -170,7 +171,7 @@ function objectSchemaProblem(s: Record<string, unknown>): string | null {
     if (lost.length > 0) return `exactlyOne names a field that is not in properties: ${[...new Set(lost)].join(", ")}`;
   }
   for (const [name, def] of Object.entries(props)) {
-    if (isObj(def) && def["aliases"] !== undefined && !isStringList(def["aliases"])) return `aliases of ${name} must be a list of names`;
+    if (isRecord(def) && def["aliases"] !== undefined && !isStringList(def["aliases"])) return `aliases of ${name} must be a list of names`;
   }
   return null;
 }
@@ -189,7 +190,7 @@ function checkObject(path: string, s: Record<string, unknown>, input: Record<str
   // Which field a key is: its exact name, else (only for a field that lists `aliases`) its name or an alias, tolerant of case, `_`, `-`.
   const byNorm = new Map<string, string>();
   for (const [name, def] of Object.entries(props)) {
-    if (!isObj(def) || !Array.isArray(def["aliases"])) continue;
+    if (!isRecord(def) || !Array.isArray(def["aliases"])) continue;
     for (const a of [name, ...(def["aliases"] as unknown[])]) {
       const n = normFieldKey(a);
       if (n !== "" && !byNorm.has(n)) byNorm.set(n, name);
@@ -242,7 +243,7 @@ function checkObject(path: string, s: Record<string, unknown>, input: Record<str
 
 /** A nested object schema is checked for its own keywords first; a broken one is one `bad-schema` at its place. */
 function checkNested(path: string, schema: unknown, value: Record<string, unknown>, out: ValidationIssue[], ctx: Ctx, depth: number): void {
-  const s = isObj(schema) ? schema : {};
+  const s = isRecord(schema) ? schema : {};
   const problem = objectSchemaProblem(s);
   if (problem !== null) { out.push({ path, code: "bad-schema", message: `${path}: schema: ${problem}` }); return; }
   checkObject(path, s, value, out, ctx, depth + 1);
@@ -250,7 +251,7 @@ function checkNested(path: string, schema: unknown, value: Record<string, unknow
 
 function checkField(path: string, schema: unknown, value: unknown, out: ValidationIssue[], ctx: Ctx, depth: number): void {
   const add = (code: IssueCode, text: string): void => { out.push({ path, code, message: `${path}: ${text}` }); };
-  const s = isObj(schema) ? schema : {};
+  const s = isRecord(schema) ? schema : {};
   switch (s["type"]) {
     case "string": {
       if (typeof value !== "string") { add("type", "must be a string"); return; }
@@ -259,8 +260,8 @@ function checkField(path: string, schema: unknown, value: unknown, out: Validati
       const en = s["enum"];
       if (Array.isArray(en) && !en.includes(value)) {
         const future = s["futureValues"];
-        const note = isObj(future) && Object.hasOwn(future, value) ? future[value] : undefined;
-        if (typeof note === "string") add("not-in-enum", `"${value}" is not available yet (${note}); must be one of [${en.map(show).join(", ")}]`);
+        const note = isRecord(future) && Object.hasOwn(future, value) ? future[value] : undefined;
+        if (typeof note === "string") add("not-yet", `"${value}" is not available yet (${note}); must be one of [${en.map(show).join(", ")}]`);
         else add("not-in-enum", `must be one of [${en.map(show).join(", ")}]`);
       }
       const fp = formatProblem(s["format"], value);
@@ -280,7 +281,7 @@ function checkField(path: string, schema: unknown, value: unknown, out: Validati
       if (typeof value !== "boolean") add("type", "must be a boolean");
       return;
     case "object":
-      if (!isObj(value)) { add("type", "must be an object"); return; }
+      if (!isRecord(value)) { add("type", "must be an object"); return; }
       checkNested(path, s, value, out, ctx, depth);
       return;
     case "array": {
@@ -290,7 +291,7 @@ function checkField(path: string, schema: unknown, value: unknown, out: Validati
       const alts: unknown[] = Array.isArray(items) ? items : [items];
       if (alts.length === 0) { add("unsupported-type", "items must not be an empty list"); return; }
       for (const alt of alts) {
-        const t = isObj(alt) ? alt["type"] : undefined;
+        const t = isRecord(alt) ? alt["type"] : undefined;
         if (t !== "string" && t !== "object") { add("unsupported-type", `unsupported schema type "${show(t)}" in items`); return; }
       }
       const asString = alts.find((a) => (a as Record<string, unknown>)["type"] === "string") as Record<string, unknown> | undefined;
@@ -303,7 +304,7 @@ function checkField(path: string, schema: unknown, value: unknown, out: Validati
         if (typeof item === "string" && asString) {
           const fp = formatProblem(asString["format"], item);
           if (fp !== null) out.push({ path: p, code: "format", message: `${p}: ${fp}` });
-        } else if (isObj(item) && asObject) {
+        } else if (isRecord(item) && asObject) {
           checkNested(p, asObject, item, out, ctx, depth);
         } else {
           out.push({ path: p, code: "type", message: `${p}: must be ${wanted}` });
@@ -319,11 +320,11 @@ function checkField(path: string, schema: unknown, value: unknown, out: Validati
 /** The problems of an input against a schema; an empty list means valid. See {@link validateInput}. */
 export function inputIssues(schema: ObjectSchema, input: unknown, opts: ValidateOptions | null = {}): ValidationIssue[] {
   const bad = (text: string): ValidationIssue[] => [{ path: "", code: "bad-schema", message: `schema: ${text}` }];
-  if (!isObj(schema)) return bad("must be an object");
+  if (!isRecord(schema)) return bad("must be an object");
   if (schema.type !== undefined && schema.type !== "object") return bad('type must be "object"');
   const problem = objectSchemaProblem(schema);
   if (problem !== null) return bad(problem);
-  if (!isObj(input)) return [{ path: "", code: "not-object", message: "input is not an object" }];
+  if (!isRecord(input)) return [{ path: "", code: "not-object", message: "input is not an object" }];
   const out: ValidationIssue[] = [];
   const mode = opts?.unknownFields;
   checkObject("", schema, input, out, { unknown: mode === "ignore" || mode === "warn" ? mode : "reject" }, 0);
@@ -361,7 +362,7 @@ const FIELD_KEYWORDS: Record<string, readonly string[]> = {
  *  mounts tools from a third party calls this once per tool and decides: refuse, warn, or check that part itself. Silent
  *  gaps are the point — an argument the schema constrains and nobody checks passes as valid. */
 export function unsupportedSchemaKeywords(schema: unknown): string[] {
-  if (!isObj(schema)) return ["schema"];
+  if (!isRecord(schema)) return ["schema"];
   const found: string[] = [];
   for (const k of Object.keys(schema)) {
     if (ANNOTATIONS.has(k) || k === "type" || k === "properties" || k === "required" || k === "exactlyOne") continue;
@@ -373,14 +374,14 @@ export function unsupportedSchemaKeywords(schema: unknown): string[] {
   if (schema["exactlyOne"] !== undefined && !isStringList(schema["exactlyOne"])) found.push("exactlyOne");
   const props = schema["properties"];
   if (props !== undefined) {
-    if (!isObj(props)) found.push("properties");
+    if (!isRecord(props)) found.push("properties");
     else for (const [name, f] of Object.entries(props)) fieldGaps(`properties.${name}`, f, found, 0);
   }
   return found.sort();
 }
 
 function fieldGaps(path: string, f: unknown, found: string[], depth: number): void {
-  if (!isObj(f)) { found.push(path); return; }
+  if (!isRecord(f)) { found.push(path); return; }
   if (depth > MAX_DEPTH) { found.push(`${path}.depth`); return; }
   const type = f["type"];
   const known = typeof type === "string" && Object.hasOwn(FIELD_KEYWORDS, type) ? FIELD_KEYWORDS[type] : undefined;
@@ -395,13 +396,13 @@ function fieldGaps(path: string, f: unknown, found: string[], depth: number): vo
   if (type === "string" && f["format"] !== undefined && !(typeof f["format"] === "string" && FORMATS.has(f["format"]))) found.push(`${path}.format=${show(f["format"])}`);
   if (f["aliases"] !== undefined && !isStringList(f["aliases"])) found.push(`${path}.aliases`);
   const future = f["futureValues"];
-  if (future !== undefined && !(isObj(future) && Object.values(future).every((v) => typeof v === "string"))) found.push(`${path}.futureValues`);
+  if (future !== undefined && !(isRecord(future) && Object.values(future).every((v) => typeof v === "string"))) found.push(`${path}.futureValues`);
   if (type === "object") {
     if (f["required"] !== undefined && !isStringList(f["required"])) found.push(`${path}.required`);
     if (f["exactlyOne"] !== undefined && !isStringList(f["exactlyOne"])) found.push(`${path}.exactlyOne`);
     const props = f["properties"];
     if (props !== undefined) {
-      if (!isObj(props)) found.push(`${path}.properties`);
+      if (!isRecord(props)) found.push(`${path}.properties`);
       else for (const [name, g] of Object.entries(props)) fieldGaps(`${path}.properties.${name}`, g, found, depth + 1);
     }
   }
@@ -412,7 +413,7 @@ function fieldGaps(path: string, f: unknown, found: string[], depth: number): vo
     if (alts.length === 0) found.push(`${path}.items`);
     alts.forEach((alt, i) => {
       const at = Array.isArray(items) ? `${path}.items[${i}]` : `${path}.items`;
-      if (!isObj(alt)) { found.push(at); return; }
+      if (!isRecord(alt)) { found.push(at); return; }
       if (alt["type"] === "object") { fieldGaps(at, alt, found, depth + 1); return; }
       if (alt["type"] !== "string") found.push(`${at}.type=${show(alt["type"])}`);
       for (const k of Object.keys(alt)) if (k !== "type" && k !== "format" && !ANNOTATIONS.has(k)) found.push(`${at}.${k}`);
@@ -428,9 +429,9 @@ function fieldGaps(path: string, f: unknown, found: string[], depth: number): vo
  *  at all is a free field and does not count. calendar-notes builds the same form without this check.
  *  Never throws, for a malformed schema either (it is no choice field). */
 export function emptyChoiceField(schema: ObjectSchema): string | null {
-  const props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
+  const props = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
   for (const [name, field] of Object.entries(props)) {
-    if (isObj(field) && field["type"] === "string" && Array.isArray(field["enum"]) && field["enum"].length === 0) return name;
+    if (isRecord(field) && field["type"] === "string" && Array.isArray(field["enum"]) && field["enum"].length === 0) return name;
   }
   return null;
 }
@@ -444,11 +445,11 @@ export function emptyChoiceField(schema: ObjectSchema): string | null {
  *
  *  Origin: mailstone `src/core/commands/schema.ts`. Never throws; `null` for a schema that is no object. */
 export function predeterminedInput(schema: ObjectSchema): Record<string, unknown> | null {
-  if (!isObj(schema)) return null; // a schema nobody can read decides nothing
-  const props = isObj(schema.properties) ? schema.properties : {};
+  if (!isRecord(schema)) return null; // a schema nobody can read decides nothing
+  const props = isRecord(schema.properties) ? schema.properties : {};
   const out: [string, unknown][] = [];
   for (const [name, field] of Object.entries(props)) {
-    if (!isObj(field) || field["type"] !== "string" || !Array.isArray(field["enum"]) || field["enum"].length !== 1) return null;
+    if (!isRecord(field) || field["type"] !== "string" || !Array.isArray(field["enum"]) || field["enum"].length !== 1) return null;
     out.push([name, field["enum"][0]]);
   }
   return Object.fromEntries(out);

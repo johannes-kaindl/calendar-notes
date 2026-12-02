@@ -4,7 +4,7 @@
 
 **Spiegelt CalDAV-Termine, CalDAV-Aufgaben und CardDAV-Kontakte als Notizen im Vault — der Server bleibt die Wahrheit, und jede Änderung zurück auf den Server läuft über ein explizites Kommando.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE) [![Doku: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/calendar-notes?label=release)](https://github.com/johannes-kaindl/calendar-notes/releases) ![Obsidian](https://img.shields.io/badge/obsidian-1.13.0%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE) [![Doku: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/calendar-notes?label=release)](https://github.com/johannes-kaindl/calendar-notes/releases) ![Obsidian](https://img.shields.io/badge/obsidian-1.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 Die Bilder zeigen die englische Oberfläche.
 
@@ -25,7 +25,7 @@ Kalender, Aufgaben und Kontakte liegen normalerweise auf einem Server, den man a
 
 ## Voraussetzungen
 
-- **Obsidian 1.13.0 oder neuer**, Desktop oder Mobil (`isDesktopOnly` ist nicht gesetzt).
+- **Obsidian 1.15.1 oder neuer**, Desktop oder Mobil (`isDesktopOnly` ist nicht gesetzt).
 - **Ein per HTTPS erreichbarer CalDAV-/CardDAV-Server** mit Basic Auth — mailbox.org oder Nextcloud sind die vorgesehenen Ziele; getestet ist das Plugin Ende-zu-Ende gegen [Radicale](https://radicale.org) und folgt denselben Standards (RFC 4791/6352/6578), die auch die beiden anderen Server implementieren — live verifiziert ist das bei keinem der beiden bisher. Eine Abweichung gerne als Issue melden.
 - Sonst nichts. Keine Telemetrie, kein Fremddienst außer dem konfigurierten DAV-Server und, falls genutzt, dem selbst registrierten Mail-Transport.
 

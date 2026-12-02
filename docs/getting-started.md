@@ -4,7 +4,7 @@ This walks you from the install to your first mirrored event note: an account, t
 
 ## 1. Install
 
-*Settings* → *Community plugins* → *Browse* → search for **Calendar and Contact Notes** → *Install* → *Enable*. For the other ways see the [Install section of the README](https://github.com/johannes-kaindl/calendar-notes/blob/main/README.md#install). Obsidian 1.13.0 or newer is required.
+*Settings* → *Community plugins* → *Browse* → search for **Calendar and Contact Notes** → *Install* → *Enable*. For the other ways see the [Install section of the README](https://github.com/johannes-kaindl/calendar-notes/blob/main/README.md#install). Obsidian 1.15.1 or newer is required.
 
 ## 2. Add an account
 

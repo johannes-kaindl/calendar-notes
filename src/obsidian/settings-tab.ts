@@ -1,6 +1,6 @@
-// Deklarative Settings — `minAppVersion` ist bereits 1.13.0 (manifest.json), deshalb OHNE
+// Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
-// Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der 1.13-Floor trägt; der Store-Scanner
+// Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
 // markiert ein zusätzliches `display()` bei vorhandenem `getSettingDefinitions()` sogar als
 // Warnung — `obsidianmd/settings-tab/no-deprecated-display`). Bedingte Zeilen werden
 // WEGGELASSEN, nicht per `visible` versteckt. `settingBodyHost` bleibt im Einsatz — nicht für
