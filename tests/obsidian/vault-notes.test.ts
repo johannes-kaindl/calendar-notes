@@ -191,15 +191,23 @@ describe("vaultPlanExecutor update: body-only Overwrite darf die eben geschriebe
   });
 });
 
-function loggingApp(opts: { existing?: Record<string, unknown> } = {}): { app: any; calls: Call[] } {
+/** Der Adapter wie auf macOS: ohne `sensitive` zählt die Schreibung nicht. */
+function loggingApp(opts: { existing?: Record<string, unknown>; folders?: string[] } = {}): { app: any; calls: Call[] } {
   const calls: Call[] = [];
-  const folders = new Set<string>();
+  const folders = new Set<string>(opts.folders ?? []);
   const files = new Map<string, TFile>();
   for (const path of Object.keys(opts.existing ?? {})) files.set(path, new TFile(path));
+  const find = (set: Iterable<string>, p: string) => [...set].find((x) => x.toLowerCase() === p.toLowerCase());
+  const childrenOf = (set: Iterable<string>, parent: string) => [...set].filter((x) => (x.includes("/") ? x.slice(0, x.lastIndexOf("/")) : "/") === parent);
   const app: any = {
     vault: {
+      configDir: ".obsidian",
       getFolderByPath: (p: string) => (folders.has(p) ? {} : null),
-      adapter: { exists: async (p: string) => folders.has(p) || files.has(p) },
+      adapter: {
+        exists: async (p: string, sensitive?: boolean) => (sensitive ? folders.has(p) || files.has(p) : find(folders, p) !== undefined || find(files.keys(), p) !== undefined),
+        stat: async (p: string) => (find(folders, p) !== undefined ? { type: "folder" } : find(files.keys(), p) !== undefined ? { type: "file" } : null),
+        list: async (parent: string) => ({ folders: childrenOf(folders, parent), files: childrenOf(files.keys(), parent) }),
+      },
       createFolder: async (p: string) => { calls.push({ fn: "createFolder", args: [p] }); folders.add(p); },
       create: async (path: string, body: string) => { calls.push({ fn: "create", args: [path, body] }); const f = new TFile(path); files.set(path, f); return f; },
       process: async (file: TFile, fn: (d: string) => string) => { const out = fn(""); calls.push({ fn: "process", args: [file.path, out] }); return out; },
@@ -230,6 +238,26 @@ describe("vaultPlanExecutor", () => {
       { fn: "create", args: ["Contacts/Sub/A.md", "body"] },
       { fn: "processFrontMatter", args: ["Contacts/Sub/A.md", { dav_uid: "u1" }] },
     ]);
+  });
+
+  it("create: a folder that already exists in other casing is reused, the note goes into it", async () => {
+    const { app, calls } = loggingApp({ folders: ["Contacts"] });
+    await vaultPlanExecutor(app).execute({ op: "create", path: "contacts/A.md", uid: "u1", frontmatter: {}, body: "body", written: {}, hash: "h" });
+    expect(calls.filter((c) => c.fn === "createFolder")).toEqual([]);
+    expect(calls.find((c) => c.fn === "create")?.args[0]).toBe("Contacts/A.md");
+  });
+
+  it("create: a file in the way of the folder fails the plan instead of writing next to it", async () => {
+    const { app, calls } = loggingApp({ existing: { Contacts: {} } });
+    await expect(vaultPlanExecutor(app).execute({ op: "create", path: "Contacts/A.md", uid: "u1", frontmatter: {}, body: "body", written: {}, hash: "h" })).rejects.toThrow("Contacts");
+    expect(calls).toEqual([]);
+  });
+
+  it("create: a note in the vault root needs no folder", async () => {
+    const { app, calls } = loggingApp();
+    await vaultPlanExecutor(app).execute({ op: "create", path: "A.md", uid: "u1", frontmatter: {}, body: "body", written: {}, hash: "h" });
+    expect(calls.find((c) => c.fn === "create")?.args[0]).toBe("A.md");
+    expect(calls.filter((c) => c.fn === "createFolder")).toEqual([]);
   });
 
   it("update without body does not call process", async () => {

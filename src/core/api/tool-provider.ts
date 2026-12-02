@@ -2,6 +2,7 @@ import type { ProviderCallOptions, ProviderResult, ProviderToolDef, ToolLang } f
 import { splitList } from "../../vendor/kit/split-list";
 import type { ApiContact, ApiError, ApiEvent, ApiPlan, ApiTargetRef, ContactsQuery, EventsQuery } from "./types";
 import { errorMessage } from "../../vendor/code-kit/error-message";
+import { summarizeList } from "../../vendor/code-kit/list-summary";
 
 /**
  * Werkzeug-Vertrag `tool-provider` (obsidian-kit 0.60): eine KLEINE Werkzeugmenge statt der 20 Kommandos
@@ -152,8 +153,8 @@ export function createToolProvider(host: ToolProviderHost): {
             if (isError(r)) return failed(r.error);
             const sorted = [...r].sort((a, b) => a.data.start.localeCompare(b.data.start));
             if (sorted.length === 0) return { ok: true, content: T.none[lang], data: [] };
-            const shown = sorted.slice(0, LIST_LIMIT);
-            const more = sorted.length > shown.length ? `\n(+${sorted.length - shown.length} more — narrow with from/to)` : "";
+            const { shown, rest } = summarizeList(sorted, LIST_LIMIT);
+            const more = rest > 0 ? `\n(+${rest} more — narrow with from/to)` : "";
             return { ok: true, content: shown.map(eventLine).join("\n") + more, data: shown };
           }
           case "list_contacts": {
@@ -161,8 +162,8 @@ export function createToolProvider(host: ToolProviderHost): {
             const r = await host.contacts(q);
             if (isError(r)) return failed(r.error);
             if (r.length === 0) return { ok: true, content: T.none[lang], data: [] };
-            const shown = r.slice(0, LIST_LIMIT);
-            const more = r.length > shown.length ? `\n(+${r.length - shown.length} more — narrow with query)` : "";
+            const { shown, rest } = summarizeList(r, LIST_LIMIT);
+            const more = rest > 0 ? `\n(+${rest} more — narrow with query)` : "";
             return { ok: true, content: shown.map(contactLine).join("\n") + more, data: shown };
           }
           case "get_item": {

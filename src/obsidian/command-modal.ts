@@ -8,6 +8,7 @@ import { fieldLabel } from "./field-labels";
 import { describeIssue, tr, trFieldDescription } from "./command-i18n";
 import { t } from "../i18n/strings";
 import { assertNever, nichtUnterstuetzt } from "../core/mirror/kind";
+import { scalarToString } from "../vendor/code-kit/string-list";
 
 /**
  * Vorbelegung eines Kommando-Formulars aus dem aktuellen Objektstand (`ctx.raw`) — nur fuer
@@ -49,15 +50,6 @@ export function initialValuesFor(descriptor: CommandDescriptor, ctx: CommandCont
   return out;
 }
 
-/** `String(unknown)` faellt bei Objekten auf `[object Object]` zurueck (eslint
- *  `no-base-to-string`) — hier reichen die drei Formular-Wertarten (Text/Zahl/Toggle liefern
- *  String/String/boolean), alles andere wird als leerer String behandelt statt geraten. */
-function scalarToString(v: unknown): string {
-  if (typeof v === "string") return v;
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
-  return "";
-}
-
 /** Was beim Oeffnen eines Kommandos mit dem Formular geschieht, nach den beiden Pruefungen des Kits (code-kit `validate-input`):
  *  ein Auswahlfeld OHNE Option macht das Formular unbedienbar (kein Eintrag im Dropdown, jedes Absenden scheitert an
  *  `must be one of []`) und oeffnet es deshalb nicht; steht die Eingabe schon fest (nur Auswahlfelder mit je genau einer Option, oder
@@ -92,7 +84,7 @@ export function parseFormValues(schema: ObjectSchema, raw: Record<string, unknow
       continue;
     }
     if (field.type === "number") {
-      const s = scalarToString(v).trim();
+      const s = (scalarToString(v) ?? "").trim();
       if (s === "" && !required.has(key)) continue;
       out[key] = Number(s);
       continue;
@@ -104,7 +96,7 @@ export function parseFormValues(schema: ObjectSchema, raw: Record<string, unknow
       out[key] = items;
       continue;
     }
-    const s = scalarToString(v);
+    const s = scalarToString(v) ?? "";
     if (s === "" && !required.has(key)) continue;
     out[key] = s;
   }
@@ -221,7 +213,7 @@ export class SchemaFormModal extends Modal {
 
     if (field.type === "number") {
       setting.addText((c) => {
-        c.setValue(initial !== undefined ? scalarToString(initial) : "");
+        c.setValue(scalarToString(initial) ?? "");
         this.values[key] = c.getValue();
         c.onChange((v) => {
           this.values[key] = v;

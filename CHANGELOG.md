@@ -4,11 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- **A note for a new item goes into the folder that is already there.** If the folder of a profile existed in another upper- or lower-case spelling than the profile names it, the plugin wrote with its own spelling and Obsidian could list the same folder twice. The note now goes into the existing folder; a file in the place of the folder is reported as the error of that one note.
+
 ### Changed
+- Network requests, folder creation, the Basic-auth encoding, the list cut of the tool answers and the form values come from the library (`requestWithTimeout`, `ensureVaultFolder`, `utf8ToBase64`, `summarizeList`, `scalarToString`) instead of copies in the plugin. Error texts of a failed request are now cleared of secrets by the library.
 - **Calendar and Contact Notes now needs Obsidian 1.15.1 or newer** (before: 1.13.0). The building blocks it vendors from the library are measured against that version.
 - Kit pins move to obsidian-kit 0.108.0 and code-kit 0.88.0; the kit module `string-list` comes along (the schema check of `validate-input` reads its lists of names through it). No visible change: the plugin writes front matter through Obsidian itself (`processFrontMatter`), so the kit's new quoting of clock times such as `14:55` reaches no write path here.
 - Kit pins move on to obsidian-kit 0.116.0 and code-kit 0.97.0 (before: 0.111.0 and 0.91.1).
-- Kit pins move on to obsidian-kit 0.111.0 and code-kit 0.91.1. Error texts, folder creation (vault and plugin state), the XML escaping of DAV requests (the apostrophe is now written `&#39;`, read by every XML parser like `&apos;`) and the object check use the library's functions. No visible change. Before releasing: the integration test against Radicale (`npm run test:integration`) has not run since the apostrophe change.
+- Kit pins move on to obsidian-kit 0.111.0 and code-kit 0.91.1. Error texts, folder creation (vault and plugin state), the XML escaping of DAV requests (the apostrophe is now written `&#39;`, read by every XML parser like `&apos;`) and the object check use the library's functions. No visible change. The integration test against Radicale (`npm run test:integration`, 7 tests) is green with that change.
 
 ## [0.9.2] — 2026-11-24
 

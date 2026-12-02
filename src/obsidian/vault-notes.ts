@@ -3,8 +3,8 @@ import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
 import type { MappingProfile } from "../core/mirror/profile";
 import type { PlanExecutor } from "../core/sync/types";
-import { vaultDirname } from "../vendor/kit/vault-path";
-import { ensureDir } from "../vendor/code-kit/ensure-dir";
+import { joinVaultPath, vaultDirname } from "../vendor/kit/vault-path";
+import { ensureVaultFolder } from "../vendor/kit-obsidian/vault-folder";
 
 export type { PlanExecutor };
 
@@ -103,11 +103,16 @@ export class VaultNoteLookup implements NoteLookup {
   }
 }
 
-/** Der Ordner und seine fehlenden Eltern: `ensureDir` aus code-kit (prueft nach einem Wurf die Wirkung statt des Fehlertexts, der je nach
- *  Obsidian-Version anders lautet). Angelegt ueber `vault.createFolder`, damit der Vault den Ordner sofort kennt; dieselbe Form wie mailstone. */
-async function ensureFolder(app: App, dir: string): Promise<void> {
-  if (!dir) return;
-  await ensureDir({ exists: (p) => app.vault.adapter.exists(p), mkdir: async (p) => { await app.vault.createFolder(p); } }, dir);
+/** Den Elternordner von `path` anlegen (Kit `ensureVaultFolder`: Eltern, Wettlauf, Datei im Weg) und den Pfad liefern, in den
+ *  geschrieben wird: liegt der Ordner schon in anderer Schreibung auf der Platte, geht die Notiz dorthin — ein `vault.create` mit
+ *  der angefragten Schreibung legte im Vault-Index einen zweiten Ordner an. Ein Fehler wird geworfen und zaehlt als Fehler
+ *  dieses einen Plans (`service.ts`/`execute.ts`). */
+async function targetPath(app: App, path: string): Promise<string> {
+  const dir = vaultDirname(path);
+  if (!dir) return path;
+  const folder = await ensureVaultFolder(app, dir);
+  if (!folder.ok) throw new Error(folder.message);
+  return joinVaultPath(folder.path, path.slice(dir.length + 1));
 }
 
 // Matches "---\n<block>\n---\n" at the very start of a document (Fallback, wenn metadataCache keinen Eintrag hat).
@@ -139,8 +144,7 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
     async execute(plan: NotePlan): Promise<void> {
       switch (plan.op) {
         case "create": {
-          await ensureFolder(app, vaultDirname(plan.path));
-          const file = await app.vault.create(plan.path, plan.body);
+          const file = await app.vault.create(await targetPath(app, plan.path), plan.body);
           await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
             Object.assign(fm, plan.frontmatter);
           });

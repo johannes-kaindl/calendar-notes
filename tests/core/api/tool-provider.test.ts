@@ -49,6 +49,14 @@ describe("tool-provider — Lesen", () => {
     expect(lines[0]).toContain("Erster");
     expect(lines[0]).toContain("uid: e1 | source: acc/kal | collectionId: c1");
   });
+  it("lange Listen zeigen die ersten 40 und zaehlen den Rest", async () => {
+    const events = Array.from({ length: 42 }, (_, i) => ev(`e${i}`, `2026-09-01T10:${String(i).padStart(2, "0")}`, `T${i}`));
+    const r = await createToolProvider(host({ events: async () => events, contacts: async () => Array.from({ length: 41 }, () => contact) })).executeTool("list_events", {});
+    expect(r.ok && r.content.split("\n")).toHaveLength(41);
+    expect(r.ok && r.content.split("\n").at(-1)).toBe("(+2 more — narrow with from/to)");
+    const c = await createToolProvider(host({ contacts: async () => Array.from({ length: 41 }, () => contact) })).executeTool("list_contacts", {});
+    expect(c.ok && c.content.split("\n").at(-1)).toBe("(+1 more — narrow with query)");
+  });
   it("get_item ohne uid ist bad-args mit Feld; unbekannter Name ist unknown-tool", async () => {
     const p = createToolProvider(host());
     expect(await p.executeTool("get_item", {})).toMatchObject({ ok: false, reason: "bad-args", field: "uid" });
