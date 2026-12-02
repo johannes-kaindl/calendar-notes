@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- **Security:** the XML library that reads the server answers (`fast-xml-parser`) moves to 5.12.1, which closes a denial-of-service advisory (GHSA-7cfw-w2rf-f3jc, in its validator); the entity decoding is now set up through the library's successor of the deprecated `htmlEntities` option and decodes the same as before.
 - **A note for a new item goes into the folder that is already there.** If the folder of a profile existed in another upper- or lower-case spelling than the profile names it, the plugin wrote with its own spelling and Obsidian could list the same folder twice. The note now goes into the existing folder; a file in the place of the folder is reported as the error of that one note.
 
 ### Changed

@@ -1,4 +1,6 @@
+import { COMMON_HTML, CURRENCY, ENTITY_ACTION, EntityDecoder } from "@nodable/entities";
 import { XMLParser } from "fast-xml-parser";
+import { HTML, XML, isUnsafe } from "is-unsafe";
 import { CoreError } from "../errors";
 import { isPlainObject } from "../../vendor/code-kit/settings_schema";
 
@@ -6,17 +8,34 @@ export interface PropStat { status: number; props: Record<string, unknown> }
 export interface MsResponse { href: string; status?: number; propstats: PropStat[]; props: Record<string, unknown> }
 export interface Multistatus { responses: MsResponse[]; syncToken?: string }
 
-const parser = new XMLParser({
-  removeNSPrefix: true,          // "D:href" → "href" — Namespace-Toleranz über alle Server-Dialekte
-  ignoreAttributes: false,
-  attributeNamePrefix: "@_",
-  textNodeName: "#text",
-  trimValues: true,
-  parseTagValue: false,          // Strings bleiben Strings ("42" ≠ 42, ETags mit Quotes bleiben)
-  processEntities: true,
-  htmlEntities: true,            // numerische Entities wie &#246; dekodieren (Nextcloud-Fixture)
-  isArray: (name) => name === "response" || name === "propstat" || name === "href" || name === "privilege" || name === "comp",
-});
+/** Bildet nach, was die abgekuendigte Option `htmlEntities: true` intern gebaut hat: XML-, gaengige
+ *  HTML- und Waehrungsnamen, numerische Referenzen (&#246; — Nextcloud-Fixture), Deckel fuer die
+ *  Expansion und die Sperre fuer unsichere DOCTYPE-Werte. Ein eigener `entityDecoder` ersetzt
+ *  diese Vorgaben vollstaendig, deshalb stehen sie hier. */
+function entityDecoder(): EntityDecoder {
+  return new EntityDecoder({
+    namedEntities: { ...COMMON_HTML, ...CURRENCY },
+    numericAllowed: true,
+    limit: { maxExpandedLength: 100_000, applyLimitsTo: "all" },
+    onInputEntity: (_name, wert) => (isUnsafe(wert, [HTML, XML]) ? ENTITY_ACTION.BLOCK : ENTITY_ACTION.ALLOW),
+  });
+}
+
+/** Je Dokument ein eigener Parser: der Decoder merkt sich die XML-Version, und `reset()` setzt sie
+ *  nicht zurueck — ein geteilter Decoder truege `version="1.1"` in die naechste Antwort. */
+function parser(): XMLParser {
+  return new XMLParser({
+    removeNSPrefix: true,          // "D:href" → "href" — Namespace-Toleranz über alle Server-Dialekte
+    ignoreAttributes: false,
+    attributeNamePrefix: "@_",
+    textNodeName: "#text",
+    trimValues: true,
+    parseTagValue: false,          // Strings bleiben Strings ("42" ≠ 42, ETags mit Quotes bleiben)
+    processEntities: true,
+    entityDecoder: entityDecoder(),
+    isArray: (name) => name === "response" || name === "propstat" || name === "href" || name === "privilege" || name === "comp",
+  });
+}
 
 function lowerKeys(o: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -69,7 +88,7 @@ function beschreibeKoerper(xml: string): string {
  *  welche davon gescheitert ist, stand nirgends. Gemessen 2026-08-29 an mailbox.org — der
  *  Fehler trat auf, und weder Anfrage noch Antwort waren aus der Meldung ableitbar. */
 export function parseMultistatus(xml: string, quelle?: string): Multistatus {
-  const doc = parser.parse(xml) as Record<string, unknown>;
+  const doc = parser().parse(xml) as Record<string, unknown>;
   const roh = doc["multistatus"];
   // NUR ein fehlender Wurzelknoten ist ein Fehler. Ein LEERER ist die regulaere Antwort auf
   // eine leere Sammlung, und ein selbstschliessendes `<D:multistatus …/>` kommt aus

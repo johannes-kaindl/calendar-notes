@@ -13,10 +13,18 @@ This file lists code bundled into `main.js` that is not written for this reposit
 
 ### fast-xml-parser — MIT
 
-- Package: [`fast-xml-parser`](https://www.npmjs.com/package/fast-xml-parser), currently `^5.11.0` (installed: 5.11.0; raised from 4.5.7 on 2026-08-23 because the Store gate scan flags any version <5.7.0, GHSA-gh4j-gqv2-49f6).
+- Package: [`fast-xml-parser`](https://www.npmjs.com/package/fast-xml-parser), currently `^5.12.1` (installed: 5.12.1; raised from 4.5.7 on 2026-08-23 because the Store gate scan flags any version <5.7.0, GHSA-gh4j-gqv2-49f6).
 - Upstream: <https://github.com/NaturalIntelligence/fast-xml-parser>
 - License: MIT.
 - Only `XMLParser` is used (`src/core/dav/xml.ts`) to parse CalDAV/CardDAV multistatus responses; `XMLBuilder` is not imported anywhere in this codebase — see [`docs/AUDIT.md`](docs/AUDIT.md) for why that matters for the known advisory against this dependency.
+
+### @nodable/entities — MIT
+
+- Package: [`@nodable/entities`](https://www.npmjs.com/package/@nodable/entities), currently `^3.1.0`. The entity decoder `fast-xml-parser` uses; `src/core/dav/xml.ts` configures it directly.
+
+### is-unsafe — MIT
+
+- Package: [`is-unsafe`](https://www.npmjs.com/package/is-unsafe), currently `^2.0.3`. Rejects unsafe `DOCTYPE` entity values in `src/core/dav/xml.ts`.
 
 ## Vendored source (copied into the tree, not an npm dependency)
 

@@ -94,3 +94,47 @@ describe("parseMultistatus — ein LEERER Multistatus ist gueltig, kein Fehler",
       .toThrow(expect.objectContaining({ code: "notMultistatus", args: ["PROPFIND https://dav.example/", expect.stringContaining("starts with: <html>")] }));
   });
 });
+
+// Haelt das Dekodierverhalten fest, das die (abgekuendigte) Option `htmlEntities: true` hatte.
+// `&ouml;` bleibt woertlich: die Tabelle ist bewusst die kleine (XML, gaengiges HTML, Waehrungen).
+describe("parseMultistatus — Entities", () => {
+  const antwort = (inhalt: string, prolog = "", attr = "") =>
+    `${prolog}<d:multistatus xmlns:d="DAV:"><d:response><d:href>/a</d:href><d:propstat><d:prop><d:displayname${attr}>${inhalt}</d:displayname></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`;
+  const name = (inhalt: string, prolog?: string, attr?: string) =>
+    textOf(parseMultistatus(antwort(inhalt, prolog, attr)).responses[0]!.props["displayname"]);
+  const doctype = (wert: string) => `<!DOCTYPE m [<!ENTITY wer "${wert}">]>`;
+
+  it.each([
+    ["XML-Namen", "a&amp;b&lt;c&gt;d&quot;e&apos;f", `a&b<c>d"e'f`],
+    ["HTML-Namen", "[&nbsp;&copy;&ndash;&hellip;&deg;]", "[ ©–…°]"],
+    ["Waehrungen", "&euro;&pound;&yen;&cent;&inr;", "€£¥¢₹"],
+    ["dezimal und hexadezimal", "&#246;&#xF6;&#XF6;&#x1F600;", "ööö\u{1F600}"],
+    ["Wagenruecklauf als Referenz", "a&#13;b", "a\rb"],
+    ["verbotene Codepunkte entfallen", "a&#0;b&#1;c&#xD800;d", "abcd"],
+    ["ausserhalb von Unicode bleibt woertlich", "&#x110000;", "&#x110000;"],
+    ["unbekannte Namen bleiben woertlich", "&ouml;&alpha;&foo;", "&ouml;&alpha;&foo;"],
+    ["nur ein Durchgang", "&amp;#246;&amp;amp;", "&#246;&amp;"],
+    ["CDATA bleibt roh", "<![CDATA[&#246;&amp;]]>", "&#246;&amp;"],
+  ])("%s", (_fall, roh, erwartet) => {
+    expect(name(roh)).toBe(erwartet);
+  });
+
+  it("dekodiert auch in Attributen", () => {
+    const ms = parseMultistatus(antwort("x", "", ' k="&#246;&euro;&amp;"'));
+    expect(ms.responses[0]!.props["displayname"]).toEqual({ "#text": "x", "@_k": "ö€&" });
+  });
+  it("DOCTYPE-Entity: harmlos wird ersetzt, gilt aber nur fuer ihr Dokument", () => {
+    expect(name("&wer;", doctype("Welt"))).toBe("Welt");
+    expect(name("&wer;")).toBe("&wer;");
+  });
+  it("DOCTYPE-Entity mit unsicherem Wert wird nicht registriert", () => {
+    expect(name("&wer;", doctype("javascript:alert(1)"))).toBe("&wer;");
+  });
+  it("DOCTYPE-Entity-Expansion ist gedeckelt", () => {
+    expect(() => name("&wer;".repeat(11), doctype("y".repeat(9999)))).toThrow(/length limit exceeded/);
+  });
+  it("die XML-Version eines Dokuments wirkt nicht ins naechste", () => {
+    expect(name("a&#1;b", '<?xml version="1.1"?>')).toBe("a\u0001b");
+    expect(name("a&#1;b")).toBe("ab");
+  });
+});
