@@ -126,6 +126,36 @@ Schreiben läuft bewusst schmal in die andere Richtung: ein **Kommando** nimmt d
 
 Andere Plugins können Termine/Kontakte lesen, die Kommandos des Plugins als LLM-Tool- Definitionen bekommen und über denselben `plan()`→`execute()`-Schritt schreiben, den auch die Oberfläche nutzt — nie an der Diff-Vorschau vorbei, und die API selbst öffnet nie ein Modal (Bestätigung ist Sache des Aufrufers). Vollständige Referenz, Versionierungsregeln und ein Mail-Transport-Vertrag: [`docs/API.md`](https://github.com/johannes-kaindl/calendar-notes/blob/main/docs/API.md).
 
+## Kommandozeile
+
+Das Plugin meldet Befehle an der Kommandozeile von Obsidian an (sie muss in den allgemeinen Einstellungen von Obsidian eingeschaltet sein; es gibt sie seit Obsidian 1.12.2, und dieses Plugin braucht ohnehin 1.15.1). Sie laufen als `obsidian <befehl>` gegen die laufende Desktop-App und antworten auf Englisch. **Alle lesen nur**, was der letzte Sync gespeichert hat: Keiner spricht mit einem Server, schreibt eine Notiz oder ändert eine Einstellung. Abgleich, Verknüpfen, Aufgaben-Abgleich und jede Änderung auf dem Server bleiben in der App.
+
+| Befehl | Parameter | Was er tut |
+|---|---|---|
+| `calendar-notes:status` | | Nennt die Befehle, die Sync-Einstellungen und je Sammlung eine Zeile (Id, Sorte, aktiv, Profil, Ordner, letzter Lauf) |
+| `calendar-notes:events` | `from=`, `to=`, `collection=`, `limit=` | Die gespeicherten Termine der aktiven Kalender, früheste zuerst |
+| `calendar-notes:contacts` | `query=`, `collection=`, `limit=` | Die gespeicherten Kontakte der aktiven Adressbücher; `query=` sucht in Name und E-Mail |
+| `calendar-notes:profile-export` | `id=` (Pflicht) | Ein Zuordnungsprofil als das JSON, das **Exportieren** in den Einstellungen kopiert |
+
+`limit=` ist ohne Angabe 40 (1 bis 500); die Antwort sagt, wie viele Einträge fehlen. `from=` und `to=` nehmen `2026-09-01` oder `2026-09-01T10:00` (ohne Zeitzonen-Angabe) und werden als Text mit dem gespeicherten Beginn verglichen, ein reines Datum in `to=` lässt also Termine mit Uhrzeit an diesem Tag weg. Für Skripte `format=json` anhängen.
+
+```text
+$ obsidian calendar-notes:events
+2 events in the enabled collections, as of the last sync.
+- 2026-09-01T10:00:00 · Planting @ Room 1 [uid: soon | source: acc1/col-cal | collectionId: col-cal]
+- 2026-10-02T10:00:00 · Harvest @ Room 1 [uid: late | source: acc1/col-cal | collectionId: col-cal]
+
+$ obsidian calendar-notes:contacts query=KIM@ collection=col-book format=json
+{"contract":1,"ok":true,"command":"calendar-notes:contacts","effect":"none","paths":[],"data":{"total":1,"omitted":0,"contacts":[{"uid":"kim","source":"acc1/col-book","collection_id":"col-book","path":"Mirror/kim.md","name":"Kim Sample","organization":["Example Works"],"emails":["kim@example.test"]}]}}
+
+$ obsidian calendar-notes:events collection=col-off format=json
+{"contract":1,"ok":false,"command":"calendar-notes:events","error":{"code":"refused","message":"the collection \"col-off\" is disabled, so what is stored for it may be out of date","hint":"Enable it in the settings of the plugin and sync."}}
+```
+
+- **Was eine Antwort enthält:** Termine mit Titel, Beginn, Ende, Ort und Notizpfad; Kontakte mit Name, Organisation, E-Mail-Adressen und Notizpfad. Titel und Orte erscheinen wie gespeichert. Beschreibungen, Teilnehmende, Telefonnummern, Postadressen und Notizen eines Kontakts bleiben weg. Keine Antwort trägt ein Passwort, eine Server-Adresse, einen Konto- oder Benutzernamen oder den Fehlertext eines Sync-Laufs.
+- `vault=<Name>` **vor** den Befehl setzen, um einen Vault zu wählen. Ein Plugin-Befehl in einem Vault, der nicht der Standard-Vault ist, wird nur so erreicht; ohne das antwortet die Kommandozeile mit `Error: Command … not found`.
+- Der Exit-Code von `obsidian` ist auch bei Fehlern 0: `ok` in der JSON-Antwort lesen. `obsidian-shell run` macht aus einer Fehlerantwort den Exit-Code 20.
+
 ## Sicherheit & Datenschutz
 
 - **Passwörter liegen im eigenen Schlüsselbund von Obsidian, pro Gerät.** Sie stehen nicht in Notizen, nicht in der Einstellungsdatei und werden nicht mit dem Vault synchronisiert — ein zweites Gerät braucht sein eigenes, einmal eingegebenes Passwort.

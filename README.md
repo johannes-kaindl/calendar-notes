@@ -125,6 +125,36 @@ Writing goes the other way, deliberately narrow: a **command** takes the last-sy
 
 Other plugins can read events/contacts, get the plugin's commands as LLM tool definitions, and write through the same `plan()` → `execute()` step the UI uses — never bypassing the diff, and the API itself never opens a modal (confirmation is the caller's job). Full reference, versioning rules and a mail-transport integration contract: [`docs/API.md`](https://github.com/johannes-kaindl/calendar-notes/blob/main/docs/API.md).
 
+## Command line
+
+The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. **All of them only read** what the last sync stored: none talks to a server, writes a note or changes a setting. Syncing, matching, the task sync and every change on the server stay in the app.
+
+| Command | Parameters | What it does |
+|---|---|---|
+| `calendar-notes:status` | | Lists the commands, the sync settings and one line per collection (id, kind, enabled, profile, folder, last run) |
+| `calendar-notes:events` | `from=`, `to=`, `collection=`, `limit=` | The stored events of the enabled calendars, soonest first |
+| `calendar-notes:contacts` | `query=`, `collection=`, `limit=` | The stored contacts of the enabled address books; `query=` searches name and email |
+| `calendar-notes:profile-export` | `id=` (required) | One mapping profile as the JSON that **Export** in the settings copies |
+
+`limit=` is 40 unless given (1 to 500); the answer says how many items were left out. `from=` and `to=` take `2026-09-01` or `2026-09-01T10:00` (no time zone offset) and are compared as text with the stored start, so a bare date in `to=` leaves out timed events of that day. Add `format=json` for scripts.
+
+```text
+$ obsidian calendar-notes:events
+2 events in the enabled collections, as of the last sync.
+- 2026-09-01T10:00:00 · Planting @ Room 1 [uid: soon | source: acc1/col-cal | collectionId: col-cal]
+- 2026-10-02T10:00:00 · Harvest @ Room 1 [uid: late | source: acc1/col-cal | collectionId: col-cal]
+
+$ obsidian calendar-notes:contacts query=KIM@ collection=col-book format=json
+{"contract":1,"ok":true,"command":"calendar-notes:contacts","effect":"none","paths":[],"data":{"total":1,"omitted":0,"contacts":[{"uid":"kim","source":"acc1/col-book","collection_id":"col-book","path":"Mirror/kim.md","name":"Kim Sample","organization":["Example Works"],"emails":["kim@example.test"]}]}}
+
+$ obsidian calendar-notes:events collection=col-off format=json
+{"contract":1,"ok":false,"command":"calendar-notes:events","error":{"code":"refused","message":"the collection \"col-off\" is disabled, so what is stored for it may be out of date","hint":"Enable it in the settings of the plugin and sync."}}
+```
+
+- **What an answer contains:** events with title, start, end, location and note path; contacts with name, organisation, email addresses and note path. Titles and locations are shown as stored. Descriptions, attendees, phone numbers, postal addresses and notes of a contact are left out. No answer carries a password, a server address, an account or user name, or the error text of a sync run.
+- Put `vault=<name>` **in front of** the command to pick a vault. A plugin command in a vault that is not the default vault is only reached that way; without it the command line answers `Error: Command … not found`.
+- The exit code of `obsidian` is 0 for errors too: read `ok` in the JSON answer. `obsidian-shell run` turns a failed answer into exit code 20.
+
 ## Security & privacy
 
 - **Passwords live in Obsidian's own secret storage (keychain), per device.** They are not written into your notes, your settings file, or synced with the vault — a second device needs its own password entered once.

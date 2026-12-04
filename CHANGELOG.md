@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **Commands at the Obsidian command line** (README, section “Command line”): `calendar-notes:status`, `calendar-notes:events`, `calendar-notes:contacts` and `calendar-notes:profile-export`. All of them only read what the last sync stored; none talks to a server or writes. No answer carries a password, a server address, an account or user name.
+
+### Changed
+- Kit pins for the command line: `cli-actions` and the test mock from obsidian-kit 0.121.0, `cli-contract` and `is-record` from code-kit 0.103.0.
+
 ## [0.10.0] — 2026-12-02
 
 ### Fixed
