@@ -20,7 +20,7 @@ import {
   type SettingGroupItem,
 } from "obsidian";
 import type { DiscoveryResult } from "../core/dav/discovery";
-import { defaultTodoProfile, profileTemplates, validateProfile, type MappingProfile, type ProfileTemplate } from "../core/mirror/profile";
+import { defaultTodoProfile, profileTemplates, validateProfile, type MappingProfile, type ProfileTemplate, profileJson } from "../core/mirror/profile";
 import { collectionSupports, effectiveProfile, newId, secretIdFor, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { RunInfo } from "../core/state/collection-state";
 import { t } from "../i18n/strings";
@@ -397,7 +397,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
   }
 
   private openEditModal(p: MappingProfile): void {
-    new JsonModal(this.app, JSON.stringify(p, null, 2), (raw) => this.saveProfileJson(p.id, raw)).open();
+    new JsonModal(this.app, profileJson(p), (raw) => this.saveProfileJson(p.id, raw)).open();
   }
 
   private openImportModal(): void {
@@ -468,7 +468,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
   }
 
   private async exportProfile(p: MappingProfile): Promise<void> {
-    const json = JSON.stringify(p, null, 2);
+    const json = profileJson(p);
     // Property-Read VOR jedem Zugriff prüfen (REGISTRY „Text in die Zwischenablage schreiben"):
     // in non-secure Contexts wirft schon das Lesen von `navigator.clipboard` synchron.
     const clipboard = navigator.clipboard;

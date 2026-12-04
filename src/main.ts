@@ -19,12 +19,14 @@ import type { CollectionRunResult, SyncDeps } from "./core/sync/types";
 import { initI18n, t } from "./i18n/strings";
 import { AdoptionModal, summarizeAdoption } from "./obsidian/adoption-modal";
 import { createPluginApi } from "./obsidian/api";
+import { calendarCliActions, cliState } from "./obsidian/cli";
 import { CommandFlow } from "./obsidian/command-flow";
 import { InviteRouter } from "./obsidian/invite";
 import { buildSyncDeps, createMailTransportRegistry, type MailTransportRegistry } from "./obsidian/plugin-host";
 import { PreviewModal } from "./obsidian/preview-modal";
 import { CalendarNotesSettingTab, type SettingsHost } from "./obsidian/settings-tab";
 import { obsidianTransport } from "./obsidian/transport";
+import { registerCliActions } from "./vendor/kit-obsidian/cli-actions";
 import { obsidianSecretStore } from "./vendor/kit-obsidian/secrets";
 import type { SecretStore } from "./vendor/kit/secrets";
 import { describeError } from "./obsidian/error-i18n";
@@ -149,6 +151,10 @@ export default class CalendarNotesPlugin extends Plugin {
     this.addSettingTab(this.settingTab);
 
     this.registerCommands();
+    // The commands at the Obsidian CLI (`calendar-notes:status` and the actions of `obsidian/cli.ts`); nothing on an app without the API.
+    registerCliActions(this, calendarCliActions({ settings: () => this.settings, api: () => this.api }), {
+      state: () => cliState(this.settings, { busy: this.service.isRunning(), lastRun: (id) => this.lastRunCache.get(id) }),
+    });
     this.rearmInterval();
     this.scheduleStartupSync();
   }

@@ -111,6 +111,11 @@ function normFolder(f: string): string {
   return f.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
 }
 
+/** A profile as the JSON the settings export and edit, and the CLI answers with. */
+export function profileJson(p: MappingProfile): string {
+  return JSON.stringify(p, null, 2);
+}
+
 export function validateProfile(p: unknown): { ok: true; profile: MappingProfile } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   if (!p || typeof p !== "object") return { ok: false, errors: ["Profil ist kein Objekt"] };

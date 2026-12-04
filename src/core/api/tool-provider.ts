@@ -23,7 +23,8 @@ export interface ToolProviderHost {
   previewPaths(plan: ApiPlan, target: ApiTargetRef): Promise<string[]>;
 }
 
-const LIST_LIMIT = 40;
+/** Default cut of a list answer, here and at the CLI (`obsidian/cli.ts`). */
+export const LIST_LIMIT = 40;
 
 type Texts = Record<ToolLang, string>;
 const T = {
@@ -97,12 +98,12 @@ const bad = (field: string, message: string): ProviderResult => ({ ok: false, re
 const failed = (message: string): ProviderResult => ({ ok: false, reason: "failed", message });
 const isError = (x: unknown): x is ApiError => isRecord(x) && typeof x["error"] === "string";
 
-function eventLine(e: ApiEvent): string {
+export function eventLine(e: ApiEvent): string {
   const end = e.data.end ? ` – ${e.data.end}` : "";
   const where = e.data.location ? ` @ ${e.data.location}` : "";
   return `- ${e.data.start}${end} · ${e.data.summary}${where} [uid: ${e.uid} | source: ${e.source} | collectionId: ${e.collectionId}]`;
 }
-function contactLine(c: ApiContact): string {
+export function contactLine(c: ApiContact): string {
   const mail = c.data.emails[0]?.value;
   const org = c.data.org?.length ? ` (${c.data.org.join(" / ")})` : "";
   return `- ${c.data.fn}${org}${mail ? ` · ${mail}` : ""} [uid: ${c.uid} | source: ${c.source} | collectionId: ${c.collectionId}]`;
