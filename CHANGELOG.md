@@ -10,10 +10,6 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 - Kit pins move to obsidian-kit 0.126.0 and code-kit 0.105.0. Error answers at the command line follow the contract in every case.
 
-### Fixed
-
-- **Settings:** the block with the fields of an account has the spacing and divider of the neighbouring rows again instead of sitting flush against the edge of the card.
-
 ## [0.10.0] — 2026-12-02
 
 ### Fixed
