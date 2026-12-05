@@ -16,25 +16,19 @@ This file lists code bundled into `main.js` that is not written for this reposit
 - Package: [`fast-xml-parser`](https://www.npmjs.com/package/fast-xml-parser), currently `^5.12.1` (installed: 5.12.1; raised from 4.5.7 on 2026-08-23 because the Store gate scan flags any version <5.7.0, GHSA-gh4j-gqv2-49f6).
 - Upstream: <https://github.com/NaturalIntelligence/fast-xml-parser>
 - License: MIT.
-- Only `XMLParser` is used (`src/core/dav/xml.ts`) to parse CalDAV/CardDAV multistatus responses; `XMLBuilder` is not imported anywhere in this codebase — see [`docs/AUDIT.md`](docs/AUDIT.md) for why that matters for the known advisory against this dependency.
+- Only `XMLParser` is used (`src/vendor/kit-app/calendar-notes/core/dav/xml.ts`) to parse CalDAV/CardDAV multistatus responses; `XMLBuilder` is not imported anywhere in this codebase — see [`docs/AUDIT.md`](docs/AUDIT.md) for why that matters for the known advisory against this dependency.
 
 ### @nodable/entities — MIT
 
-- Package: [`@nodable/entities`](https://www.npmjs.com/package/@nodable/entities), currently `^3.1.0`. The entity decoder `fast-xml-parser` uses; `src/core/dav/xml.ts` configures it directly.
+- Package: [`@nodable/entities`](https://www.npmjs.com/package/@nodable/entities), currently `^3.1.0`. The entity decoder `fast-xml-parser` uses; `src/vendor/kit-app/calendar-notes/core/dav/xml.ts` configures it directly.
 
 ### is-unsafe — MIT
 
-- Package: [`is-unsafe`](https://www.npmjs.com/package/is-unsafe), currently `^2.0.3`. Rejects unsafe `DOCTYPE` entity values in `src/core/dav/xml.ts`.
+- Package: [`is-unsafe`](https://www.npmjs.com/package/is-unsafe), currently `^2.0.3`. Rejects unsafe `DOCTYPE` entity values in `src/vendor/kit-app/calendar-notes/core/dav/xml.ts`.
 
 ## Vendored source (copied into the tree, not an npm dependency)
 
-`src/vendor/kit/` and `src/vendor/kit-obsidian/` contain modules copied from [`obsidian-kit`](https://git.jkaindl.de/jkaindl/obsidian-kit) — the maintainer's own shared library for Obsidian plugins in this workspace (`obsidian-kit@0.57.0`, see `VENDOR.json` next to each file for the exact commit and vendoring date; `tools/sync-kit.sh` re-vendors them). Both the source library and this plugin are authored by Johannes Kaindl and licensed AGPL-3.0-or-later, so no separate license section applies — see [`LICENSE`](LICENSE).
-
-Files: `src/vendor/kit/vault-path.ts`, `src/vendor/kit/frontmatter.ts`, `src/vendor/kit-obsidian/confirm.ts`, `src/vendor/kit-obsidian/settings_walker.ts`, `src/vendor/kit-obsidian/folder-suggest.ts`.
-
-`src/vendor/code-kit/` contains modules copied from `code-kit` (`code-kit@0.24.0`, see `src/vendor/code-kit/VENDOR.json` for the exact commit and vendoring date) — the maintainer's shared, platform-neutral module library for the whole `code/` workspace (kept locally, not published to a public remote at time of writing). Like `obsidian-kit`, it is authored by Johannes Kaindl and licensed AGPL-3.0-or-later (see its `package.json`/`LICENSE`), so no separate license section applies here either — see [`LICENSE`](LICENSE).
-
-Files: `src/vendor/code-kit/busy-guard.ts`, `src/vendor/code-kit/filename-template.ts`, `src/vendor/code-kit/i18n.ts`, `src/vendor/code-kit/settings.ts`, `src/vendor/code-kit/sha256.ts`, `src/vendor/code-kit/timeout.ts`.
+`src/vendor/kit/`, `src/vendor/kit-obsidian/` and `src/vendor/kit-app/calendar-notes/` contain code copied from [`obsidian-kit`](https://git.jkaindl.de/jkaindl/obsidian-kit), the maintainer's own shared library for Obsidian plugins; the latter holds the application code of this plugin. `src/vendor/code-kit/` contains modules from `code-kit`, the maintainer's platform-neutral library. Every file carries its origin in the first line, and the `VENDOR.json` next to it records version and commit; `tools/sync-kit.sh` re-vendors them. Both libraries and this plugin are authored by Johannes Kaindl and licensed AGPL-3.0-or-later, so no separate license section applies — see [`LICENSE`](LICENSE).
 
 ## Build/test tooling (not bundled)
 

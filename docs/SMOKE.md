@@ -1,5 +1,7 @@
 # GUI-Smoke — `calendar-notes`
 
+> Seit dem Umzug ins Kit (Welle 42) liegt der Code in obsidian-kit unter `src/apps/calendar-notes/` (hier vendort nach `src/vendor/kit-app/calendar-notes/`). Pfade wie `src/core/…` in den älteren Laufprotokollen unten meinen den Stand davor.
+
 Getrackter CDP-Treiber (Skill `gui-smoke-setup`, CORE-TEST-02 b) — fährt die Checkliste unten gegen ein **laufendes** Obsidian statt von Hand. Die Naht, die kein Unit-Test sieht: `app.secretStorage`, `app.vault.adapter` (State-Dateien), echtes Frontmatter-Schreiben über `app.fileManager.processFrontMatter`, die AdoptionModal/PreviewModal-DOM-Pfade, und ein echter CalDAV/CardDAV-Server (Radicale).
 
 ## Voraussetzungen

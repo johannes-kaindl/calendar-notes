@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - Kit pins for the command line: `cli-actions` and the test mock from obsidian-kit 0.121.0, `cli-contract` and `is-record` from code-kit 0.103.0.
+- The code of the plugin moved into the maintainer’s shared library (`obsidian-kit`, app `calendar-notes`) and is vendored from there. Commands, command-line actions, settings, stored data and the plugin API are unchanged.
 
 ## [0.10.0] — 2026-12-02
 

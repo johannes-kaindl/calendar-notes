@@ -1,8 +1,8 @@
 # Plugin-API v1
 
-`calendar-notes` (CalDAV/CardDAV → Notizen, Server = SSOT) bietet anderen Obsidian-Plugins eine schmale, versionierte API an — Lese-Zugriff auf Termine/Kontakte, Kommandos als LLM-Tool-Definitionen, ein zweistufiges Plan/Execute für Schreibvorgänge und einen Registrierungspunkt für Mail-Transporte (RFC 6047 iMIP). Implementierung: `src/obsidian/api.ts` (`createPluginApi`), Typen: `src/core/api/types.ts` (pure, kein Obsidian-Import).
+`calendar-notes` (CalDAV/CardDAV → Notizen, Server = SSOT) bietet anderen Obsidian-Plugins eine schmale, versionierte API an — Lese-Zugriff auf Termine/Kontakte, Kommandos als LLM-Tool-Definitionen, ein zweistufiges Plan/Execute für Schreibvorgänge und einen Registrierungspunkt für Mail-Transporte (RFC 6047 iMIP). Implementierung: `src/vendor/kit-app/calendar-notes/obsidian/api.ts` (`createPluginApi`), Typen: `src/vendor/kit-app/calendar-notes/core/api/types.ts` (pure, kein Obsidian-Import).
 
-Muster: `vault-rag/src/plugin_api.ts` (Anbieter-Seite), `koda-agent/src/obsidian/retrieval.ts` (Konsumenten-Seite), Dach-`REGISTRY.md` § „Plugin-zu-Plugin".
+Muster: `vault-rag/src/plugin_api.ts` (Anbieter-Seite), `koda-agent/src/vendor/kit-app/calendar-notes/obsidian/retrieval.ts` (Konsumenten-Seite), Dach-`REGISTRY.md` § „Plugin-zu-Plugin".
 
 ## Zugriff
 
@@ -29,7 +29,7 @@ contacts(q?: { query?: string; collectionId?: string }): Promise<ApiContact[] | 
 get(ref: { uid: string; source?: string }): Promise<ApiEvent | ApiContact | null | ApiError>
 ```
 
-- `ApiEvent = { uid, source, collectionId, path?, data: EventData }`, `ApiContact = { uid, source, collectionId, path?, data: ContactData }` — `data` ist die bereits geparste ical.js-/vCard-Struktur (`src/core/ical/event.ts` / `src/core/vcard/contact.ts`), `path` fehlt nur, solange (noch) keine Master-Notiz existiert.
+- `ApiEvent = { uid, source, collectionId, path?, data: EventData }`, `ApiContact = { uid, source, collectionId, path?, data: ContactData }` — `data` ist die bereits geparste ical.js-/vCard-Struktur (`src/vendor/kit-app/calendar-notes/core/ical/event.ts` / `src/vendor/kit-app/calendar-notes/core/vcard/contact.ts`), `path` fehlt nur, solange (noch) keine Master-Notiz existiert.
 - `events()` filtert nur Sammlungen, deren Profil `kind: "event"` ist; `from`/`to` sind ISO-Strings und werden als einfacher String-Vergleich gegen `EventData.start` angewendet (kein Zeitzonen-Normalisieren — für die meisten Fälle ausreichend, bei gemischten Zeitzonen/floating-Zeiten mit Vorsicht zu genießen).
 - `contacts()` filtert per Teilstring-Suche (case-insensitive) über `fn` und alle `emails[].value`.
 - `get()` sucht über `uid` (+ optional `source` zur Eingrenzung) über alle Sammlungen; `null` ist ein regulärer „nichts gefunden"-Wert, kein `ApiError`.
@@ -42,7 +42,7 @@ commands(): { id, kind, title, titleKey, description, descriptionKey, schema }[]
 commandTools(): { name, description, parameters }[]
 ```
 
-`commandTools()` (bis 0.3.2: `tools()`) baut auf `toolDefinitions()` aus der Kommando-Registry auf — `name` ersetzt Punkte durch Unterstriche (`event.set-title` → `event_set-title`, Bindestriche bleiben), `parameters` ist dasselbe Mini-JSON-Schema wie `commands()[i].schema` (flache Untermenge von JSON Schema, tool-calling-tauglich). Die Registry ist mit einem eingebauten Kommando-Satz vorbefüllt (`ensureDefaultCommands()`, `src/core/commands/registry.ts` — idempotent, läuft sowohl in `main.ts::onload()` als auch defensiv beim Bau der API selbst): alle `event.*`/`contact.*`- Kommandos plus `undo.last` (stellt den letzten Verlaufseintrag des Zielobjekts wieder her, `kind: "any"` — wirkt auf Termine UND Kontakte, `appliesTo` prüft nur, ob überhaupt ein Verlauf vorliegt).
+`commandTools()` (bis 0.3.2: `tools()`) baut auf `toolDefinitions()` aus der Kommando-Registry auf — `name` ersetzt Punkte durch Unterstriche (`event.set-title` → `event_set-title`, Bindestriche bleiben), `parameters` ist dasselbe Mini-JSON-Schema wie `commands()[i].schema` (flache Untermenge von JSON Schema, tool-calling-tauglich). Die Registry ist mit einem eingebauten Kommando-Satz vorbefüllt (`ensureDefaultCommands()`, `src/vendor/kit-app/calendar-notes/core/commands/registry.ts` — idempotent, läuft sowohl in `main.ts::onload()` als auch defensiv beim Bau der API selbst): alle `event.*`/`contact.*`- Kommandos plus `undo.last` (stellt den letzten Verlaufseintrag des Zielobjekts wieder her, `kind: "any"` — wirkt auf Termine UND Kontakte, `appliesTo` prüft nur, ob überhaupt ein Verlauf vorliegt).
 
 **Sprachabhängigkeit (M5, Task 1):** `title`/`description`/`plan(...).summary` sind UI-sprachabhängig — sie folgen der aktuell eingestellten Plugin-Sprache (`settings.language`, DE/EN) und ändern sich bei einem Sprachwechsel. `commands()` liefert zusätzlich `titleKey`/`descriptionKey`, `plan(...)` intern `summaryKey`/`summaryArgs` — ein Konsument, der über Sprachwechsel hinweg STABIL vergleichen will (Logging, Caching, Diffing), verlässt sich auf `id`/die Keys, nie auf den übersetzten Text. `commands()[i].schema` bleibt bewusst UNübersetzt (Key + englischer Fallback je Feld via `descriptionKey`/`description`) — ein UI-Konsument übersetzt Formularfelder selbst. `commandTools()` übersetzt dagegen `description` UND jede Schema-Feld-`description`: Tool-Definitionen gehen direkt an ein LLM, das fertigen Text statt eines Key+Fallback-Paars braucht.
 
@@ -53,14 +53,14 @@ plan(commandId: string, input: Record<string, unknown>, target: { uid: string; s
 execute(plan: ApiPlan): Promise<ApiExecuteResult | ApiError>
 ```
 
-`plan()` schreibt NICHTS — sie prüft die Eingabe zuerst gegen `descriptor.schema` (`validateInput()` aus code-kit `validate-input`, hier über `src/core/commands/schema.ts`; ein Verstoß kommt als `{ error: "validation: <Meldungen>" }` mit englischen, stabilen Meldungen der Form `feld: text` zurück, BEVOR irgendein Ziel aufgelöst wird), löst dann das Ziel im Collection-State auf (ohne Notiz-Frontmatter, die API hat keine „aktive Notiz") und baut den `CommandContext`. `ApiPlan` ist ein serialisierbarer `CommandPlan` (Zusammenfassung, Diff, neuer Rohtext, Ziel-Etag) plus — falls der Plan eine Einladung auslöst — `inviteRoute` (`"server" | "transport" | "ics"`), damit ein Konsument VOR `execute()` weiß, ob eine E-Mail verschickt würde. `summary` ist wie bei `commands()` UI-sprachabhängig — für einen stabilen Vergleich über Sprachwechsel hinweg dient `commandId` (+ `diff`), nicht der übersetzte Text.
+`plan()` schreibt NICHTS — sie prüft die Eingabe zuerst gegen `descriptor.schema` (`validateInput()` aus code-kit `validate-input`, hier über `src/vendor/kit-app/calendar-notes/core/commands/schema.ts`; ein Verstoß kommt als `{ error: "validation: <Meldungen>" }` mit englischen, stabilen Meldungen der Form `feld: text` zurück, BEVOR irgendein Ziel aufgelöst wird), löst dann das Ziel im Collection-State auf (ohne Notiz-Frontmatter, die API hat keine „aktive Notiz") und baut den `CommandContext`. `ApiPlan` ist ein serialisierbarer `CommandPlan` (Zusammenfassung, Diff, neuer Rohtext, Ziel-Etag) plus — falls der Plan eine Einladung auslöst — `inviteRoute` (`"server" | "transport" | "ics"`), damit ein Konsument VOR `execute()` weiß, ob eine E-Mail verschickt würde. `summary` ist wie bei `commands()` UI-sprachabhängig — für einen stabilen Vergleich über Sprachwechsel hinweg dient `commandId` (+ `diff`), nicht der übersetzte Text.
 
 `execute()` führt den Plan gegen den Server aus (PUT/DELETE mit `If-Match`/`If-None-Match`) und synct das Objekt gezielt zurück. Bei Erfolg **und** einer Einladung im Plan:
 - `route: "server"` — der DAV-Server verschickt selbst (RFC 6638 schedule-outbox), nichts zu tun.
 - `route: "transport"` — ein registrierter `MailTransport` (s. u.) verschickt; `delivered` zeigt, ob `send()` erfolgreich war.
 - `route: "ics"` — **die API öffnet nie das `.ics`-Modal**: der fertige iMIP-Text kommt im Feld `ics` zurück, der Aufrufer entscheidet selbst, was er damit tut (anzeigen, speichern, weiterreichen).
 
-**Wann genau `"ics"` gewählt wird** (`InviteRouter.route()`, `src/obsidian/invite.ts` — async seit Fix-Runde 1, Punkt 2): der Server hat KEINEN `scheduling.outbox` **UND** entweder ist KEIN `MailTransport` registriert **ODER** kein registrierter Transport meldet über `accounts()` mindestens eine Absender-Identität. Ein Transport ohne Identitäten (z. B. mailstone ohne konfiguriertes Postfach) zählt also NICHT als „Transport verfügbar" — vorher genügte allein die Registrierung, `deliver()` scheiterte dann live mit „keine Absender-Konten". Ein werfender `accounts()`-Aufruf blockiert die Routen-Wahl ebenfalls nicht (naechster Transport bzw. Fallback `ics`). Beim Transport-Weg selbst wählt die API (anders als das UI-Modal) die ERSTE verfügbare Identität automatisch — kein Mensch da, der wählen könnte.
+**Wann genau `"ics"` gewählt wird** (`InviteRouter.route()`, `src/vendor/kit-app/calendar-notes/obsidian/invite.ts` — async seit Fix-Runde 1, Punkt 2): der Server hat KEINEN `scheduling.outbox` **UND** entweder ist KEIN `MailTransport` registriert **ODER** kein registrierter Transport meldet über `accounts()` mindestens eine Absender-Identität. Ein Transport ohne Identitäten (z. B. mailstone ohne konfiguriertes Postfach) zählt also NICHT als „Transport verfügbar" — vorher genügte allein die Registrierung, `deliver()` scheiterte dann live mit „keine Absender-Konten". Ein werfender `accounts()`-Aufruf blockiert die Routen-Wahl ebenfalls nicht (naechster Transport bzw. Fallback `ics`). Beim Transport-Weg selbst wählt die API (anders als das UI-Modal) die ERSTE verfügbare Identität automatisch — kein Mensch da, der wählen könnte.
 
 Fehler laufen über den `ExecuteResult`-Vertrag von `core/sync/execute.ts` (`{ ok: false, conflict: true, freshEtag? }` bei einem 412-Konflikt, `{ ok: false, conflict: false, error: ExecuteErrorCode }` sonst) — ein unerwarteter Wurf (z. B. State-Store kaputt) wird zusätzlich zu `{ error: string }` (`ApiError`).
 
@@ -117,7 +117,7 @@ interface ImipMessage {                 // RFC 6047
 
 `registerMailTransport` validiert die Form defensiv (fremder Aufrufer, kein TS-Vertrauen) — ein unvollständiges Objekt kommt als `{ error: "invalid-mail-transport" }` zurück, ohne registriert zu werden. Details/Kontext: `../mailstone/docs/2026-08-22-anforderungen-aus-calendar-notes.md`.
 
-`MailTransport` hat GENAU EINE Deklaration (`src/core/api/types.ts`, pure) — `src/obsidian/ invite.ts` und `src/obsidian/plugin-host.ts` importieren sie von dort (Fix-Runde 1, Punkt 4; vorher trug `invite.ts` eine eigenständige Kopie, die auseinanderdriften konnte).
+`MailTransport` hat GENAU EINE Deklaration (`src/vendor/kit-app/calendar-notes/core/api/types.ts`, pure) — `src/vendor/kit-app/calendar-notes/obsidian/ invite.ts` und `src/vendor/kit-app/calendar-notes/obsidian/plugin-host.ts` importieren sie von dort (Fix-Runde 1, Punkt 4; vorher trug `invite.ts` eine eigenständige Kopie, die auseinanderdriften konnte).
 
 ## Events
 
@@ -129,7 +129,7 @@ on(event: "changed", cb: (e: { path: string; op: string; uid: string }) => void)
 - `synced` — einmal je Sammlungs-Ergebnis eines Sync-Laufs (Trockenlauf inklusive), mit den Zählern (`created`/`updated`/`skipped`/`archived`/`deleted`/`errors`) aus diesem Lauf.
 - `changed` — je tatsächlich ausgeführtem Notiz-Plan: sowohl aus einem regulären Sync-Lauf als auch aus dem gezielten Resync nach einem Kommando (`executeCommandPlan`).
 - Beide geben eine `unsubscribe()`-Funktion zurück. Es gibt keinen `off()` — abbestellen über den Rückgabewert von `on()`.
-- Ein werfender Listener wird geschluckt (`src/core/sync/events.ts::createEmitter`, Fix-Runde 1, Punkt 1) — ein kaputter Callback in DEINEM Plugin stoppt weder `emit()` selbst noch (unabhängig davon nochmal abgesichert) den Sync-/Kommando-Lauf, der ihn ausgelöst hat.
+- Ein werfender Listener wird geschluckt (`src/vendor/kit-app/calendar-notes/core/sync/events.ts::createEmitter`, Fix-Runde 1, Punkt 1) — ein kaputter Callback in DEINEM Plugin stoppt weder `emit()` selbst noch (unabhängig davon nochmal abgesichert) den Sync-/Kommando-Lauf, der ihn ausgelöst hat.
 
 ## Werkzeug-Vertrag: `tools()` und `executeTool()`
 
@@ -158,4 +158,4 @@ Jede Methode ist entweder `Promise<T | ApiError>` oder gibt synchron `T | ApiErr
 
 `version: 1` ist Teil jeder Antwort/des API-Objekts. Eine brechende Änderung (Feld entfernt/ umbenannt, Fehlerform geändert, ein Aufruf öffnet neu doch ein Modal) erhöht die Zahl; ein altes `version === 1`-Objekt bleibt für bereits ausgelieferte Plugin-Versionen unverändert erreichbar, solange `calendar-notes` beide Formen anbietet — oder die Major-Version wird angehoben und alte Konsumenten sehen `version !== 1` und behandeln die API als fehlend.
 
-Intern kommt `apiVersion` aus `CALENDAR_NOTES_API_VERSION` (`src/core/api/types.ts`) und `version` aus `TOOL_PROVIDER_API_VERSION` (Kit) — `src/ obsidian/api.ts` setzt beide darüber, kein Literal `1` (Fix-Runde 1, Punkt 3): eine künftige Versionserhöhung ändert genau EINE Konstante.
+Intern kommt `apiVersion` aus `CALENDAR_NOTES_API_VERSION` (`src/vendor/kit-app/calendar-notes/core/api/types.ts`) und `version` aus `TOOL_PROVIDER_API_VERSION` (Kit) — `src/ obsidian/api.ts` setzt beide darüber, kein Literal `1` (Fix-Runde 1, Punkt 3): eine künftige Versionserhöhung ändert genau EINE Konstante.

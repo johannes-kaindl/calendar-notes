@@ -16,11 +16,11 @@ Das Sammel-Kommando `todo-sync` zeigt alle Unterschiede gruppiert und fragt je Z
 
 ## Kommandos tragen Schlüssel statt fertiger Texte
 
-Die Übersetzung passiert erst in der Obsidian-Schicht, damit `src/core/commands/**` frei von i18n bleibt. Die Folge für die Plugin-API steht in `.claude/rules/kommandos-und-api.md`.
+Die Übersetzung passiert erst in der Obsidian-Schicht, damit `src/vendor/kit-app/calendar-notes/core/commands/**` frei von i18n bleibt. Die Folge für die Plugin-API steht in `.claude/rules/kommandos-und-api.md`.
 
 ## Einladungen: eigenständige Kopie der iMIP-Typen
 
-`imip.ts` und mailstone teilen einen Vertrag, aber keinen Import über `src/core/**` (PROF-OBS-09: kein Monorepo, eigener Release-Takt).
+`imip.ts` und mailstone teilen einen Vertrag, aber keinen Import über `src/vendor/kit-app/calendar-notes/core/**` (PROF-OBS-09: kein Monorepo, eigener Release-Takt).
 
 ## Spezifikationen und Befunde außerhalb des Repos
 

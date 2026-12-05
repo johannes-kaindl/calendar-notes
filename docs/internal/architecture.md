@@ -4,10 +4,11 @@ Modul-Layout und Datenfluss. Das Warum steht in `docs/internal/decisions.md`, di
 
 ## Schichten
 
-- `src/core/**` ist obsidian-, DOM- und node-frei (`npm run check:pure`); der Transport wird injiziert. `src/obsidian/**` ist die Schicht mit Obsidian-API, `src/main.ts` das Plugin.
-- `src/vendor/` trägt die Kit-Module (`kit/`, `kit-obsidian/`, `code-kit/`), vendort über `tools/sync-kit.sh` mit Herkunfts-Header, nie von Hand.
+- **Der Code liegt in obsidian-kit** (`src/apps/calendar-notes/`, Einstieg `mountCalendarNotes`), hier vendort nach `src/vendor/kit-app/calendar-notes/` (`tools/kit-sync.json`). Im Plugin eigen ist nur `src/main.ts`. Nie im Vendor-Ordner editieren: Änderung im Kit, Tag, Pin heben, `sh tools/sync-kit.sh && npm run styles`. Die Pfade unten sind relativ zum App-Ordner.
+- `core/` ist obsidian-, DOM- und node-frei (`npm run check:pure` prüft die vendorte Kopie); der Transport wird injiziert. `obsidian/` ist die Schicht mit Obsidian-API, `obsidian/app.ts` der Ablauf; die Naht am Plugin-Objekt steht in `index.ts` (`CalendarNotesSeam`).
+- `src/vendor/` trägt außerdem die Kit-Module (`kit/`, `kit-obsidian/`, `code-kit/`), vendort mit Herkunfts-Header, nie von Hand.
 
-## Module in `src/core/`
+## Module in `core/`
 
 - `dav/` — Discovery, Collection-Sync, Multiget, Scheduling-Erkennung, Transport-Injection (`client.ts`, `discovery.ts`, `sync.ts`, `scheduling.ts`, `transport.ts`).
 - `ical/` und `vcard/` — Parser und Mutationen für VEVENT, VTODO und vCard; Zeit-Helfer komponentenneutral in `ical/time.ts`, Wiederholungen in `ical/recur.ts`.
@@ -19,7 +20,7 @@ Modul-Layout und Datenfluss. Das Warum steht in `docs/internal/decisions.md`, di
 - `api/` — Typen und Lesezugriff der Plugin-API v1 (`docs/API.md`), Tool-Provider.
 - `settings.ts` — Settings-Modell mit Konten, Sammlungen, Profilen und Sync-Optionen samt Normalisierung.
 
-## Schicht `src/obsidian/`
+## Schicht `obsidian/`
 
 Transport (`transport.ts`, über `requestUrl`), Secret-Speicher (Kit-Modul `secrets`, `app.secretStorage` mit Verifizierung), State-Store (`state-store.ts`, `manifest.dir/state/`), Vault-Adapter (`vault-notes.ts` mit Index, Lookup und `prime()`, Ausführung über `processFrontMatter` und `vault.process`), Settings-Tab, Vorschau- und Adoptions-Modal, Kommando-UI (`command-modal.ts` als Formular aus dem Schema, `plan-preview-modal.ts` als Diff-Vorschau vor jeder Ausführung), Einladungs-Weg (`invite.ts`), `api.ts` (`createPluginApi`) und `todo-sync-modal.ts`.
 
@@ -28,6 +29,6 @@ Transport (`transport.ts`, über `requestUrl`), Secret-Speicher (Kit-Modul `secr
 
 ## Test- und Smoke-Aufbau
 
-- `npm test` (Unit) und `npm run test:integration` (startet Radicale per `uvx`, siehe `scripts/dav-server.ts`).
+- Die Fachtests laufen in obsidian-kit (`tests/apps/calendar-notes/`); `npm test` prüft hier die Verdrahtung (`tests/wiring.test.ts`) und `npm run test:integration` (startet Radicale per `uvx`, siehe `scripts/dav-server.ts`).
 - Der GUI-Smoke (`scripts/gui-smoke.ts`) hat drei Abschnitte: `generic` (Standard-Profile für Contacts und Events: Grundpunkte, P4a/P4b, P5–P7, P9–P13), `pallas` (Profile aus Pallas-ähnlichen Notizen und Adoption, P3/P3b) und `todo` (Aufgaben-Spiegel und Rückschreiben, P20–P30); P8 (Settings-UI, Screenshot) läuft nur mit `--focus`. Jeder Lauf legt ein eigenes Konto und seine Sammlungen an (Kalender, Kontakte, Aufgaben), benutzt Radicale auf Port 5298 und stellt am Ende den Vorher-Zustand wieder her; Details und Protokoll: `docs/SMOKE.md`.
 - Das Staging-Vault-Fixture (`fixtures/vault/`) hat eine Pallas-ähnliche Struktur.
