@@ -25,6 +25,8 @@ export type CalendarNotesSeam = Pick<
  *  Aufrufort: `onload`; das Entladen haengt an `plugin.register`. */
 export async function mountCalendarNotes(plugin: Plugin): Promise<CalendarNotesApp> {
   const app = new CalendarNotesApp(plugin);
+  // `plugin.settingTab` steht hier nicht: Obsidian setzt es in `addSettingTab` selbst (1.15.1: `this.settingTab = tab`). Eine reine
+  // Getter-Eigenschaft liesse diese Zuweisung werfen, und `onload` braeche vor den Befehlen ab.
   Object.defineProperties(plugin, {
     api: { get: () => app.api, configurable: true },
     settings: { get: () => app.settings, set: (v: PluginSettings) => { app.settings = v; }, configurable: true },
@@ -34,7 +36,6 @@ export async function mountCalendarNotes(plugin: Plugin): Promise<CalendarNotesA
     inviteRouter: { get: () => app.inviteRouter, configurable: true },
     commandFlow: { get: () => app.commandFlow, configurable: true },
     deps: { get: () => app.deps, configurable: true },
-    settingTab: { get: () => app.settingTab, configurable: true },
     loadSettings: { value: () => app.loadSettings(), configurable: true },
     saveSettings: { value: () => app.saveSettings(), configurable: true },
     discoverAccount: { value: (...a: Parameters<CalendarNotesApp["discoverAccount"]>) => app.discoverAccount(...a), configurable: true },

@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
   "version": "0.127.1",
-  "sha": "b0beb1a",
+  "sha": "0033fee",
   "vendored": "settings_walker.ts, setting-body-host.ts, folder-suggest.ts, confirm.ts, secrets.ts, help-setting.ts, request.ts, vault-folder.ts, clock.ts, cli-actions.ts",
   "license": "AGPL-3.0-or-later"
 }
