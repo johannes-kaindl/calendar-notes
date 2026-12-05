@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/obsidian/field-labels.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/obsidian/field-labels.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { t } from "../strings";
 
 /** Menschenlesbares Label fuer einen Schema-Feldschluessel (`title`, `allDay`, …) — erst

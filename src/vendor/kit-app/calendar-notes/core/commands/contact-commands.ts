@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/core/commands/contact-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/commands/contact-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseContact, type ContactData } from "../vcard/contact";
 import { applyContactMutation, newContactVcf, type ContactMutation } from "../vcard/mutate";
 import { newId } from "../settings";

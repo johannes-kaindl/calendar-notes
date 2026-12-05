@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/core/mirror/tasknotes-map.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/mirror/tasknotes-map.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { PriorityMap, StatusMap } from "./profile";
 
 /** Schmaler Eingabetyp: das MINDESTE, was die Vorschlagsregel braucht. Die Uebersetzung aus der

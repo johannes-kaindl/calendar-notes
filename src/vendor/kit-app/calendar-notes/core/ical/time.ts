@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/core/ical/time.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/ical/time.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import ICAL from "ical.js";
 
 export interface Attendee { email: string; name?: string; partstat?: string; role?: string; rsvp?: boolean }

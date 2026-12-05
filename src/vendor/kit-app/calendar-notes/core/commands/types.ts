@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/core/commands/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/commands/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { MappingProfile } from "../mirror/profile";
 import type { Account, CollectionConfig } from "../settings";
 import type { ObjectSchema } from "./schema";

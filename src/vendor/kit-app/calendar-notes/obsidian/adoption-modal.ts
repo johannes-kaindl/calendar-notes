@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/obsidian/adoption-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/obsidian/adoption-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ButtonComponent, DropdownComponent, Modal, Notice, type App } from "obsidian";
 import type { AdoptDecision, LinkPlan } from "../core/adopt/plan";
 import type { AdoptionSuggestion, CandidateNote, MatchConfidence, ServerItem } from "../core/adopt/match";

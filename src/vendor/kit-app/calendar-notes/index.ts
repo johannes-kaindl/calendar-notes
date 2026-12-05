@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Calendar and Contact Notes als App im Kit (Welle 42): CalDAV-Termine, CardDAV-Kontakte und VTODO-Aufgaben als Notiz-Spiegel,
  *  Kommandos mit Vorschau, Adoption, Einstellungs-Tab, Plugin-API v1 und CLI-Aktionen. Der Server ist die Wahrheit.
  *  Das Plugin im Repo traegt nur Manifest, `main.ts` (Klasse `extends Plugin`, ruft `mountCalendarNotes`) und `styles.css`

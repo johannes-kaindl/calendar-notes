@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/core/sync/todo-collect.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/sync/todo-collect.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/core/mirror/kind.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/mirror/kind.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Erzwingt eine erschoepfende Fallunterscheidung ueber `ProfileKind`. Wird der Union-Typ
  * erweitert, meldet der Compiler JEDE Stelle, die den neuen Fall nicht behandelt — statt sie

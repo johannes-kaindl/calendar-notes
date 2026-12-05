@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.0, src/apps/calendar-notes/core/dav/refresh.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/dav/refresh.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DavError, type DavCollection, type Transport } from "./types";
 import { parseMultistatus } from "./xml";
 import { propfindBody } from "./requests";
