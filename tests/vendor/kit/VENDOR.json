@@ -1,9 +1,9 @@
 {
   "source": "obsidian-kit",
-  "version": "0.116.0",
-  "sha": "bca2434",
+  "version": "0.126.0",
+  "sha": "49f7d20",
   "modules": "obsidian-mock.ts",
   "note": "Verbatim snapshot aus festen Git-Refs (CORE-META-22: feste Ref, nicht Arbeitsstand); den Stand nennen `version` und die Einzelpins in `vendored`. Never hand-edit. Re-vendor via tools/sync-kit.sh.",
-  "vendored": "obsidian-mock.ts (obsidian-kit@0.121.0, d8a20a1), window-timers.ts",
+  "vendored": "obsidian-mock.ts, window-timers.ts, kit-css.ts",
   "license": "AGPL-3.0-or-later"
 }

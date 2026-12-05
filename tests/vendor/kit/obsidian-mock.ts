@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.121.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.126.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -463,6 +463,9 @@ export class Plugin {
   registerExtensions(_ext: string[], _viewType: string): void {}
   registerMarkdownCodeBlockProcessor(lang: string, handler: any): any { this.postprocessors[lang] = handler; return handler; }
   registerMarkdownPostProcessor(handler: any): any { return handler; }
+  /** Die angemeldeten CodeMirror-Erweiterungen, je Aufruf ein Eintrag (die Mock-App hat keinen Editor, der sie lädt). */
+  editorExtensions: unknown[] = [];
+  registerEditorExtension(extension: unknown): void { this.editorExtensions.push(extension); }
   registerEvent(_evt: any): void {}
   /** Abmelde-Rückrufe des Plugins (`Component.register`); ein Test ruft sie auf, um das Entladen nachzustellen. */
   registered: Array<() => unknown> = [];
@@ -917,6 +920,17 @@ export function getFrontMatterInfo(content: string): { exists: boolean; frontmat
   return { exists: true, frontmatter: span.raw, from: span.from, to: span.from + span.raw.length, contentStart: span.bodyFrom };
 }
 
+/** `parseYaml(yaml)`: liest **nur JSON** (eine Teilmenge von YAML), ein leerer Text ist `null`. Der Mock bringt keinen YAML-Leser mit (er wird ohne
+ *  Abhängigkeiten vendored); anderes YAML wirft mit Nennung des Mocks. Ein Test, der echtes YAML braucht, stellt `parseYaml` selbst (`vi.mock`). */
+export function parseYaml(yaml: string): any {
+  if (yaml.trim() === "") return null;
+  try {
+    return JSON.parse(yaml);
+  } catch {
+    throw new Error("obsidian-mock parseYaml reads JSON only: mock parseYaml in the test for other YAML");
+  }
+}
+
 /** `SecretComponent` (Obsidian 1.11.1; calendar-notes, Welle 19): ein VERWEIS auf einen Schlüsselbund-Eintrag, kein Passwortfeld.
  *  `setValue` nimmt die Secret-ID, der Rückruf liefert wieder die ID des im Dialog gewählten Eintrags, nie dessen Wert; das X löst
  *  die Verknüpfung und ruft mit `null` zurück. `choose(id)` ist die Testhilfe für die Wahl im Dialog, `instances` sammelt jede Instanz,
@@ -1279,6 +1293,7 @@ export const defaultStubs = {
   SecretComponent,
   FileSystemAdapter,
   getFrontMatterInfo,
+  parseYaml,
   Menu,
   MenuItem,
   TextComponent,

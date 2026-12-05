@@ -1,9 +1,9 @@
 {
   "source": "obsidian-kit",
-  "version": "0.116.0",
-  "sha": "bca2434",
+  "version": "0.126.0",
+  "sha": "49f7d20",
   "modules": "settings_walker.ts, folder-suggest.ts, confirm.ts + secrets.ts@0.35.0 + help-setting.ts@0.43.0",
   "note": "Verbatim snapshot aus festen Git-Refs (CORE-META-22: feste Ref, nicht Arbeitsstand); den Stand nennen `version` und die Einzelpins in `vendored`. Never hand-edit. Re-vendor via tools/sync-kit.sh. secrets.ts liegt in diesem Verzeichnis auf einer EIGENEN, neueren Ref: obsidian-kit@0.35.0 (e7e3e19) — s. eigener Datei-Header, nicht diese Basis-Version. help-setting.ts steht auf einer DRITTEN Ref: obsidian-kit@0.43.0 (bcd1805) — s. eigener Datei-Header.",
-  "vendored": "settings_walker.ts, setting-body-host.ts, folder-suggest.ts, confirm.ts, secrets.ts, help-setting.ts, request.ts, vault-folder.ts, clock.ts, cli-actions.ts (obsidian-kit@0.121.0, d8a20a1)",
+  "vendored": "settings_walker.ts, setting-body-host.ts, folder-suggest.ts, confirm.ts, secrets.ts, help-setting.ts, request.ts, vault-folder.ts, clock.ts, cli-actions.ts",
   "license": "AGPL-3.0-or-later"
 }

@@ -8,7 +8,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Commands at the Obsidian command line** (README, section “Command line”): `calendar-notes:status`, `calendar-notes:events`, `calendar-notes:contacts` and `calendar-notes:profile-export`. All of them only read what the last sync stored; none talks to a server or writes. No answer carries a password, a server address, an account or user name.
 
 ### Changed
-- Kit pins for the command line: `cli-actions` and the test mock from obsidian-kit 0.121.0, `cli-contract` and `is-record` from code-kit 0.103.0.
+- Kit pins move to obsidian-kit 0.126.0 and code-kit 0.105.0. Error answers at the command line follow the contract in every case.
+
+### Fixed
+
+- **Settings:** the block with the fields of an account has the spacing and divider of the neighbouring rows again instead of sitting flush against the edge of the card.
 
 ## [0.10.0] — 2026-12-02
 
