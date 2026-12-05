@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { fmKeyFor, type FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
 import { parseEvents, primaryEvent } from "../ical/event";

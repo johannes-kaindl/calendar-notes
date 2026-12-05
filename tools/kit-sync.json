@@ -1,5 +1,5 @@
 {
-  "sources": {"obsidian-kit": {"ref": "0033feef"}, "code-kit": {"ref": "0.106.1"}},
+  "sources": {"obsidian-kit": {"ref": "0.129.0"}, "code-kit": {"ref": "0.107.0"}},
   "targets": [
     {"dir": "src/vendor/code-kit", "source": "code-kit", "from": "src/ts/pure", "modules": ["timeout", "sha256", "filename-template", "settings", "i18n", "busy-guard", "slug", "local-stamp", "marker-zone", "validate-input", "string-list", "coded-error", "error-message", "rel-path", "ical-duration", "html-escape", "ensure-dir", "settings_schema", "num", "is-record", "cli-contract", "data-url", "list-summary", "redact", "regexp-escape", "frontmatter-field", "fold-case", "secrets", "split-list", "filename-policy", "text-window", "phone"]},
     {"dir": "src/vendor/kit", "source": "obsidian-kit", "from": "src/pure", "modules": ["frontmatter", "vault-path", "tool-provider"], "rewrite": [["../vendor/code-kit/pure/", "../code-kit/"]]},

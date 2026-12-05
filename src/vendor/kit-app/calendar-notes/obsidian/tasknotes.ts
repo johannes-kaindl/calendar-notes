@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/obsidian/tasknotes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/obsidian/tasknotes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Liest die TaskNotes-Plugin-API (fremd, optional) EIN EINZIGES MAL beim Ableiten eines Profils —
 // s. Vault-Cockpit _Intern/tasknotes-api.md fuer die gemessene Form. Der Sync selbst konsultiert TaskNotes nie
 // wieder (Spec § 5): das Profil ist danach ein gewoehnliches, eingefrorenes MappingProfile.

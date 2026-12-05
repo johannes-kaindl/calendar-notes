@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`calendar-notes:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the plugin API or the settings tab makes and the result into an answer.
 // All of them read what the last sync stored: no action talks to a server, writes a note or changes a setting.

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ButtonComponent, FuzzySuggestModal, Modal, Notice, TextAreaComponent, type App } from "obsidian";
 import { buildImip, type ImipLabels } from "../core/commands/imip";
 import type { MailTransport } from "../core/api/types";

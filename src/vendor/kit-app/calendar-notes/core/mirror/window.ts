@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/mirror/window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/mirror/window.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Fenstergrenzen sind absichtlich UTC-Tagesgrenzen, nicht lokale: `toDavTimeRange` braucht
 // UTC-Zeitstempel fuers CalDAV time-range-Filter (RFC 4791 verlangt Z-Suffix), und `windowFor`
 // rechnet direkt mit `Date.UTC(...)`. Nicht lokalisieren — eine lokale Tagesgrenze würde je nach

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/mirror/filename.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/mirror/filename.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { buildFilename } from "../../../../code-kit/filename-template";
 import { slugify } from "../../../../code-kit/slug";
 import type { ContactData } from "../vcard/contact";

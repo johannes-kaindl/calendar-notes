@@ -17,7 +17,7 @@ CalDAV-Termine, CardDAV-Kontakte und VTODO-Aufgaben als Notiz-Spiegel; der Serve
 
 ```bash
 npm test                     # Verdrahtung (check-no-abs-paths + vitest, ohne tests/integration); Fachtests im Kit
-npm run styles               # styles.css aus der vendorten CSS-Konstante (nach jedem Neu-Vendoring)
+npm run styles               # styles.css aus den vendorten CSS-Konstanten (nach jedem Neu-Vendoring)
 npm run test:integration     # startet Radicale per uvx, s. scripts/dav-server.ts
 npm run gate                 # lint + typecheck (+test, +scripts) + test + check:pure + build
 npm run smoke:gui -- --port <p> [--setup] [--section generic|pallas|todo] [--focus]   # GUI-Smoke, siehe docs/SMOKE.md

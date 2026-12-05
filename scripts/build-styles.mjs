@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// Erzeugt styles.css aus der vendorten CSS-Konstante der App (CALENDAR_NOTES_CSS). Das Kit injiziert kein CSS.
-// Aufruf: `npm run styles` (nach jedem Neu-Vendoring); `tests/wiring.test.ts` vergleicht styles.css damit. Die Konstante ist ein reines Literal, deshalb genügt der Text zwischen den Backticks.
+// Erzeugt styles.css aus den vendorten CSS-Konstanten (App und die Kit-Bausteine, die sie benutzt). Das Kit injiziert kein CSS.
+// Aufruf: `npm run styles` (nach jedem Neu-Vendoring); `tests/wiring.test.ts` vergleicht styles.css damit. Die Konstanten sind reine Literale, deshalb genügt der Text zwischen den Backticks; `tests/kit-css.test.ts` meldet eine neu gevendorte Konstante.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SOURCES = [["src/vendor/kit-app/calendar-notes/styles.ts", "CALENDAR_NOTES_CSS"]];
+const SOURCES = [
+  ["src/vendor/kit-app/calendar-notes/styles.ts", "CALENDAR_NOTES_CSS"],
+  ["src/vendor/kit-obsidian/setting-body-host.ts", "SETTING_BODY_HOST_CSS"],
+];
 
 export function buildStyles() {
   const blocks = SOURCES.map(([file, name]) => {

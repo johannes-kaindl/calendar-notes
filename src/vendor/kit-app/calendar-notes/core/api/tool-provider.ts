@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/api/tool-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/api/tool-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ProviderCallOptions, ProviderResult, ProviderToolDef, ToolLang } from "../../../../kit/tool-provider";
 import { splitList } from "../../../../code-kit/split-list";
 import type { ApiContact, ApiError, ApiEvent, ApiPlan, ApiTargetRef, ContactsQuery, EventsQuery } from "./types";

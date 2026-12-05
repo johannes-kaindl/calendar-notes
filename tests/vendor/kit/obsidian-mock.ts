@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/testing/obsidian-mock.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Self-contained Obsidian test double for obsidian-kit.
 // - Zero external imports (NOT from "obsidian", NOT from "vitest").
 // - Consumed via vitest `resolve.alias` as a drop-in for `import ... from "obsidian"`,
@@ -458,7 +458,8 @@ export class Plugin {
   addCommand(cmd: any): any { this.commands.push(cmd); return cmd; }
   addRibbonIcon(_icon: string, _title: string, _cb: any): any { return makeFakeEl(); }
   addStatusBarItem(): any { return makeFakeEl(); }
-  addSettingTab(tab: any): void { this.settingTabs.push(tab); }
+  /** Wie Obsidian 1.15.1: der Tab steht danach auch unter `plugin.settingTab`. Eine reine Getter-Eigenschaft dort liesse `onload` abbrechen (calendar-notes, Welle 42). */
+  addSettingTab(tab: any): void { this.settingTabs.push(tab); (this as any).settingTab = tab; }
   registerView(type: string, factory: any): void { this.views[type] = factory; }
   registerExtensions(_ext: string[], _viewType: string): void {}
   registerMarkdownCodeBlockProcessor(lang: string, handler: any): any { this.postprocessors[lang] = handler; return handler; }
@@ -1319,3 +1320,11 @@ export type MockStubs = typeof defaultStubs;
 export function createObsidianMock(overrides: Partial<MockStubs> = {}): MockStubs {
   return { ...defaultStubs, ...overrides };
 }
+
+// ---------------------------------------------------------------------------
+// Bases (Obsidian ≥ 1.10): leere Hüllen, damit `class … extends BasesView` auf Modulebene lädt. Was eine Ansicht mit Obsidians Daten macht, zeigt nur das echte Obsidian.
+// ---------------------------------------------------------------------------
+export class BasesView {
+  constructor(public readonly controller?: unknown) {}
+}
+export class NullValue {}

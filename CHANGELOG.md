@@ -4,12 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+- The code of the plugin moved into the maintainer’s shared library (`obsidian-kit`, app `calendar-notes`) and is vendored from there. Commands, command-line actions, settings, stored data and the plugin API are unchanged.
+- Kit pins move to obsidian-kit 0.129.0 and code-kit 0.107.0.
+
+## [0.11.0] — 2026-12-05
+
 ### Added
 - **Commands at the Obsidian command line** (README, section “Command line”): `calendar-notes:status`, `calendar-notes:events`, `calendar-notes:contacts` and `calendar-notes:profile-export`. All of them only read what the last sync stored; none talks to a server or writes. No answer carries a password, a server address, an account or user name.
 
 ### Changed
-- Kit pins for the command line: `cli-actions` and the test mock from obsidian-kit 0.121.0, `cli-contract` and `is-record` from code-kit 0.103.0.
-- The code of the plugin moved into the maintainer’s shared library (`obsidian-kit`, app `calendar-notes`) and is vendored from there. Commands, command-line actions, settings, stored data and the plugin API are unchanged.
+- Kit pins move to obsidian-kit 0.126.0 and code-kit 0.105.0. Error answers at the command line follow the contract in every case.
 
 ## [0.10.0] — 2026-12-02
 

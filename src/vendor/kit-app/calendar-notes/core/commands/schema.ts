@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/apps/calendar-notes/core/commands/schema.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/commands/schema.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Mini-JSON-Schema: flache Untermenge von JSON Schema fuer Kommando-Eingaben (LLM-Tool-Calling-tauglich).
 
 // i18n (M5, Task 1 — s. Sammel-Kommentar bei `CommandDescriptor` in

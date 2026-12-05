@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.127.1, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.129.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -206,12 +206,16 @@ export function cliScopeFiles(app: App, target: CliTarget): TFile[] {
   return app.vault.getFiles().filter((f) => cliInScope(target, f.path));
 }
 
+/** `file`, if it is a Markdown note; else a `CliActionError` `usage`. */
+export function cliMarkdownFile(file: TFile): TFile {
+  if (file.extension === "md") return file;
+  throw new CliActionError("usage", `${file.path} is not a Markdown note`, "Give a note (.md).");
+}
+
 /** The one Markdown note an action works on. Throws a `CliActionError` `usage` when the call names none, a folder, or a file that is no note. */
 export function cliTargetNote(call: Pick<CliCall, "target">): TFile {
   if (call.target?.kind !== "file") throw new CliActionError("usage", "this action needs one note", "Give path= or file=.");
-  const file = call.target.file;
-  if (file.extension !== "md") throw new CliActionError("usage", `${file.path} is not a Markdown note`, "Give a note (.md).");
-  return file;
+  return cliMarkdownFile(call.target.file);
 }
 
 /** How an answer names what it referred to: the path of the file, `folder <path>`, or `the whole vault`. */
