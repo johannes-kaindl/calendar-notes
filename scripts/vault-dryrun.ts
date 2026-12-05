@@ -25,8 +25,8 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { candidateNotes, countTypeExcluded, type CandidateNote } from "../src/core/adopt/match";
-import type { MappingProfile } from "../src/core/mirror/profile";
+import { candidateNotes, countTypeExcluded, type CandidateNote } from "../src/vendor/kit-app/calendar-notes/core/adopt/match";
+import type { MappingProfile } from "../src/vendor/kit-app/calendar-notes/core/mirror/profile";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);

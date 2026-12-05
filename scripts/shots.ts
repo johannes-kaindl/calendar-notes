@@ -76,7 +76,7 @@ const SECRET_ID = `calendar-notes-${ACCOUNT_ID}`;
 // `deleteSecret` statt `setSecret(id, "")`: das Leeren lässt den Meta-Eintrag im Schlüsselbund stehen (Task „Treiber-Skripte räumen ihren Platzhalter-Schlüssel nicht ab“).
 const SECRET_WEG = (idAusdruck: string): string =>
   `{ const s = app.secretStorage; if (typeof s.deleteSecret === "function") await s.deleteSecret(${idAusdruck}); else await s.setSecret(${idAusdruck}, ""); }`;
-// `settings.accounts.collectionsHeading` aus src/i18n/strings.ts, DE + EN — dasselbe Muster
+// `settings.accounts.collectionsHeading` aus src/vendor/kit-app/calendar-notes/strings.ts, DE + EN — dasselbe Muster
 // wie `scripts/gui-smoke.ts::COLLECTION_PICKER_LABELS`, hier lokal, weil die beiden Treiber
 // keine gemeinsame Konstantendatei teilen.
 const COLLECTION_PICKER_LABELS = ["Found — what should be mirrored?", "Gefunden — was soll gespiegelt werden?"];

@@ -62,7 +62,7 @@ const SECRET_ID = `calendar-notes-${ACCOUNT_ID}`;
 
 // Erwartete Reihenfolge der 6 benannten Settings-Gruppen (getSettingDefinitions() in
 // settings-tab.ts: accountsGroup, collectionsGroup, profilesGroup, syncGroup, displayGroup,
-// actionsGroup) — aus src/i18n/strings.ts, Schluessel `settings.*.heading`, DE und EN, weil
+// actionsGroup) — aus src/vendor/kit-app/calendar-notes/strings.ts, Schluessel `settings.*.heading`, DE und EN, weil
 // `initI18n` in main.ts auf `getLanguage()` faellt (systemabhaengig, im Treiber nicht erzwingbar).
 //
 // Stand 0.1.9 (Settings-Ueberarbeitung aus dem Erstkontakt-Befund, Vault-Cockpit _SDD/2026-08-29-*):
@@ -72,7 +72,7 @@ const SECRET_ID = `calendar-notes-${ACCOUNT_ID}`;
 const SETTING_HEADINGS_DE = ["Konten", "Kalender & Adressbücher", "Profile — welches Feld gehört wohin", "Abgleich", "Darstellung", "Aktionen"];
 const SETTING_HEADINGS_EN = ["Accounts", "Calendars & address books", "Profiles — which field goes where", "Sync", "Appearance", "Actions"];
 
-// `settings.accounts.testButton` aus src/i18n/strings.ts, DE + EN — P8 matcht den
+// `settings.accounts.testButton` aus src/vendor/kit-app/calendar-notes/strings.ts, DE + EN — P8 matcht den
 // Discovery-Button exakt gegen dieses Label, statt per Substring-Regex zu raten.
 // ⚠️ P8 laeuft NUR mit `--focus` und wird deshalb bei Umbenennungen leicht vergessen: bis
 // 2026-08-30 standen hier die Labels von VOR der 0.1.9-Ueberarbeitung ("... & Sammlungen
@@ -1013,7 +1013,7 @@ async function checkP7(cdp: Cdp): Promise<void> {
 // ── P10-P13: Kommandos ueber die Plugin-API (--section generic, Task 8) ─────────────────
 // Alle vier laufen gegen dasselbe Objekt `simple-1@test` (die Zahnärztin-Termin-Notiz aus dem
 // Fixture, bereits von P4 angelegt) — `source` wird aus der von P2 discoverten Kalender-Sammlung
-// gebildet (`sourceOf` in src/core/settings.ts: `${accountId}/${collectionId}`), NICHT hart
+// gebildet (`sourceOf` in src/vendor/kit-app/calendar-notes/core/settings.ts: `${accountId}/${collectionId}`), NICHT hart
 // codiert, weil die Sammlungs-ID pro Lauf neu vergeben wird.
 
 async function checkP10(cdp: Cdp, radicale: RunningServer, source: string): Promise<void> {
@@ -1217,7 +1217,7 @@ function extractDtstart(ics: string): string | undefined {
   return /DTSTART[^\n]*:(\d{8}T\d{6})/.exec(vevent)?.[1];
 }
 
-// P12 (Undo): seit Fix-Runde 1 (Punkt 0, `src/core/commands/undo.ts::UNDO_LAST_COMMAND`) ist
+// P12 (Undo): seit Fix-Runde 1 (Punkt 0, `src/vendor/kit-app/calendar-notes/core/commands/undo.ts::UNDO_LAST_COMMAND`) ist
 // `undo.last` ein regulaerer Registry-Eintrag und damit ueber `plugin.api.plan("undo.last", …)`
 // erreichbar — kein Sonderpfad mehr noetig. Laeuft bewusst DIREKT NACH P10 (nicht nach P11):
 // P10 verschiebt `simple-1@test`, wodurch `state.objects[…].history[0]` genau den

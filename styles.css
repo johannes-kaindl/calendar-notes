@@ -1,3 +1,6 @@
+/* Erzeugt von scripts/build-styles.mjs aus den vendorten CSS-Konstanten — nicht hier ändern, die Quelle liegt in obsidian-kit. Nur Theme-Variablen (UI-STANDARD §3). */
+
+/* ── CALENDAR_NOTES_CSS (src/vendor/kit-app/calendar-notes/styles.ts) ── */
 .calendar-notes-json-textarea {
   width: 100%;
   min-height: 16em;

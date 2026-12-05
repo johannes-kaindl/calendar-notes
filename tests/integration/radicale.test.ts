@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { startRadicale, nodeTransport, type RunningServer } from "../../scripts/dav-server";
-import { withBasicAuth } from "../../src/core/dav/transport";
-import { discover } from "../../src/core/dav/discovery";
-import { syncCollection, type SyncSnapshot } from "../../src/core/dav/sync";
-import { putObject, deleteObject, getObject } from "../../src/core/dav/client";
-import { parseEvents } from "../../src/core/ical/event";
-import { applyMutation, applyTodoMutation, newEventIcs, newTodoIcs } from "../../src/core/ical/mutate";
-import { parseContact } from "../../src/core/vcard/contact";
-import { parseTodos } from "../../src/core/ical/todo";
-import type { Transport, DavCollection } from "../../src/core/dav/types";
+import { withBasicAuth } from "../../src/vendor/kit-app/calendar-notes/core/dav/transport";
+import { discover } from "../../src/vendor/kit-app/calendar-notes/core/dav/discovery";
+import { syncCollection, type SyncSnapshot } from "../../src/vendor/kit-app/calendar-notes/core/dav/sync";
+import { putObject, deleteObject, getObject } from "../../src/vendor/kit-app/calendar-notes/core/dav/client";
+import { parseEvents } from "../../src/vendor/kit-app/calendar-notes/core/ical/event";
+import { applyMutation, applyTodoMutation, newEventIcs, newTodoIcs } from "../../src/vendor/kit-app/calendar-notes/core/ical/mutate";
+import { parseContact } from "../../src/vendor/kit-app/calendar-notes/core/vcard/contact";
+import { parseTodos } from "../../src/vendor/kit-app/calendar-notes/core/ical/todo";
+import type { Transport, DavCollection } from "../../src/vendor/kit-app/calendar-notes/core/dav/types";
 
 let server: RunningServer; let t: Transport;
 beforeAll(async () => { server = await startRadicale({ port: 5299 }); t = withBasicAuth(nodeTransport(), server.user, server.pass); }, 40_000);

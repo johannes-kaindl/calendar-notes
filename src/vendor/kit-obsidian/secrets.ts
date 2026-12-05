@@ -1,6 +1,6 @@
-// vendored from obsidian-kit@0.116.0, src/obsidian/secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.127.0, src/obsidian/secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
-import { stripCrLf, type SecretStore } from "../kit/secrets";
+import { stripCrLf, type SecretStore } from "../code-kit/secrets";
 
 /** Form-Prüfung statt Versionsprüfung (Muster anysource-sideloader `src/main.ts`): ob der
  *  Schlüsselbund da ist, sagt die API selbst — eine Versionsnummer sagt nur, ab wann er

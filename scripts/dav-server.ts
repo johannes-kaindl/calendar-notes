@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DavRequest, DavResponse, Transport } from "../src/core/dav/types";
+import type { DavRequest, DavResponse, Transport } from "../src/vendor/kit-app/calendar-notes/core/dav/types";
 
 export interface RunningServer { baseUrl: string; user: string; pass: string; dir: string; stop(): Promise<void> }
 
