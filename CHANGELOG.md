@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-06
+
 ### Changed
 - The settings page is now an overview with sections (Calendars & address books, Profiles, Sync, Connection) and a help line on top. The language setting is gone; the plugin follows Obsidian's language.
 - The code of the plugin moved into the maintainer’s shared library (`obsidian-kit`, app `calendar-notes`) and is vendored from there. Commands, command-line actions, settings, stored data and the plugin API are unchanged.
