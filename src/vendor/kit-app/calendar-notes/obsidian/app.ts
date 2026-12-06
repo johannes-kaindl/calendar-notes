@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { FuzzySuggestModal, Notice, Plugin, Platform, TFile, getLanguage, type App } from "obsidian";
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { FuzzySuggestModal, Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItems, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { countInSyncWindow, planAdoption, stateAfterAdoption, type AdoptDecision, type LinkPlan } from "../core/adopt/plan";
 import { windowFor } from "../core/mirror/window";
@@ -17,7 +17,8 @@ import type { RunInfo } from "../core/state/collection-state";
 import { createEmitter, type SyncEvents } from "../core/sync/events";
 import { SyncService } from "../core/sync/service";
 import type { CollectionRunResult, SyncDeps } from "../core/sync/types";
-import { initI18n, t } from "../strings";
+import { STRINGS, t } from "../strings";
+import { initPluginLanguage } from "../../../kit-obsidian/plugin-language";
 import { AdoptionModal, summarizeAdoption } from "./adoption-modal";
 import { createPluginApi } from "./api";
 import { calendarCliActions, cliState } from "./cli";
@@ -119,7 +120,7 @@ export class CalendarNotesApp {
 
   async load(): Promise<void> {
     await this.loadSettings();
-    initI18n(this.settings.language === "auto" ? getLanguage() : this.settings.language);
+    initPluginLanguage({ strings: STRINGS }); // D1: die Sprache folgt Obsidian, keine eigene Wahl mehr
 
     this.secrets = obsidianSecretStore(this.app);
     // Einmalige Reparatur des 0.1.4-Schadens (ID statt Passwort im Schluesselbund) — muss vor
@@ -176,6 +177,8 @@ export class CalendarNotesApp {
   async loadSettings(): Promise<void> {
     const raw: unknown = await this.plugin.loadData();
     this.settings = normalizeSettings(raw);
+    // D1 (Einstellungs-Angleichung Runde 2): die gespeicherte Sprache ist verworfen, der alte Schlüssel wird einmal weggeschrieben.
+    if (typeof raw === "object" && raw !== null && "language" in raw) await this.plugin.saveData(this.settings);
   }
 
   async saveSettings(): Promise<void> {

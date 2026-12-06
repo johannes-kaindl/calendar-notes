@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { mergeSettings } from "../../../code-kit/settings";
 import { secretIdFor as kitSecretIdFor } from "../../../code-kit/secrets";
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
@@ -73,7 +73,6 @@ export interface PluginSettings {
   collections: CollectionConfig[];
   profiles: MappingProfile[];
   sync: SyncSettings;
-  language: "auto" | "de" | "en";
 }
 
 export const DEFAULT_SYNC: SyncSettings = {
@@ -100,7 +99,6 @@ export function defaultSettings(): PluginSettings {
     collections: [],
     profiles: [defaultContactProfile(), defaultEventProfile(), defaultTodoProfile()],
     sync: { ...DEFAULT_SYNC },
-    language: "auto",
   };
 }
 
@@ -205,8 +203,8 @@ export function normalizeSettings(raw: unknown): PluginSettings {
   const profileIds = new Set(profiles.map((p) => p.id));
   const collections = normalizeCollections(r["collections"], accountIds, profileIds);
   const sync = normalizeSync(r["sync"]);
-  const language = r["language"] === "de" || r["language"] === "en" ? r["language"] : "auto";
-  return { version: 1, accounts, collections, profiles, sync, language };
+  // Die Sprache folgt Obsidian (D1, Einstellungs-Angleichung Runde 2): ein gespeicherter `language`-Wert wird hier nicht übernommen und beim nächsten Speichern nicht mehr geschrieben.
+  return { version: 1, accounts, collections, profiles, sync };
 }
 
 export function secretIdFor(accountId: string): string {

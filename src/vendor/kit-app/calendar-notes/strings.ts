@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -329,7 +329,6 @@ export const EN: Record<string, string> = {
   "settings.accounts.username": "Username",
   "settings.accounts.usernameDesc": "Usually the full email address you sign in with at your provider.",
 
-  "settings.actions.heading": "Actions",
   "settings.actions.preview": "Preview: what would a sync change?",
   "settings.actions.previewDesc": "Works out a full sync and shows the result — how many notes would be created, which would change, which would be deleted. Writes nothing. The right first step before you switch mirroring on.",
   "settings.actions.syncAll": "Sync everything now",
@@ -357,7 +356,6 @@ export const EN: Record<string, string> = {
   "settings.collections.status.running": "Sync running…",
   "settings.collections.syncButton": "Sync just this one now",
 
-  "settings.display.heading": "Appearance",
 
   "settings.profiles.add": "Add profile",
   "settings.profiles.template.allday": "All-day calendar (birthdays, holidays)",
@@ -374,7 +372,6 @@ export const EN: Record<string, string> = {
   "settings.profiles.fromNoteDesc": "The easiest way to get a profile: open a note that already looks the way your contacts or appointments should look — an existing contact, say — then press this. The plugin reads its frontmatter and builds a profile from it, which you can adjust afterwards. If you have no such note yet, create one by hand with the fields you want. With no note open, nothing happens.",
   "settings.profiles.fromTaskNotes": "New profile from TaskNotes",
   "settings.profiles.fromTaskNotes.name": "Tasks (from TaskNotes)",
-  "settings.profiles.heading": "Profiles — which field goes where",
   "settings.profiles.import": "Import profile (JSON)",
   "settings.profiles.intro": "What a profile is for",
   "settings.profiles.introDesc": "A profile is the translation between server and note. It settles that the email address from the server belongs in your “email” field, which folder the notes live in, and which fields a newly created note starts with. Every calendar and address book uses exactly one.",
@@ -386,12 +383,13 @@ export const EN: Record<string, string> = {
 
   "settings.sync.futureDays": "Days ahead",
   "settings.sync.futureDaysDesc": "How far into the future appointments are mirrored. Anything beyond that is not created.",
+  "settings.area.collections.desc": "Which calendars and address books are mirrored",
+  "settings.area.profiles": "Profiles",
+  "settings.area.profiles.desc": "Which server field goes into which note field",
+  "settings.area.sync.desc": "Schedule, time window and manual runs",
   "settings.sync.heading": "Sync",
   "settings.sync.intervalMinutes": "Gap between runs (desktop, minutes)",
   "settings.sync.intervalMinutesDesc": "How often syncing happens in the background while Obsidian is open. 0 turns automatic syncing off — it then runs only when you start it yourself.",
-  "settings.sync.language": "Language of the plugin's texts",
-  "settings.sync.languageAuto": "Automatic (follow Obsidian)",
-  "settings.sync.languageDesc": "“Automatic” takes the language Obsidian is set to. Only change this if you use Obsidian in a different language than you want to read these texts in. A change takes effect after you restart Obsidian.",
   "settings.sync.mobileIntervalMinutes": "Gap between runs (mobile, minutes)",
   "settings.sync.mobileIntervalMinutesDesc": "Set separately, because on a phone every run costs battery and data. 0 turns automatic syncing off on mobile, including the run at startup.",
   "settings.sync.pastDays": "Days back",
@@ -752,7 +750,6 @@ export const DE: Record<string, string> = {
   "settings.accounts.username": "Benutzername",
   "settings.accounts.usernameDesc": "Meist die vollständige E-Mail-Adresse, mit der du dich beim Anbieter anmeldest.",
 
-  "settings.actions.heading": "Aktionen",
   "settings.actions.preview": "Vorschau: was würde ein Abgleich ändern?",
   "settings.actions.previewDesc": "Rechnet einen vollständigen Abgleich durch und zeigt das Ergebnis — wie viele Notizen neu entstünden, welche sich änderten, welche gelöscht würden. Schreibt nichts. Der richtige erste Schritt, bevor du das Spiegeln zum ersten Mal einschaltest.",
   "settings.actions.syncAll": "Jetzt alles abgleichen",
@@ -780,7 +777,6 @@ export const DE: Record<string, string> = {
   "settings.collections.status.running": "Abgleich läuft…",
   "settings.collections.syncButton": "Nur diesen jetzt abgleichen",
 
-  "settings.display.heading": "Darstellung",
 
   "settings.profiles.add": "Profil hinzufügen",
   "settings.profiles.template.allday": "Ganztägiger Kalender (Geburtstage, Feiertage)",
@@ -797,7 +793,6 @@ export const DE: Record<string, string> = {
   "settings.profiles.fromNoteDesc": "Der bequemste Weg zu einem Profil: Öffne eine Notiz, die schon so aussieht, wie deine Kontakte oder Termine aussehen sollen — einen bestehenden Kontakt zum Beispiel — und drücke dann hier. Das Plugin liest deren Frontmatter und baut daraus ein Profil, das du anschließend noch ändern kannst. Hast du noch keine solche Notiz, lege eine von Hand an und trage die Felder ein, die du haben willst. Ohne geöffnete Notiz passiert nichts.",
   "settings.profiles.fromTaskNotes": "Neues Profil aus TaskNotes",
   "settings.profiles.fromTaskNotes.name": "Aufgaben (aus TaskNotes)",
-  "settings.profiles.heading": "Profile — welches Feld gehört wohin",
   "settings.profiles.import": "Profil importieren (JSON)",
   "settings.profiles.intro": "Wozu ein Profil",
   "settings.profiles.introDesc": "Ein Profil ist die Übersetzung zwischen Server und Notiz. Es legt fest, dass die E-Mail-Adresse vom Server in dein Feld „email“ gehört, in welchem Ordner die Notizen liegen und welche Felder eine neu angelegte Notiz mitbekommt. Jeder Kalender und jedes Adressbuch benutzt genau eines.",
@@ -809,12 +804,13 @@ export const DE: Record<string, string> = {
 
   "settings.sync.futureDays": "Tage voraus",
   "settings.sync.futureDaysDesc": "Wie weit in die Zukunft Termine gespiegelt werden. Was darüber hinaus liegt, wird nicht angelegt.",
+  "settings.area.collections.desc": "Welche Kalender und Adressbücher gespiegelt werden",
+  "settings.area.profiles": "Profile",
+  "settings.area.profiles.desc": "Welches Serverfeld in welches Notizfeld gehört",
+  "settings.area.sync.desc": "Takt, Zeitfenster und manuelle Läufe",
   "settings.sync.heading": "Abgleich",
   "settings.sync.intervalMinutes": "Abstand zwischen zwei Läufen (Desktop, Minuten)",
   "settings.sync.intervalMinutesDesc": "Wie oft im Hintergrund abgeglichen wird, solange Obsidian offen ist. 0 schaltet den automatischen Abgleich ab — dann läuft er nur, wenn du ihn selbst startest.",
-  "settings.sync.language": "Sprache der Plugin-Texte",
-  "settings.sync.languageAuto": "Automatisch (wie Obsidian)",
-  "settings.sync.languageDesc": "„Automatisch“ übernimmt die Sprache, auf die Obsidian eingestellt ist. Nur ändern, wenn du Obsidian in einer anderen Sprache bedienst, als du diese Texte lesen willst. Eine Änderung wirkt erst nach einem Neustart von Obsidian.",
   "settings.sync.mobileIntervalMinutes": "Abstand zwischen zwei Läufen (Mobil, Minuten)",
   "settings.sync.mobileIntervalMinutesDesc": "Getrennt einstellbar, weil auf dem Telefon jeder Lauf Akku und Datenverbindung kostet. 0 schaltet den automatischen Abgleich auf Mobilgeräten ab, auch den Lauf beim Start.",
   "settings.sync.pastDays": "Tage zurück",
@@ -861,5 +857,8 @@ export function initI18n(rawLang: string | null | undefined): void {
   defineStrings({ en: EN, de: DE });
   setLang(pickLang(rawLang));
 }
+
+/** Die Texte für `initPluginLanguage({ strings })` (D1: die Sprache folgt Obsidian). */
+export const STRINGS = { en: EN, de: DE };
 
 export { t };

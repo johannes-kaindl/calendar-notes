@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/state/composition.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/state/composition.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseEvents, primaryEvent } from "../ical/event";
 import type { CollectionState } from "./collection-state";
 

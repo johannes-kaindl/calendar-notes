@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/mirror/event-status.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/mirror/event-status.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { EventStatusMap } from "./profile";
 
 /**

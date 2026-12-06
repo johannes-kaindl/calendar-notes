@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/obsidian/plan-preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/plan-preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ButtonComponent, Modal, Notice, type App } from "obsidian";
 import type { CommandPlan } from "../core/commands/types";
 import type { ExecuteResult } from "../core/sync/execute";

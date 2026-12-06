@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -27,7 +27,9 @@ import type { RunInfo } from "../core/state/collection-state";
 import { t } from "../strings";
 import { confirmAction } from "../../../kit-obsidian/confirm";
 import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
-import { githubHelpUrls, helpSettingDefinition } from "../../../kit-obsidian/help-setting";
+import { githubHelpUrls } from "../../../kit-obsidian/help-setting";
+import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type SettingsArea } from "../../../kit-obsidian/settings-overview";
+import { getLang } from "../../../code-kit/i18n";
 import { settingBodyHost } from "../../../kit-obsidian/settings_walker";
 import { JsonModal } from "./json-modal";
 import { profileFromTaskNotes, readTaskNotes } from "./tasknotes";
@@ -64,13 +66,14 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     private readonly host: SettingsHost,
   ) {
     super(app, plugin);
+    installSettingsOverviewRefresh(this, () => this.areas());
   }
 
   // ── Die eine Wahrheit ────────────────────────────────────────────────────
   getSettingDefinitions(): SettingDefinitionItem[] {
-    return [
-      // UI-STANDARD §8 help row: always the first element, before the intro and every group.
-      helpSettingDefinition({
+    return settingsOverviewDefinitions({
+      // UI-STANDARD §8 help row: always the first element, before every area.
+      help: {
         ...githubHelpUrls("calendar-notes"),
         texts: {
           name: t("settings.help.name"),
@@ -78,15 +81,22 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
           openDocs: t("settings.help.openDocs"),
           reportIssue: t("settings.help.reportIssue"),
         },
-      }),
-      { name: t("settings.accounts.intro"), desc: t("settings.accounts.introDesc") },
-      this.accountsGroup(),
-      this.collectionsGroup(),
-      this.profilesIntroGroup(),
-      this.profilesGroup(),
-      this.syncGroup(),
-      this.displayGroup(),
-      this.actionsGroup(),
+      },
+      areas: this.areas(),
+      lang: getLang() === "de" ? "de" : "en",
+    });
+  }
+
+  /** Die Bereiche der Seite (Einstellungs-Angleichung Runde 2): ohne entdeckte Sammlung 15 Zeilen, also eine Seite mit Abschnitten; jede Sammlung bringt fünf Zeilen mit, ab der ersten kippt die Seite auf Unterseiten (offen als Task: Konto-Seite als `page`-Fabrik). Konten sind die Verbindung, dazu drei Fachbereiche. */
+  private areas(): SettingsArea[] {
+    return [
+      { kind: "fach", name: t("settings.collections.heading"), desc: t("settings.area.collections.desc"), items: [this.collectionsGroup()] },
+      { kind: "fach", name: t("settings.area.profiles"), desc: t("settings.area.profiles.desc"), items: [this.profilesIntroGroup(), this.profilesGroup()] },
+      { kind: "fach", name: t("settings.sync.heading"), desc: t("settings.area.sync.desc"), items: [this.syncGroup(), this.actionsGroup()] },
+      {
+        kind: "connection",
+        items: [{ name: t("settings.accounts.intro"), desc: t("settings.accounts.introDesc") }, this.accountsGroup()],
+      },
     ];
   }
 
@@ -274,7 +284,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
       items.push({ type: "page", name: t("settings.collections.accountPage", account.name, String(cols.length)), items: cols.map((c) => this.collectionGroup(c, s)) });
     }
     if (items.length === 1) items.push({ name: t("settings.collections.empty") });
-    return { type: "group", heading: t("settings.collections.heading"), items };
+    return { type: "group", items };
   }
 
   private collectionGroup(c: CollectionConfig, s: PluginSettings): SettingDefinitionGroup {
@@ -337,7 +347,6 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
   private profilesIntroGroup(): SettingDefinitionGroup {
     return {
       type: "group",
-      heading: t("settings.profiles.heading"),
       items: [
         { name: t("settings.profiles.intro"), desc: t("settings.profiles.introDesc") },
         { name: t("settings.profiles.fromNote"), desc: t("settings.profiles.fromNoteDesc"), action: () => this.host.profileFromActiveNote() },
@@ -494,31 +503,13 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
       { name: t("settings.sync.futureDays"), desc: t("settings.sync.futureDaysDesc"), control: { type: "number", key: "sync.futureDays", min: 0 } },
       { name: t("settings.sync.startupDelaySeconds"), desc: t("settings.sync.startupDelaySecondsDesc"), control: { type: "number", key: "sync.startupDelaySeconds", min: 0 } },
     ];
-    return { type: "group", heading: t("settings.sync.heading"), items };
-  }
-
-  // ── Darstellung ──────────────────────────────────────────────────────────
-  // Die Sprachwahl stand bis 2026-08-29 unter "Synchronisation" — dort sucht sie niemand,
-  // und sie hat mit dem Abgleich nichts zu tun (Erstkontakt-Befund B5).
-  private displayGroup(): SettingDefinitionGroup {
-    return {
-      type: "group",
-      heading: t("settings.display.heading"),
-      items: [
-        {
-          name: t("settings.sync.language"),
-          desc: t("settings.sync.languageDesc"),
-          control: { type: "dropdown", key: "language", options: { auto: t("settings.sync.languageAuto"), de: "Deutsch", en: "English" } },
-        },
-      ],
-    };
+    return { type: "group", items };
   }
 
   // ── Aktionen ─────────────────────────────────────────────────────────────
   private actionsGroup(): SettingDefinitionGroup {
     return {
       type: "group",
-      heading: t("settings.actions.heading"),
       items: [
         { name: t("settings.actions.preview"), desc: t("settings.actions.previewDesc"), action: () => this.host.preview() },
         { name: t("settings.actions.syncAll"), desc: t("settings.actions.syncAllDesc"), action: () => this.host.syncNow() },
@@ -528,7 +519,6 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
 
   // ── Kontroll-Werte für den nativen 1.13-Renderer ────────────────────────
   getControlValue(key: string): unknown {
-    if (key === "language") return this.host.settings.language;
     if (key.startsWith("sync.")) return (this.host.settings.sync as unknown as Record<string, unknown>)[key.slice("sync.".length)];
     const m = COLLECTION_KEY.exec(key);
     if (m) {
@@ -540,9 +530,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
-    if (key === "language") {
-      this.host.settings = { ...this.host.settings, language: value as PluginSettings["language"] };
-    } else if (key.startsWith("sync.")) {
+    if (key.startsWith("sync.")) {
       const field = key.slice("sync.".length);
       this.host.settings = { ...this.host.settings, sync: { ...this.host.settings.sync, [field]: value } };
     } else {
@@ -551,7 +539,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
       const [, id, field] = m as unknown as [string, string, "enabled" | "profileId"];
       this.host.settings = { ...this.host.settings, collections: this.host.settings.collections.map((c) => (c.id === id ? { ...c, [field]: value } : c)) };
     }
-    // Kein this.refresh() hier: keine Zeile wird abhängig von sync/language/collections-Feldern
+    // Kein this.refresh() hier: keine Zeile wird abhängig von sync/collections-Feldern
     // ein-/ausgeblendet — der 1.13-Renderer kommittiert den geänderten Regler selbst. Ein Full-Rebuild
     // würde zudem jede Render-Hatch (u. a. SecretComponent je Konto-Zeile) unnötig neu ausführen.
     await this.host.saveSettings();

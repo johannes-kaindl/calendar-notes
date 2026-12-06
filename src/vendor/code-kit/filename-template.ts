@@ -1,4 +1,4 @@
-// vendored from code-kit@0.107.0, src/ts/pure/filename-template.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.115.0, src/ts/pure/filename-template.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Konfigurierbares Dateinamen-Schema: `{platzhalter}` auflösen, das Ergebnis auf
  *  dateisystem- und Obsidian-sichere Zeichen bringen, und über eine Fallback-Kette
  *  absichern, dass kein leerer Dateiname entsteht. Obsidian-frei (PROF-OBS-03/04) und
@@ -69,6 +69,11 @@
  *    `letterhead/migrateFilenameTemplate`, `letterhead/PLACEHOLDERS`, alle
  *    `DEFAULT_FILENAME_TEMPLATE`/`LEGACY_FILENAME_TEMPLATE` und alle
  *    `FilenameValues`-Interfaces. Geprüft: keines davon braucht Kit-Interna.
+ *
+ *  **Alte Platzhalter (Welle 42, Einstellungs-Angleichung, Zeile „Dateinamen-Schema“).** Vier Plugins tragen gespeicherte Schemata in zwei Schreibweisen: einfache Klammern mit deutschen Namen
+ *  (letterhead `{datum} {empfaenger}`) und doppelte Klammern (audio-interface `{{note}}`, auch mit Leerraum `{{ note }}`, ungültige Zeichen als `-`). Damit ein gemeinsames Wort und gemeinsame
+ *  Namen möglich werden, ohne dass ein gespeichertes Schema anders rendert, liest {@link buildFilename} beides auf Wunsch: {@link FilenameOptions.aliases} (alter Name → heutiger),
+ *  {@link FilenameOptions.doubleBraces} und `onInvalid: "dash"`. Alle drei sind aus, solange niemand sie setzt: bestehende Aufrufer rendern Zeichen für Zeichen wie bisher.
  */
 
 /** Dateisystem-illegale plus Obsidian-bedeutungstragende Zeichen (`#` Tag, `^` Blockref,
@@ -94,10 +99,11 @@ const WHITESPACE_CONTROL = /[\t\n\v\f\r]/g;
  *  - `"strip"` — ersatzlos löschen (yijing-oracle)
  *  - `"space"` — durch ein Leerzeichen ersetzen, danach Leerraum zusammenziehen und trimmen
  *    („Sitzung: OV/Vorstand“ → „Sitzung OV Vorstand“; protocol-droid, Besprechungstitel)
+ *  - `"dash"` — durch `-` ersetzen (audio-interface, Exportnamen: „Re: A/B“ → „Re- A-B“)
  *
  *  Steuerzeichen (U+0000–U+001F, U+007F) entfernt jede Stellung, noch vor der Behandlung der übrigen Zeichen; Tab und Zeilenumbruch
  *  (U+0009–U+000D) trennen dabei Wörter und werden zu einem Leerzeichen, alle anderen verschwinden ersatzlos. */
-export type InvalidCharMode = "strip" | "replace" | "space";
+export type InvalidCharMode = "strip" | "replace" | "space" | "dash";
 
 /** Optionen für {@link buildFilename}; {@link sanitizeFilename} nutzt nur `onInvalid`. */
 export interface FilenameOptions {
@@ -117,6 +123,12 @@ export interface FilenameOptions {
    *  also auch eine Konstante, die länger ist. Nicht gesetzt, `0` und negative Werte: keine
    *  Kappung. Gemessen bitgleich zu den zwei Inline-Kopien (letterhead, calendar-notes). */
   maxLength?: number;
+  /** Alter Platzhaltername → heutiger Name in `subs`, nur in {@link buildFilename} (`{ datum: "date" }` liest ein gespeichertes `{datum}`). Ein Name, den `subs` selbst als eigene Property trägt, gewinnt
+   *  gegen den Alias; ein Alias, dessen Ziel `subs` nicht kennt, lässt den Platzhalter wörtlich stehen. Gelesen werden nur eigene Properties der Karte. Gilt auch für die {@link fallbacks}. */
+  aliases?: Readonly<Record<string, string>>;
+  /** Liest zusätzlich `{{name}}`, auch mit Leerraum (`{{ name }}`), als den Platzhalter `name` (samt {@link aliases}); ein unbekannter bleibt wörtlich, mit beiden Klammern. Nur in {@link buildFilename}.
+   *  Default aus: dann ist `{{title}}` der Platzhalter `{title}` in geschweiften Klammern, wie bisher. */
+  doubleBraces?: boolean;
 }
 
 /** Kappt `s` auf höchstens `max` Zeichen (UTF-16-Einheiten) und trimmt den Schnitt, damit kein
@@ -147,7 +159,7 @@ export function sanitizeFilename(
 ): string {
   const mode = opts.onInvalid;
   return stripControl((s || "").replace(WHITESPACE_CONTROL, " "))
-    .replace(INVALID, mode === "strip" ? "" : mode === "space" ? " " : "_")
+    .replace(INVALID, mode === "strip" ? "" : mode === "space" ? " " : mode === "dash" ? "-" : "_")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -180,11 +192,30 @@ export function sanitizeBase(name: string, fallback: string): string {
   return name.replace(INVALID_BASE, "").trim() || fallback;
 }
 
+const PLACEHOLDER = /\{(\w+)\}/g;
+/** Mit {@link FilenameOptions.doubleBraces}: erst die doppelte Klammer, dann die einfache, in einem Durchlauf (ein eingesetzter Wert wird so nie noch einmal gelesen). `\s` und `\w` sind disjunkt, das Muster läuft linear. */
+const PLACEHOLDER_OR_DOUBLED = /\{\{\s*(\w+)\s*\}\}|\{(\w+)\}/g;
+
+/** Der Wert eines Platzhalters, `undefined` für „wörtlich stehen lassen“. */
+function placeholderValue(key: string, subs: Readonly<Record<string, string>>, aliases: FilenameOptions["aliases"]): string | undefined {
+  // Object.hasOwn statt `subs[key] ?? whole`: sonst greift der Literal-Fallback für
+  // Prototyp-Namen nie. Der typeof-Test hält zusätzlich ein explizit undefined
+  // gesetztes eigenes Feld ab, das sonst als "undefined" im Namen landen würde —
+  // und macht die Zeile unter noUncheckedIndexedAccess typprüfbar.
+  let name = key;
+  if (!Object.hasOwn(subs, name) && aliases !== undefined && Object.hasOwn(aliases, key)) {
+    const target = aliases[key];
+    if (typeof target === "string") name = target;
+  }
+  const value = Object.hasOwn(subs, name) ? subs[name] : undefined;
+  return typeof value === "string" ? value : undefined;
+}
+
 /** Löst `{platzhalter}` im Template gegen `subs` auf und sanitisiert das Ergebnis; bleibt
  *  es leer, wird die `fallbacks`-Kette und zuletzt `lastResort` probiert.
  *
  *  Vertrag:
- *  - Nur `{\w+}` ist ein Platzhalter; alles andere bleibt Literal. Die Auflösung ist
+ *  - Nur `{\w+}` ist ein Platzhalter (mit `doubleBraces` auch `{{ \w+ }}`); alles andere bleibt Literal. Die Auflösung ist
  *    **case-sensitiv** (`{Datum}` ist nicht `{datum}`).
  *  - Ein Platzhalter, den `subs` nicht als **eigene** Property kennt, bleibt **wörtlich**
  *    stehen (`"{foo}"`), damit ein Tippfehler im Schema sichtbar wird, statt still zu
@@ -203,15 +234,13 @@ export function buildFilename(
   subs: Readonly<Record<string, string>>,
   opts: FilenameOptions = {},
 ): string {
+  const pattern = opts.doubleBraces === true ? PLACEHOLDER_OR_DOUBLED : PLACEHOLDER;
   const fill = (tpl: string): string =>
     sanitizeFilename(
-      tpl.replace(/\{(\w+)\}/g, (whole: string, key: string) => {
-        // Object.hasOwn statt `subs[key] ?? whole`: sonst greift der Literal-Fallback für
-        // Prototyp-Namen nie. Der typeof-Test hält zusätzlich ein explizit undefined
-        // gesetztes eigenes Feld ab, das sonst als "undefined" im Namen landen würde —
-        // und macht die Zeile unter noUncheckedIndexedAccess typprüfbar.
-        const value = Object.hasOwn(subs, key) ? subs[key] : undefined;
-        return typeof value === "string" ? value : whole;
+      tpl.replace(pattern, (whole: string, first: unknown, second: unknown) => {
+        // Genau eine Gruppe greift; beim einfachen Muster ist `second` schon die Fundstelle (eine Zahl).
+        const key = typeof first === "string" ? first : typeof second === "string" ? second : "";
+        return placeholderValue(key, subs, opts.aliases) ?? whole;
       }),
       opts,
     );

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/ical/todo.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/ical/todo.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import ICAL from "ical.js";
 import { timeOfProp } from "./time";
 import { CoreError } from "../errors";

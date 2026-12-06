@@ -1,7 +1,7 @@
 {
   "source": "code-kit",
-  "version": "0.107.0",
-  "sha": "a6f67f6",
+  "version": "0.115.0",
+  "sha": "dad00b9",
   "vendored": "timeout.ts, sha256.ts, filename-template.ts, settings.ts, i18n.ts, busy-guard.ts, slug.ts, local-stamp.ts, marker-zone.ts, validate-input.ts, string-list.ts, coded-error.ts, error-message.ts, rel-path.ts, ical-duration.ts, html-escape.ts, ensure-dir.ts, settings_schema.ts, num.ts, is-record.ts, cli-contract.ts, data-url.ts, list-summary.ts, redact.ts, regexp-escape.ts, frontmatter-field.ts, fold-case.ts, secrets.ts, split-list.ts, filename-policy.ts, text-window.ts, phone.ts",
   "license": "AGPL-3.0-or-later"
 }

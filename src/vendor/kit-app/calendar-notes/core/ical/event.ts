@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.129.0, src/apps/calendar-notes/core/ical/event.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/ical/event.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import ICAL from "ical.js";
 import { calAddress, timeOfProp, timeToIso, type Attendee } from "./time";
 import { CoreError } from "../errors";
