@@ -11,6 +11,7 @@ const SOURCES = [
   ["src/vendor/kit-obsidian/setting-body-host.ts", "SETTING_BODY_HOST_CSS"],
   ["src/vendor/kit-obsidian/status-indicator.ts", "STATUS_INDICATOR_CSS"],
   ["src/vendor/kit-obsidian/settings-overview.ts", "SETTINGS_OVERVIEW_CSS"],
+  ["src/vendor/kit-obsidian/field-diff-modal.ts", "FIELD_DIFF_CSS"],
 ];
 
 export function buildStyles() {

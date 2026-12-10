@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/styles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/styles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Das CSS der App. Das Plugin erzeugt daraus seine `styles.css`; kein Backtick in den Kommentaren.
+// Die Diff-Tabellen (Vorschau, Aufgaben-Abgleich) kommen aus FIELD_DIFF_CSS (obsidian/field-diff-modal), das Plugin nimmt es mit auf.
 
 export const CALENDAR_NOTES_CSS = `
 .calendar-notes-json-textarea {
@@ -23,25 +24,6 @@ export const CALENDAR_NOTES_CSS = `
 }
 
 .calendar-notes-adopt-table th {
-  color: var(--text-muted);
-  font-weight: var(--font-medium);
-}
-
-.calendar-notes-diff-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-block: var(--size-4-2);
-}
-
-.calendar-notes-diff-table th,
-.calendar-notes-diff-table td {
-  border-bottom: 1px solid var(--background-modifier-border);
-  padding: var(--size-2-2) var(--size-4-2);
-  text-align: left;
-  vertical-align: middle;
-}
-
-.calendar-notes-diff-table th {
   color: var(--text-muted);
   font-weight: var(--font-medium);
 }

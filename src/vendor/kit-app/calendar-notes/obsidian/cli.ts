@@ -1,7 +1,9 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`calendar-notes:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the plugin API or the settings tab makes and the result into an answer.
-// All of them read what the last sync stored: no action talks to a server, writes a note or changes a setting.
+// All of them read: what the last sync stored, or (the `plan-` actions) what creating an item would send. No action talks to a
+// server, writes a note or changes a setting. The `plan-` actions are reading actions and not `review: true` writers because the
+// contract wants a vault path for every change, and an item created on the server names none.
 // Never in an answer: server addresses, account and user names, keychain ids, passwords, the error text of a sync run
 // (it carries server paths). The answers are English and do not go through the plugin's i18n.
 import { contactLine, eventLine, LIST_LIMIT } from "../core/api/tool-provider";
@@ -18,7 +20,7 @@ const LIMIT_MAX = 500;
 
 export interface CliHost {
   settings(): PluginSettings;
-  api(): Pick<CalendarNotesApi, "events" | "contacts">;
+  api(): Pick<CalendarNotesApi, "events" | "contacts" | "plan">;
 }
 
 export interface CliRunState {
@@ -160,6 +162,44 @@ function exportedProfile(s: PluginSettings, call: CliCall): CliOutcome {
   };
 }
 
+/** A required value parameter: the contract module checks that it is there, this one that it is not empty. */
+function required(call: CliCall, name: string): string {
+  const value = optional(call, name);
+  if (value === undefined) throw new CliActionError("usage", `parameter "${name}" is missing`);
+  return value;
+}
+
+/** What `plan-create-event` and `plan-create-contact` share: the same `api.plan` the app and the tool provider call, shown instead of run. */
+async function plannedCreate(host: CliHost, call: CliCall, kind: "event" | "contact", input: Record<string, unknown>): Promise<CliOutcome> {
+  required(call, "collection");
+  const collectionId = optionalCollection(call, host.settings(), kind)!;
+  const plan = await host.api().plan(`${kind}.create`, input, { new: true, collectionId });
+  if ("error" in plan) {
+    if (plan.error.startsWith("validation:")) throw new CliActionError("usage", plan.error);
+    if (plan.error === "command-not-applicable") throw new CliActionError("refused", `the collection "${collectionId}" does not take new items (it may be read-only)`);
+    throw new CliActionError("failed", plan.error);
+  }
+  const fields = Object.fromEntries(plan.diff.filter((d) => d.after !== undefined).map((d) => [d.field, d.after!]));
+  return {
+    summary: `Preview only: this ${kind} would be created in the collection ${collectionId}. Nothing was sent or written; create it in the app.`,
+    details: Object.entries(fields).map(([k, v]) => cliStateText(`${k}: ${v}`)),
+    effect: "none",
+    data: { collection_id: collectionId, kind, fields },
+  };
+}
+
+/** Only the parameters that were given, under the names the command schema uses. */
+function inputOf(call: CliCall, names: Record<string, string>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [param, field] of Object.entries(names)) {
+    const value = optional(call, param);
+    if (value !== undefined) out[field] = value;
+  }
+  return out;
+}
+
+const NEW_ITEM_COLLECTION = { name: "collection", value: "<id>", description: "Where it would go (an id the status command lists).", required: true };
+
 const COLLECTION_PARAM = { name: "collection", value: "<id>", description: "Only this collection (an id the status command lists)." };
 const LIMIT_PARAM = { name: "limit", value: "<n>", description: `At most this many items, 1 to ${LIMIT_MAX} (default ${LIST_LIMIT}).` };
 
@@ -195,6 +235,37 @@ export function calendarCliActions(host: CliHost): CliAction[] {
       writes: false,
       params: [{ name: "id", value: "<profile-id>", description: "The profile (an id the status command lists).", required: true }],
       run: (call) => exportedProfile(host.settings(), call),
+    },
+    {
+      name: "plan-create-event",
+      description: 'Show what "Create event…" would put into a calendar. A preview only: nothing is sent to the server and no note is written.',
+      writes: false,
+      params: [
+        NEW_ITEM_COLLECTION,
+        { name: "title", value: "<text>", description: "The title of the event.", required: true },
+        { name: "start", value: "<date-time>", description: "When it starts, like 2026-09-01T10:00.", required: true },
+        { name: "end", value: "<date-time>", description: "When it ends." },
+        { name: "all-day", description: "An all-day event." },
+        { name: "location", value: "<text>", description: "Where it takes place." },
+        { name: "description", value: "<text>", description: "The description of the event." },
+      ],
+      run: (call) => plannedCreate(host, call, "event", {
+        ...inputOf(call, { title: "title", start: "start", end: "end", location: "location", description: "description" }),
+        ...(call.flags["all-day"] ? { allDay: true } : {}),
+      }),
+    },
+    {
+      name: "plan-create-contact",
+      description: 'Show what "Create contact…" would put into an address book. A preview only: nothing is sent to the server and no note is written.',
+      writes: false,
+      params: [
+        NEW_ITEM_COLLECTION,
+        { name: "name", value: "<text>", description: "The full name.", required: true },
+        { name: "email", value: "<address>", description: "An email address." },
+        { name: "phone", value: "<number>", description: "A phone number." },
+        { name: "org", value: "<text>", description: "The organisation." },
+      ],
+      run: (call) => plannedCreate(host, call, "contact", inputOf(call, { name: "fn", email: "email", phone: "tel", org: "org" })),
     },
   ];
 }

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Two commands at the Obsidian command line that only preview: `calendar-notes:plan-create-event` and `calendar-notes:plan-create-contact` show what **Create event…** and **Create contact…** would put into a calendar or address book. Nothing is sent.
+
+### Changed
+- Kit pins move to obsidian-kit 0.145.0 and code-kit 0.120.0.
+
+### Fixed
+- A double click on the confirm button of a command preview can no longer run the command twice.
+- The settings stay on one page after calendars have been discovered; the calendars of an account have their own page behind a single row.
+
 ## [0.12.0] — 2026-12-06
 
 ### Changed

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isRecord } from "./is-record";
 
 /** Shallow-Merge gespeicherter Plugin-Settings über Defaults — das gemeinsame

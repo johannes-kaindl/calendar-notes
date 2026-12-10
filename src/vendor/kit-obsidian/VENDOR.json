@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.136.0",
-  "sha": "1d73562",
-  "vendored": "settings_walker.ts, setting-body-host.ts, folder-suggest.ts, confirm.ts, secrets.ts, help-setting.ts, request.ts, vault-folder.ts, clock.ts, cli-actions.ts, plugin-language.ts, settings-overview.ts, status-indicator.ts",
+  "version": "0.145.0",
+  "sha": "1ed11c0",
+  "vendored": "settings_walker.ts, setting-body-host.ts, folder-suggest.ts, confirm.ts, secrets.ts, help-setting.ts, request.ts, vault-folder.ts, clock.ts, cli-actions.ts, plugin-language.ts, settings-overview.ts, status-indicator.ts, field-diff-modal.ts",
   "license": "AGPL-3.0-or-later"
 }

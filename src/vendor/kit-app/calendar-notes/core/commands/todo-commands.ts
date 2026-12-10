@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/commands/todo-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/commands/todo-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { TodoData } from "../ical/todo";
 import { parseTodos, primaryTodo } from "../ical/todo";
 import { newTodoIcs } from "../ical/mutate";

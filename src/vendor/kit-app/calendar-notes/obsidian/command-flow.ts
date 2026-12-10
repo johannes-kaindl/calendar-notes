@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { FuzzySuggestModal, Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
@@ -19,7 +19,8 @@ import { buildCommandContext } from "./command-context";
 import { tr, trPlan, trTitle } from "./command-i18n";
 import { formEntry, SchemaFormModal } from "./command-modal";
 import type { InviteRouter } from "./invite";
-import { PlanPreviewModal } from "./plan-preview-modal";
+import { previewFieldDiff } from "../../../kit-obsidian/field-diff-modal";
+import { planPreviewOptions } from "./plan-preview";
 import { TodoSyncModal, type TodoSyncAuswahl } from "./todo-sync-modal";
 import { describeError } from "./error-i18n";
 
@@ -578,6 +579,7 @@ export class CommandFlow {
       }
       return result;
     };
-    new PlanPreviewModal(this.app, plan, hint, onExecute, onRetry).open();
+    const outcome = await previewFieldDiff(this.app, planPreviewOptions(plan, { execute: onExecute, canRetry: onRetry !== undefined, ...(hint ? { hint } : {}) }));
+    if (outcome === "retry") onRetry?.();
   }
 }

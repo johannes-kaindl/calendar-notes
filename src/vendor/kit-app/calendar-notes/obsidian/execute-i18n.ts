@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/execute-i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/execute-i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ExecuteErrorCode } from "../core/sync/execute";
 import { t } from "../strings";
 

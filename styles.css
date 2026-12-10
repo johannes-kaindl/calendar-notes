@@ -26,25 +26,6 @@
   font-weight: var(--font-medium);
 }
 
-.calendar-notes-diff-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-block: var(--size-4-2);
-}
-
-.calendar-notes-diff-table th,
-.calendar-notes-diff-table td {
-  border-bottom: 1px solid var(--background-modifier-border);
-  padding: var(--size-2-2) var(--size-4-2);
-  text-align: left;
-  vertical-align: middle;
-}
-
-.calendar-notes-diff-table th {
-  color: var(--text-muted);
-  font-weight: var(--font-medium);
-}
-
 .calendar-notes-invite-hint {
   color: var(--text-muted);
 }
@@ -73,6 +54,8 @@
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child { padding-top: 0; }
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) > .setting-item:first-child::before { content: none; }
 .setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) > .setting-item:last-child { padding-bottom: 0; }
+/* Eine geschlossene Klapp-Sektion (collapsibleSection) am Ende des Wirts: unter ihrer Überschrift steht nichts, die Linie trennte nur Leerraum ab. */
+.setting-group .okit-setting-body:not(.setting-item) > .okit-collapsible.is-collapsed:last-child > .okit-collapsible-header { border-bottom: 0; }
 
 /* ── STATUS_INDICATOR_CSS (src/vendor/kit-obsidian/status-indicator.ts) ── */
 .okit-status { display: flex; gap: var(--size-2-2); align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); }
@@ -87,3 +70,15 @@
 
 /* ── SETTINGS_OVERVIEW_CSS (src/vendor/kit-obsidian/settings-overview.ts) ── */
 .okit-overview-warning .okit-status { font-size: var(--font-ui-medium); color: var(--text-normal); }
+
+/* ── FIELD_DIFF_CSS (src/vendor/kit-obsidian/field-diff-modal.ts) ── */
+.okit-diff-table { width: 100%; border-collapse: collapse; margin: var(--size-4-2) 0; }
+.okit-diff-table th,
+.okit-diff-table td { text-align: left; vertical-align: top; padding: var(--size-4-1) var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); overflow-wrap: anywhere; }
+.okit-diff-table th { color: var(--text-muted); font-weight: var(--font-medium); }
+/* Ohne feste Anteile schrumpft die Tabelle die kurzen Spalten auf einzelne Buchstaben, sobald eine Zelle einen langen Wert trägt. */
+.okit-diff-table th:not(:first-child) { width: 40%; }
+.okit-diff-table th:first-child,
+.okit-diff-table td:first-child { overflow-wrap: break-word; }
+.okit-diff-hint { color: var(--text-muted); }
+.okit-diff-error { color: var(--text-error); }

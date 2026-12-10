@@ -1,10 +1,9 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { mergeSettings } from "../../../code-kit/settings";
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { secretIdFor as kitSecretIdFor } from "../../../code-kit/secrets";
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
 import type { SchedulingInfo } from "./dav/scheduling";
 import type { SecretStore } from "./sync/types";
-import { isPlainObject } from "../../../code-kit/settings_schema";
+import { clampFloatField, isPlainObject, validateSettings } from "../../../code-kit/settings_schema";
 
 export interface Account {
   id: string;
@@ -102,22 +101,19 @@ export function defaultSettings(): PluginSettings {
   };
 }
 
-function clamp(n: unknown, min: number, fallback: number): number {
-  const v = typeof n === "number" && Number.isFinite(n) ? n : fallback;
-  return v < min ? min : v;
-}
+/** Nur echte, endliche Zahlen; unter dem Minimum wird geklemmt, alles andere faellt auf den Default. */
+const atLeast = (min: number) => clampFloatField(min, Number.MAX_VALUE);
 
 function normalizeSync(raw: unknown): SyncSettings {
-  const merged = mergeSettings(DEFAULT_SYNC, raw);
-  return {
-    intervalMinutes: clamp(merged.intervalMinutes, 0, DEFAULT_SYNC.intervalMinutes),
-    mobileIntervalMinutes: clamp(merged.mobileIntervalMinutes, 0, DEFAULT_SYNC.mobileIntervalMinutes),
-    pastDays: clamp(merged.pastDays, 0, DEFAULT_SYNC.pastDays),
-    futureDays: clamp(merged.futureDays, 0, DEFAULT_SYNC.futureDays),
-    startupDelaySeconds: clamp(merged.startupDelaySeconds, 0, DEFAULT_SYNC.startupDelaySeconds),
-    requestTimeoutMs: clamp(merged.requestTimeoutMs, 1000, DEFAULT_SYNC.requestTimeoutMs),
-    batchSize: clamp(merged.batchSize, 1, DEFAULT_SYNC.batchSize),
-  };
+  return validateSettings(DEFAULT_SYNC, raw, {
+    intervalMinutes: atLeast(0),
+    mobileIntervalMinutes: atLeast(0),
+    pastDays: atLeast(0),
+    futureDays: atLeast(0),
+    startupDelaySeconds: atLeast(0),
+    requestTimeoutMs: atLeast(1000),
+    batchSize: atLeast(1),
+  });
 }
 
 function normalizeProfiles(raw: unknown): MappingProfile[] {
@@ -195,6 +191,8 @@ function normalizeCollections(raw: unknown, accountIds: Set<string>, profileIds:
   return out;
 }
 
+// Oberste Ebene bewusst ohne `validateSettings`: Sammlungen haengen an den geprueften Konten und Profilen (Fremdschluessel),
+// ein flaches Feld-Schema mit Defaults kann das nicht ausdruecken. Die Zahlenfelder unter `sync` laufen darueber.
 export function normalizeSettings(raw: unknown): PluginSettings {
   const r = isPlainObject(raw) ? raw : {};
   const profiles = normalizeProfiles(r["profiles"]);

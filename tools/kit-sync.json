@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.136.0"
+      "ref": "0.145.0"
     },
     "code-kit": {
-      "ref": "0.115.0"
+      "ref": "0.120.0"
     }
   },
   "targets": [
@@ -44,7 +44,8 @@
         "split-list",
         "filename-policy",
         "text-window",
-        "phone"
+        "phone",
+        "typed-emitter"
       ]
     },
     {
@@ -80,7 +81,8 @@
         "cli-actions",
         "plugin-language",
         "settings-overview",
-        "status-indicator"
+        "status-indicator",
+        "field-diff-modal"
       ],
       "rewrite": [
         [

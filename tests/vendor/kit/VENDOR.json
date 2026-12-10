@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.136.0",
-  "sha": "1d73562",
+  "version": "0.145.0",
+  "sha": "1ed11c0",
   "modules": "obsidian-mock.ts",
   "note": "Verbatim snapshot aus festen Git-Refs (CORE-META-22: feste Ref, nicht Arbeitsstand); den Stand nennen `version` und die Einzelpins in `vendored`. Never hand-edit. Re-vendor via tools/sync-kit.sh.",
   "vendored": "obsidian-mock.ts, kit-css.ts",

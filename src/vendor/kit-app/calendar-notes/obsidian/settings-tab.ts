@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -11,6 +11,7 @@ import {
   Notice,
   PluginSettingTab,
   Setting,
+  SettingPage,
   SecretComponent,
   type App,
   type ExtraButtonComponent,
@@ -30,7 +31,7 @@ import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
 import { githubHelpUrls } from "../../../kit-obsidian/help-setting";
 import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type SettingsArea } from "../../../kit-obsidian/settings-overview";
 import { getLang } from "../../../code-kit/i18n";
-import { settingBodyHost } from "../../../kit-obsidian/settings_walker";
+import { renderSettingDefinitions, settingBodyHost } from "../../../kit-obsidian/settings_walker";
 import { JsonModal } from "./json-modal";
 import { profileFromTaskNotes, readTaskNotes } from "./tasknotes";
 import type { SecretStore } from "../../../code-kit/secrets";
@@ -87,7 +88,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     });
   }
 
-  /** Die Bereiche der Seite (Einstellungs-Angleichung Runde 2): ohne entdeckte Sammlung 15 Zeilen, also eine Seite mit Abschnitten; jede Sammlung bringt fünf Zeilen mit, ab der ersten kippt die Seite auf Unterseiten (offen als Task: Konto-Seite als `page`-Fabrik). Konten sind die Verbindung, dazu drei Fachbereiche. */
+  /** Die Bereiche der Seite (Einstellungs-Angleichung Runde 2): rund 15 Zeilen, also eine Seite mit Abschnitten. Die Zeilen der Sammlungen (fünf je Sammlung) liegen auf der Konto-Seite, die als `page`-Fabrik nur eine Zeile zählt — so kippt die Gestalt nicht mit der ersten entdeckten Sammlung. Konten sind die Verbindung, dazu drei Fachbereiche. */
   private areas(): SettingsArea[] {
     return [
       { kind: "fach", name: t("settings.collections.heading"), desc: t("settings.area.collections.desc"), items: [this.collectionsGroup()] },
@@ -270,8 +271,9 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
   // Eine Gruppe kann laut Obsidian-Typing (`SettingGroupItem` = `SettingDefinition |
   // SettingDefinitionPage`, KEINE verschachtelte `SettingDefinitionGroup`) keine Gruppe
   // enthalten — nur Seiten oder einfache Zeilen. Konto-Ebene wird deshalb als navigierbare
-  // `page` gefuehrt; deren `items` sind wieder volle `SettingDefinitionItem[]` und duerfen
-  // ihrerseits Gruppen (je Sammlung) enthalten.
+  // `page` gefuehrt, und zwar als Fabrik (`page`) statt mit `items`: die Kit-Uebersicht zaehlt
+  // die Zeilen hinter `items` mit und kippt ab 20 auf Unterseiten, ein `update()` nach der
+  // Verbindungspruefung spraenge dann auf die Uebersicht.
   private collectionsGroup(): SettingDefinitionGroup {
     const s = this.host.settings;
     const items: SettingGroupItem[] = [{ name: t("settings.collections.intro"), desc: t("settings.collections.introDesc") }];
@@ -281,10 +283,46 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
       // Die Seite traegt den KONTOnamen, weil eine Obsidian-Gruppe keine Gruppe enthalten darf
       // (nur Seiten). Ohne Zusatz liest sich der Kontoname wie der Name einer Sammlung — genau
       // dieser Eindruck entstand beim Erstkontakt 2026-08-29 ("sieht aus, als haette ich nur eine").
-      items.push({ type: "page", name: t("settings.collections.accountPage", account.name, String(cols.length)), items: cols.map((c) => this.collectionGroup(c, s)) });
+      const name = t("settings.collections.accountPage", account.name, String(cols.length));
+      items.push({ type: "page", name, page: () => this.collectionsPage(account.id, name) });
     }
     if (items.length === 1) items.push({ name: t("settings.collections.empty") });
     return { type: "group", items };
+  }
+
+  /** Die Konto-Seite: je Sammlung eine Gruppe, gezeichnet vom Kit-Zeichner aus denselben Definitionen. Gelesen wird beim Oeffnen, nicht beim Bau der Uebersicht. */
+  private collectionsPage(accountId: string, title: string): SettingPage {
+    const definitions = (): SettingDefinitionGroup[] => {
+      const s = this.host.settings;
+      return s.collections.filter((c) => c.accountId === accountId).map((c) => this.collectionGroup(c, s));
+    };
+    const draw = (el: HTMLElement, redraw: () => void): (() => void) =>
+      renderSettingDefinitions(el, definitions(), {
+        getControlValue: (key) => this.getControlValue(key),
+        setControlValue: async (key, value) => {
+          await this.setControlValue(key, value);
+          // Das Profil bestimmt die Warnung am Schalter derselben Sammlung.
+          if (key.endsWith(".profileId")) redraw();
+        },
+      }, this.app);
+    // Die Klasse entsteht erst beim Oeffnen: ein `extends` auf Modulebene braeuchte `SettingPage` schon beim Import.
+    class CollectionsPage extends SettingPage {
+      private cleanup: (() => void) | undefined;
+      readonly definitions = definitions;
+      display(): void {
+        this.cleanup?.();
+        this.containerEl.empty();
+        this.cleanup = draw(this.containerEl, () => this.display());
+      }
+      hide(): void {
+        this.cleanup?.();
+        this.cleanup = undefined;
+        super.hide();
+      }
+    }
+    const page = new CollectionsPage();
+    page.title = title;
+    return page;
   }
 
   private collectionGroup(c: CollectionConfig, s: PluginSettings): SettingDefinitionGroup {

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/todo-sync-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/todo-sync-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ButtonComponent, DropdownComponent, Modal, type App } from "obsidian";
 import type { ClassifiedTodo, TodoGroup } from "../core/sync/todo-collect";
 import { t } from "../strings";
@@ -42,7 +42,7 @@ const GRUPPEN: { key: TodoGroup; label: string }[] = [
 /**
  * Zeigt alle Aufgaben-Unterschiede gruppiert und laesst je Zeile entscheiden, welche Seite
  * gewinnt. Kreuzung aus `AdoptionModal` (Liste, Sammelknoepfe, gesammeltes Bestaetigen) und
- * `PlanPreviewModal` (Diff-Darstellung) — beide Muster kommen aus diesem Ordner.
+ * die Diff-Tabelle des Kits (`field-diff-modal`) — beide Muster kommen aus diesem Ordner.
  *
  * `nichtUebertragbar` liefert je Zeile die geaenderten Felder, fuer die es kein Server-Feld
  * gibt (Spec §4). Als Parameter statt als Eigenwissen, weil dafuer das Mapping-Profil noetig
@@ -83,7 +83,7 @@ export class TodoSyncModal extends Modal {
     if (g.key === "conflict") {
       this.contentEl.createEl("p", { text: t("todoSync.conflict.hint"), cls: "calendar-notes-invite-hint" });
     }
-    const tbody = this.contentEl.createEl("table", { cls: "calendar-notes-diff-table" }).createEl("tbody");
+    const tbody = this.contentEl.createEl("table", { cls: "okit-diff-table" }).createEl("tbody");
     for (const e of dieser) {
       const row = tbody.createEl("tr");
       row.createEl("td", { text: e.note.path });

@@ -1,4 +1,4 @@
-// vendored from code-kit@0.115.0, src/ts/pure/rel-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.120.0, src/ts/pure/rel-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The segment rules of a relative path that must stay inside a root (a vault, a sync folder, an export folder): no `..`
  *  that leaves it, no absolute path, no empty or `.` segment that makes two spellings of one file, no `\` that one platform
  *  reads as a separator and another as a name, no NUL. String logic only — it never touches a file system and never decodes
@@ -139,4 +139,28 @@ export function splitFileName(fileName: string): { stem: string; ext: string } {
 export function pathAfterRename(path: string, from: string, to: string): string | null {
   if (path === from) return to;
   return path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
+}
+
+/** The folders above `path`, the top one first (`"a/b/c.md"` → `["a", "a/b"]`); a path without `/` has none. The path itself is not in the list.
+ *  Plain string work on `/`-separated paths, no validation: a leading `/` gives `""` as the first entry, an empty segment stays a segment.
+ *  Quadratic in the depth of the path (every entry is a prefix of the path); a vault path is a few levels deep.
+ *  Origin (Welle 45, k1): obsidian-kit `apps/filename-sanitizer/core/plan.ts:50`, unchanged. */
+export function ancestorsOf(path: string): string[] {
+  const out: string[] = [];
+  for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) out.push(path.slice(0, i));
+  return out;
+}
+
+/** `path` as it is called after the folder renames in `moves` (old path → new path): the deepest renamed folder ABOVE it counts, a rename of `path` itself
+ *  does not (that is {@link pathAfterRename}, which this builds on for one folder). A rename of a folder higher up is not applied on top of a deeper one:
+ *  `moves` holds each folder under the name it had when the run began, so the caller lists the deeper one if it moved on its own.
+ *  Origin (Welle 45, k1): obsidian-kit `apps/filename-sanitizer/core/plan.ts:56`, same result on every input. */
+export function movedPath(path: string, moves: ReadonlyMap<string, string>): string {
+  const above = ancestorsOf(path);
+  for (let i = above.length - 1; i >= 0; i--) {
+    const folder = above[i] ?? "";
+    const to = moves.get(folder);
+    if (to !== undefined) return pathAfterRename(path, folder, to) ?? path;
+  }
+  return path;
 }

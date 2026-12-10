@@ -1,10 +1,10 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/field-labels.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/field-labels.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { t } from "../strings";
 
 /** Menschenlesbares Label fuer einen Schema-Feldschluessel (`title`, `allDay`, …) — erst
  *  `form.field.<key>` aus dem Woerterbuch versuchen, sonst aus dem camelCase-/snake_case-
  *  Schluessel selbst ableiten (Fallback fuer Felder ohne eigenen i18n-Eintrag). Geteilt
- *  zwischen `command-modal.ts` (Formular-Zeilen) und `plan-preview-modal.ts`
+ *  zwischen `command-modal.ts` (Formular-Zeilen) und `plan-preview.ts`
  *  (Diff-Tabellen-Zeilen), damit beide dieselben Labels zeigen. */
 export function fieldLabel(key: string): string {
   const translated = t(`form.field.${key}`);

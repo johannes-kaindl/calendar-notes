@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmVal, MappingProfile } from "./profile";
 import { toFrontmatter, type ManagedValues } from "./fields";
 import { mergeBody, userContent } from "./body";

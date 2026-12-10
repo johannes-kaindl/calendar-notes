@@ -1,50 +1,12 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/core/sync/events.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/sync/events.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// Der Emitter kommt aus code-kit `typed-emitter` (Kopierfamilie mit mailstone), hier bleiben nur die Payload-Typen. Ein
+// werfender Listener stoppt weder die anderen noch den Aufrufer (SyncService, executeCommandPlan) — ein Fremdplugin-Callback
+// (`api.on(...)`) soll den eigenen Sync-/Kommando-Lauf nicht kippen koennen.
 import type { NotePlan } from "../mirror/plan";
 import type { RunInfo } from "../state/collection-state";
+import type { Emitter } from "../../../../code-kit/typed-emitter";
 
-export type Unsubscribe = () => void;
-
-/** Generischer, minimaler Event-Emitter — pure (`src/core/**`, `check:pure`), kein
- *  Node-`EventEmitter`-Import. `E` bindet Event-Namen an ihren Payload-Typ, damit
- *  `on`/`emit` je Event ohne Cast typsicher bleiben. */
-export interface Emitter<E extends Record<string, unknown>> {
-  on<K extends keyof E & string>(event: K, cb: (payload: E[K]) => void): Unsubscribe;
-  emit<K extends keyof E & string>(event: K, payload: E[K]): void;
-}
-
-export function createEmitter<E extends Record<string, unknown>>(): Emitter<E> {
-  const listeners = new Map<keyof E & string, Set<(payload: E[keyof E & string]) => void>>();
-  return {
-    on(event, cb) {
-      let set = listeners.get(event);
-      if (!set) {
-        set = new Set();
-        listeners.set(event, set);
-      }
-      set.add(cb as (payload: E[keyof E & string]) => void);
-      return () => {
-        set.delete(cb as (payload: E[keyof E & string]) => void);
-      };
-    },
-    emit(event, payload) {
-      const set = listeners.get(event);
-      if (!set) return;
-      // Kopie, damit ein `unsubscribe()` aus einem Callback heraus die laufende Iteration nicht stoert.
-      for (const cb of [...set]) {
-        // Fix-Runde 1, Punkt 1: ein werfender Listener darf den Aufrufer (SyncService,
-        // executeCommandPlan) nicht stoppen — ein Fremdplugin-Callback (z. B. ueber
-        // `api.on(...)`) soll den eigenen Sync-/Kommando-Lauf nicht kippen koennen. `emit()`
-        // selbst bleibt synchron und ohne Rueckgabewert, ein Fehler hat also nirgends
-        // hinzulaufen — verschluckt statt geworfen.
-        try {
-          cb(payload);
-        } catch {
-          /* Listener-Fehler bewusst verschluckt, s. o. */
-        }
-      }
-    },
-  };
-}
+export { createEmitter, type Emitter, type Unsubscribe } from "../../../../code-kit/typed-emitter";
 
 /** Events, die `SyncService`/`executeCommandPlan` ueber `SyncDeps.events` feuern (Task 7,
  *  Spec §5b) — `synced` nach jedem Collection-Ergebnis (Trockenlauf inklusive), `changed`

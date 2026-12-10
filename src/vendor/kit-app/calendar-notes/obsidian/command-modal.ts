@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.136.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ButtonComponent, FuzzySuggestModal, Modal, Notice, Setting, type App } from "obsidian";
 import { parseEvents, primaryEvent } from "../core/ical/event";
 import type { FieldSchema, ObjectSchema } from "../core/commands/schema";
