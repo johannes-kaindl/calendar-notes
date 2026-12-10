@@ -128,7 +128,7 @@ Andere Plugins können Termine/Kontakte lesen, die Kommandos des Plugins als LLM
 
 ## Kommandozeile
 
-Das Plugin meldet Befehle an der Kommandozeile von Obsidian an (sie muss in den allgemeinen Einstellungen von Obsidian eingeschaltet sein; es gibt sie seit Obsidian 1.12.2, und dieses Plugin braucht ohnehin 1.15.1). Sie laufen als `obsidian <befehl>` gegen die laufende Desktop-App und antworten auf Englisch. **Alle lesen nur**, was der letzte Sync gespeichert hat: Keiner spricht mit einem Server, schreibt eine Notiz oder ändert eine Einstellung. Abgleich, Verknüpfen, Aufgaben-Abgleich und jede Änderung auf dem Server bleiben in der App.
+Das Plugin meldet Befehle an der Kommandozeile von Obsidian an (sie muss in den allgemeinen Einstellungen von Obsidian eingeschaltet sein; es gibt sie seit Obsidian 1.12.2, und dieses Plugin braucht ohnehin 1.15.1). Sie laufen als `obsidian <befehl>` gegen die laufende Desktop-App und antworten auf Englisch. **Alle lesen nur:** was der letzte Sync gespeichert hat oder was das Anlegen eines Eintrags senden würde. Keiner spricht mit einem Server, schreibt eine Notiz oder ändert eine Einstellung. Abgleich, Verknüpfen, Aufgaben-Abgleich und jede Änderung auf dem Server bleiben in der App.
 
 | Befehl | Parameter | Was er tut |
 |---|---|---|
@@ -136,6 +136,8 @@ Das Plugin meldet Befehle an der Kommandozeile von Obsidian an (sie muss in den 
 | `calendar-notes:events` | `from=`, `to=`, `collection=`, `limit=` | Die gespeicherten Termine der aktiven Kalender, früheste zuerst |
 | `calendar-notes:contacts` | `query=`, `collection=`, `limit=` | Die gespeicherten Kontakte der aktiven Adressbücher; `query=` sucht in Name und E-Mail |
 | `calendar-notes:profile-export` | `id=` (Pflicht) | Ein Zuordnungsprofil als das JSON, das **Exportieren** in den Einstellungen kopiert |
+| `calendar-notes:plan-create-event` | `collection=`, `title=`, `start=` (Pflicht), `end=`, `all-day`, `location=`, `description=` | Vorschau, was **Termin anlegen…** in diesen Kalender schreiben würde; gesendet wird nichts |
+| `calendar-notes:plan-create-contact` | `collection=`, `name=` (Pflicht), `email=`, `phone=`, `org=` | Vorschau, was **Kontakt anlegen…** in dieses Adressbuch schreiben würde; gesendet wird nichts |
 
 `limit=` ist ohne Angabe 40 (1 bis 500); die Antwort sagt, wie viele Einträge fehlen. `from=` und `to=` nehmen `2026-09-01` oder `2026-09-01T10:00` (ohne Zeitzonen-Angabe) und werden als Text mit dem gespeicherten Beginn verglichen, ein reines Datum in `to=` lässt also Termine mit Uhrzeit an diesem Tag weg. Für Skripte `format=json` anhängen.
 

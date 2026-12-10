@@ -60,17 +60,12 @@ const RADICALE_PORT = 5298;
 const ACCOUNT_ID = "acc-smoke";
 const SECRET_ID = `calendar-notes-${ACCOUNT_ID}`;
 
-// Erwartete Reihenfolge der 6 benannten Settings-Gruppen (getSettingDefinitions() in
-// settings-tab.ts: accountsGroup, collectionsGroup, profilesGroup, syncGroup, displayGroup,
-// actionsGroup) — aus src/vendor/kit-app/calendar-notes/strings.ts, Schluessel `settings.*.heading`, DE und EN, weil
-// `initI18n` in main.ts auf `getLanguage()` faellt (systemabhaengig, im Treiber nicht erzwingbar).
-//
-// Stand 0.1.9 (Settings-Ueberarbeitung aus dem Erstkontakt-Befund, Vault-Cockpit _SDD/2026-08-29-*):
-// sechs Gruppen statt fuenf, und drei sind umbenannt. Diese Listen sind bewusst woertlich —
-// P1 SOLL rot werden, wenn sich die Oberfläche aendert; er hat es getan, nur hat den Lauf
-// zwischen dem 23.08. und heute niemand gefahren. Wer eine Ueberschrift aendert, zieht hier nach.
-const SETTING_HEADINGS_DE = ["Konten", "Kalender & Adressbücher", "Profile — welches Feld gehört wohin", "Abgleich", "Darstellung", "Aktionen"];
-const SETTING_HEADINGS_EN = ["Accounts", "Calendars & address books", "Profiles — which field goes where", "Sync", "Appearance", "Actions"];
+// Erwartete Reihenfolge der benannten Abschnitte der Einstellungsseite (getSettingDefinitions() in settings-tab.ts, seit
+// 0.12.0 aus der Kit-Uebersicht: drei Fachbereiche, dann die Verbindung mit der Konten-Liste) — DE und EN, weil die Sprache
+// Obsidian folgt. Bewusst woertlich: P1 SOLL rot werden, wenn sich die Oberflaeche aendert. Wer eine Ueberschrift aendert,
+// zieht hier nach.
+const SETTING_HEADINGS_DE = ["Kalender & Adressbücher", "Profile", "Abgleich", "Verbindung", "Konten"];
+const SETTING_HEADINGS_EN = ["Calendars & address books", "Profiles", "Sync", "Connection", "Accounts"];
 
 // `settings.accounts.testButton` aus src/vendor/kit-app/calendar-notes/strings.ts, DE + EN — P8 matcht den
 // Discovery-Button exakt gegen dieses Label, statt per Substring-Regex zu raten.
@@ -1480,7 +1475,7 @@ async function leseTodoModal(cdp: Cdp): Promise<ModalSicht> {
     let aktuell = null;
     // Reihenfolge im DOM traegt die Zuordnung: jede Ueberschrift eroeffnet eine Gruppe, die
     // folgende Tabelle gehoert zu ihr. Leere Gruppen zeichnet das Modal gar nicht.
-    for (const el of m.querySelectorAll("h3, table.calendar-notes-diff-table")) {
+    for (const el of m.querySelectorAll("h3, table.okit-diff-table, table.calendar-notes-diff-table")) {
       if (el.tagName === "H3") { aktuell = { label: (el.textContent || "").trim(), zeilen: [] }; gruppen.push(aktuell); continue; }
       if (!aktuell) continue;
       for (const tr of el.querySelectorAll("tbody tr")) {
@@ -1729,18 +1724,28 @@ async function checkP28(cdp: Cdp, radicale: RunningServer): Promise<void> {
     const c = f ? ((app.metadataCache.getFileCache(f) || {}).frontmatter || {}) : {};
     return c["dav_uid"] ? c : null;
   `, 20_000, 500) ?? await frontmatterVon(cdp, TODO_NEUE_NOTIZ);
-  const dubletten = await cdp.evaluate<string[]>(`
+  // Der metadataCache hinkt dem Schreiben nach (einmal in sechs Durchgaengen war die Liste hier leer, obwohl dav_uid schon an
+  // der Notiz stand): warten, bis er den Titel wieder fuehrt. Die Dubletten-Aussage bleibt: genau eine Notiz.
+  const zaehlen = `
     const out = [];
     for (const f of app.vault.getMarkdownFiles()) {
       if (!f.path.startsWith("Tasks/")) continue;
       const c = (app.metadataCache.getFileCache(f) || {}).frontmatter || {};
       if (c["title"] === "Fahrrad reparieren") out.push(f.path);
     }
-    return out;
+  `;
+  const dubletten = await pollUntil<string[]>(cdp, `${zaehlen} return out.length > 0 ? out : null;`, 10_000, 500)
+    ?? await cdp.evaluate<string[]>(`${zaehlen} return out;`);
+  const ok = inListe && gefunden !== "" && !!fm["dav_uid"] && dubletten.length === 1;
+  // Bei Rot der Stand auf der Platte, am Cache vorbei: so ist Treiber (Cache zu spaet) von Plugin (Titel weg) zu unterscheiden.
+  const platte = ok ? "" : await cdp.evaluate<string>(`
+    const f = app.vault.getAbstractFileByPath(${JSON.stringify(TODO_NEUE_NOTIZ)});
+    return f ? await app.vault.read(f) : "Ausgangsnotiz fehlt";
   `);
-  record("P28", inListe && gefunden !== "" && !!fm["dav_uid"] && dubletten.length === 1,
+  record("P28", ok,
     `in Gruppe „neu“=${inListe}, Server-Ressource=${gefunden || "keine"}, `
-      + `dav_uid der Ausgangsnotiz=${JSON.stringify(fm["dav_uid"] ?? null)}, Notizen mit diesem Titel=[${dubletten.join(" | ")}]`);
+      + `dav_uid der Ausgangsnotiz=${JSON.stringify(fm["dav_uid"] ?? null)}, Notizen mit diesem Titel=[${dubletten.join(" | ")}]`
+      + (ok ? "" : `, Platte=${JSON.stringify(platte.slice(0, 400))}`));
 }
 
 /**

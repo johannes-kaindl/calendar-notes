@@ -127,7 +127,7 @@ Other plugins can read events/contacts, get the plugin's commands as LLM tool de
 
 ## Command line
 
-The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. **All of them only read** what the last sync stored: none talks to a server, writes a note or changes a setting. Syncing, matching, the task sync and every change on the server stay in the app.
+The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. **All of them only read:** what the last sync stored, or what creating an item would send. None talks to a server, writes a note or changes a setting. Syncing, matching, the task sync and every change on the server stay in the app.
 
 | Command | Parameters | What it does |
 |---|---|---|
@@ -135,6 +135,8 @@ The plugin adds commands to Obsidian's command line interface (it has to be swit
 | `calendar-notes:events` | `from=`, `to=`, `collection=`, `limit=` | The stored events of the enabled calendars, soonest first |
 | `calendar-notes:contacts` | `query=`, `collection=`, `limit=` | The stored contacts of the enabled address books; `query=` searches name and email |
 | `calendar-notes:profile-export` | `id=` (required) | One mapping profile as the JSON that **Export** in the settings copies |
+| `calendar-notes:plan-create-event` | `collection=`, `title=`, `start=` (required), `end=`, `all-day`, `location=`, `description=` | A preview of what **Create event…** would put into that calendar; nothing is sent |
+| `calendar-notes:plan-create-contact` | `collection=`, `name=` (required), `email=`, `phone=`, `org=` | A preview of what **Create contact…** would put into that address book; nothing is sent |
 
 `limit=` is 40 unless given (1 to 500); the answer says how many items were left out. `from=` and `to=` take `2026-09-01` or `2026-09-01T10:00` (no time zone offset) and are compared as text with the stored start, so a bare date in `to=` leaves out timed events of that day. Add `format=json` for scripts.
 
