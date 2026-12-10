@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-10
+
 ### Added
 - Two commands at the Obsidian command line that only preview: `calendar-notes:plan-create-event` and `calendar-notes:plan-create-contact` show what **Create event…** and **Create contact…** would put into a calendar or address book. Nothing is sent.
 
