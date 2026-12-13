@@ -46,7 +46,6 @@ import {
   releaseAlwaysOnTop,
   requireUntil,
   requireVisible,
-  schliesseDialog,
   schliesseEinstellungen,
 } from "../../tools/obsidian-cdp/cdp.js";
 import { createBilanz, parseArgs, runDriver, type Bilanz } from "../../tools/obsidian-cdp/bilanz.js";
@@ -61,11 +60,11 @@ const ACCOUNT_ID = "acc-smoke";
 const SECRET_ID = `calendar-notes-${ACCOUNT_ID}`;
 
 // Erwartete Reihenfolge der benannten Abschnitte der Einstellungsseite (getSettingDefinitions() in settings-tab.ts, seit
-// 0.12.0 aus der Kit-Uebersicht: drei Fachbereiche, dann die Verbindung mit der Konten-Liste) — DE und EN, weil die Sprache
+// 0.12.0 aus der Kit-Uebersicht: drei Fachbereiche, dann die Verbindung, deren Konten-Liste die Ueberschrift des Bereichs traegt) — DE und EN, weil die Sprache
 // Obsidian folgt. Bewusst woertlich: P1 SOLL rot werden, wenn sich die Oberflaeche aendert. Wer eine Ueberschrift aendert,
 // zieht hier nach.
-const SETTING_HEADINGS_DE = ["Kalender & Adressbücher", "Profile", "Abgleich", "Verbindung", "Konten"];
-const SETTING_HEADINGS_EN = ["Calendars & address books", "Profiles", "Sync", "Connection", "Accounts"];
+const SETTING_HEADINGS_DE = ["Kalender & Adressbücher", "Profile", "Abgleich", "Verbindung"];
+const SETTING_HEADINGS_EN = ["Calendars & address books", "Profiles", "Sync", "Connection"];
 
 // `settings.accounts.testButton` aus src/vendor/kit-app/calendar-notes/strings.ts, DE + EN — P8 matcht den
 // Discovery-Button exakt gegen dieses Label, statt per Substring-Regex zu raten.
@@ -85,16 +84,13 @@ const ACCOUNT_NAME = "Smoke";
 
 // P2b geht den Weg des Nutzers durch die Oberflaeche — deshalb braucht er die Beschriftungen
 // beider Sprachen (der Staging-Vault laeuft auf Englisch, ein fremder Rechner kann Deutsch
-// stehen haben). Die Obsidian-EIGENEN Beschriftungen im Secret-Dialog ("Add secret…", "Save")
-// folgen der APP-Sprache, nicht der Plugin-Sprache; sie werden deshalb tolerant per Regex
-// gesucht und nicht gegen eine Liste geprueft.
+// stehen haben).
 const ADD_ACCOUNT_LABELS = ["Add account", "Konto hinzufügen"];
 const FIELD_NAME_LABELS = ["Name"];
 const FIELD_BASEURL_LABELS = ["Server address", "Server-Adresse"];
 const FIELD_USERNAME_LABELS = ["Username", "Benutzername"];
 const FIELD_PASSWORD_LABELS = ["Password", "Passwort"];
 const UI_ACCOUNT_NAME = "Smoke-UI";
-const UI_SECRET_ID = "calendar-notes-smoke-ui";
 // `deleteSecret` statt `setSecret(id, "")`: das Leeren lässt den Meta-Eintrag im Schlüsselbund stehen (Task „Treiber-Skripte räumen ihren Platzhalter-Schlüssel nicht ab“).
 const SECRET_WEG = (idAusdruck: string): string =>
   `{ const s = app.secretStorage; if (typeof s.deleteSecret === "function") await s.deleteSecret(${idAusdruck}); else await s.setSecret(${idAusdruck}, ""); }`;
@@ -144,7 +140,7 @@ const PUNKT = {
   P27: "P27 Senden schreibt auf den Server und zieht die Notiz nach",
   P28: "P28 Im Vault entstandene Aufgabe wird angelegt UND gehoert danach dem Server",
   P29: "P29 Titel-Aenderung an einer ABGEBROCHENEN Aufgabe laesst CANCELLED stehen",
-  P8: "P8 Settings-UI (Konto-Unterseite: SecretComponent, Discovery-Button, Sammlungs-Auswahl)",
+  P8: "P8 Settings-UI (Konto-Unterseite: Passwort-Feld, Discovery-Button, Sammlungs-Auswahl)",
 } as const;
 type PunktId = keyof typeof PUNKT;
 type PunktName = (typeof PUNKT)[PunktId];
@@ -419,45 +415,23 @@ async function checkP1(cdp: Cdp): Promise<void> {
 //      Das erspart eine zweite Verbindung — und damit die Identitaetsfrage, welches von
 //      mehreren Einstellungen-Fenstern man erwischt hat (`attachTo("settings")` trennt nach
 //      Vault, nicht nach Fenster).
-//   3. Der Secret-Dialog ist ein normales Obsidian-Modal (`.modal.mod-secret`, "Select
-//      secret" → "Add secret" mit den Feldern ID und Secret), KEIN nativer Dialog: der
-//      Renderer antwortet waehrend er offen steht. Das war vorher offen und ist der Grund,
-//      warum dieser Pruefpunkt ueberhaupt baubar ist.
+//   3. Das Passwort ist ein maskiertes Feld der Zeile selbst (Geheimnis-Zeile des Kits): Eingabe plus `change` schreibt es
+//      unter der eigenen Id des Kontos in den Schluesselbund; einen Dialog gibt es nicht mehr.
 async function checkP2bUiAuth(cdp: Cdp, radicale: RunningServer): Promise<void> {
   const TAB = `app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settingTab.containerEl`;
-  const DOC = `${TAB}.ownerDocument`;
   const NAME_OF = `((el) => (el.querySelector(".setting-item-name") ? el.querySelector(".setting-item-name").textContent : "").trim())`;
   const ITEM_BY = (labels: string[]) =>
     `[...${TAB}.querySelectorAll(".setting-item")].find((el) => ${JSON.stringify(labels)}.includes(${NAME_OF}(el)))`;
-  // Ein Modal oeffnet im AKTIVEN Dokument; in einer Zweitinstanz ist das je nach Fokuslage das Hauptfenster oder das
-  // Einstellungen-Fenster (gemessen 2026-10-18, 1.14.4: einmal Hauptfenster, einmal Einstellungen). Alle drei Dokumente absuchen.
-  const MODAL = `([activeDocument, ${DOC}, document].map((d) => d.querySelector(".modal-container")).find(Boolean) ?? null)`;
-  const MODAL_TITLE = `(${MODAL} && ${MODAL}.querySelector(".modal-title") ? ${MODAL}.querySelector(".modal-title").textContent.trim() : "")`;
   let angelegt = false;
 
   try {
     // (1) Einstellungen frisch aufbauen. Schliessen und Oeffnen sind getrennte Aufrufe mit
     //     einer Wartephase dazwischen — Mutation und Warten nicht im selben `evaluate`
     //     (Doktrin aus der Dach-AGENTS.md: warten gehoert auf die Node-Seite).
-    // Vorbedingung: ein Schluesselbund-Eintrag dieser ID darf NICHT existieren. Sonst
-    // kollidiert der Dialog "Add secret" mit ihm, die Verknuepfung unterbleibt still, und
-    // das Konto faellt auf `secretIdFor(account)` zurueck — die Discovery meldet dann
-    // "No keychain entry is linked to this account" statt 401. Gemessen 2026-08-30: der
-    // erste Lauf war gruen, jeder weitere rot, weil das Aufraeumen den Eintrag nur GELEERT
-    // statt geloescht hat. Vorher aufraeumen deckt zusaetzlich den abgebrochenen Vorlauf ab,
-    // der nachher gar nicht mehr zum Aufraeumen kommt.
-    await cdp.evaluate(`
-      const ids = await app.secretStorage.listSecrets();
-      if (ids.includes(${JSON.stringify(UI_SECRET_ID)})) await app.secretStorage.deleteSecret(${JSON.stringify(UI_SECRET_ID)});
-      return true;
-    `);
-    // `schliesseEinstellungen` statt `app.setting.close()`: ein Close unmittelbar nach einem frueheren Open laesst in
-    // einer Zweitinstanz das Einstellungen-Fenster als aktives Dokument stehen, das Secret-Modal oeffnet dann dort
-    // und der Treiber sieht es nicht (gemessen 2026-10-18, P2b „Secret-Dialog nicht geoeffnet"; Dach `fbf7667`).
     await schliesseEinstellungen(cdp);
     await new Promise((r) => setTimeout(r, 400));
     await cdp.evaluate(`app.setting.open(); app.setting.openTabById(${JSON.stringify(PLUGIN_ID)}); return true;`);
-    await requireUntil(cdp, ITEM_BY(["Accounts", "Konten"]), "Konten-Ueberschrift nicht gezeichnet");
+    await requireUntil(cdp, ITEM_BY(["Connection", "Verbindung"]), "Konten-Liste nicht gezeichnet");
 
     // (2) Konto ueber den "+"-Knopf anlegen. Er ist ein `.clickable-icon` mit `aria-label`,
     //     kein <button> — ein Suchen nach <button> geht hier ins Leere.
@@ -490,61 +464,17 @@ async function checkP2bUiAuth(cdp: Cdp, radicale: RunningServer): Promise<void> 
       return true;
     `);
 
-    // (4) Passwort ueber die SecretComponent hinterlegen: "Link…" → "Add secret…" → ID+Wert
-    //     → Save. Das ist der Rueckruf, den `seedAccount` ueberspringt.
+    // (4) Passwort in das maskierte Feld der Zeile tippen; `change` ist das Verlassen des Felds.
     await cdp.evaluate(`
       const item = [...${TAB}.querySelectorAll(".setting-item")].find((el) => ${JSON.stringify(FIELD_PASSWORD_LABELS)}.includes(${NAME_OF}(el)));
-      const btn = item.querySelector(".setting-item-control button");
-      if (!btn) throw new Error("Kein Knopf an der Passwort-Zeile (SecretComponent nicht gezeichnet?)");
-      btn.click();
+      const input = item && item.querySelector('input[type="password"]');
+      if (!input) throw new Error("Kein maskiertes Feld an der Passwort-Zeile");
+      input.value = ${JSON.stringify(radicale.pass)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
       return true;
     `);
-    // Zwei Wege je nach Schluesselbund-Stand (gemessen 2026-10-18, 1.14.4): Gibt es schon einen Eintrag, oeffnet der Knopf
-    // die Auswahl („Geheimnis auswaehlen“, `.modal.mod-secret`) und „Add secret…“ fuehrt in den Anlegen-Dialog; ist der
-    // Schluesselbund leer (das Aufraeumen eines frueheren Laufs loescht den Eintrag), oeffnet er den Anlegen-Dialog sofort.
-    // Ein Treiber, der nur den ersten Weg kannte, meldete im zweiten „nichts gemessen“.
-    await requireUntil(
-      cdp,
-      `${MODAL} && (${MODAL}.querySelector(".modal.mod-secret") || ${MODAL}.querySelector('input[type="password"]'))`,
-      "Secret-Dialog nicht geoeffnet",
-    );
-    await cdp.evaluate(`
-      const m = ${MODAL};
-      if (m.querySelector('input[type="password"]')) return "Anlegen-Dialog sofort offen";
-      const add = [...m.querySelectorAll("button")].find((b) => /add secret|geheimnis hinzu/i.test(b.textContent || ""));
-      if (!add) throw new Error("Knopf \\"Add secret…\\" nicht gefunden");
-      add.click();
-      return "ueber die Auswahl";
-    `);
-    await requireUntil(cdp, `${MODAL} && ${MODAL}.querySelector('input[type="password"]')`, "Dialog \"Add secret\" nicht geoeffnet");
-
-    await cdp.evaluate(`
-      const m = ${MODAL};
-      const id = m.querySelector('input[type="text"]');
-      const wert = m.querySelector('input[type="password"]');
-      if (!id || !wert) throw new Error("Felder ID/Secret nicht gefunden");
-      id.value = ${JSON.stringify(UI_SECRET_ID)};
-      id.dispatchEvent(new Event("input", { bubbles: true }));
-      wert.value = ${JSON.stringify(radicale.pass)};
-      wert.dispatchEvent(new Event("input", { bubbles: true }));
-      const save = [...m.querySelectorAll("button")].find((b) => /^(save|speichern)$/i.test((b.textContent || "").trim()));
-      if (!save) throw new Error("Speichern-Knopf im Dialog nicht gefunden");
-      save.click();
-      return true;
-    `);
-
-    // Nach dem Anlegen kehrt der Dialog zur Auswahl zurueck; dort muss die Wahl bestaetigt
-    // werden. Steht der Dialog schon nicht mehr, ist die Verknuepfung bereits erfolgt —
-    // beides ist zulaessig, deshalb wird auf den ZUSTAND gewartet, nicht auf einen Klick.
-    await new Promise((r) => setTimeout(r, 600));
-    await cdp.evaluate(`
-      const m = ${MODAL};
-      if (!m) return "kein Dialog mehr offen";
-      const save = [...m.querySelectorAll("button")].find((b) => /^(save|speichern)$/i.test((b.textContent || "").trim()));
-      if (save) { save.click(); return "Auswahl bestaetigt"; }
-      return "Dialog offen, kein Speichern-Knopf";
-    `);
-    const secretGesetzt = await requireUntilSecret(cdp);
+    const secretGesetzt = await requireUntilSecret(cdp, radicale.pass);
 
     // (5) Die eigentliche Zusicherung: Discovery ueber das UI-eingerichtete Konto.
     const r = await cdp.evaluate<{ threw: boolean; msg: string; collections: number; secretId: string }>(`
@@ -566,33 +496,24 @@ async function checkP2bUiAuth(cdp: Cdp, radicale: RunningServer): Promise<void> 
       `warf=${r.threw}${r.msg ? `, Meldung: ${JSON.stringify(r.msg.slice(0, 160))}` : ""}, Sammlungen=${r.collections}, secretId=${JSON.stringify(r.secretId)}, Secret hinterlegt=${secretGesetzt}`,
     );
   } catch (e) {
-    // Lagebild mitschreiben, damit „Secret-Dialog nicht geoeffnet“ nicht ohne Spur bleibt (Modale je Dokument, aktives Dokument).
-    const lage = await cdp
-      .evaluate<string>(`
-        const tab = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settingTab.containerEl;
-        const n = (d) => d.querySelectorAll(".modal-container").length;
-        return "Modale: Hauptfenster=" + n(document) + ", Einstellungen=" + n(tab.ownerDocument) + ", aktiv=" + n(activeDocument) + ", activeDocument===document: " + (activeDocument === document) + ", Titel aktiv: " + activeDocument.title + ", Modal-Klassen aktiv: " + [...activeDocument.querySelectorAll(".modal-container")].map((m) => m.className + " / " + (m.querySelector(".modal-title")?.textContent ?? "")).join(" ; ");
-      `)
-      .catch(() => "Lagebild nicht lesbar");
-    unmeasured("P2b", `${e instanceof Error ? e.message : String(e)} — ${lage}`);
+    unmeasured("P2b", e instanceof Error ? e.message : String(e));
   } finally {
     // Aufraeumen im Pruefpunkt selbst, nicht erst am Laufende: das UI-Konto brauchte eine
     // eigene ID, und ein zweites Konto mit denselben Sammlungen wuerde P2 und alles danach
     // an DIESER Hinterlassenschaft scheitern lassen statt an ihrem eigenen Gegenstand.
     if (angelegt) {
-      // Dialog zuerst, in beiden Formen des Schliessen-Knopfs (.modal-close-button bis 1.12, .modal-header-button ab 1.14).
-      await schliesseDialog(cdp).catch(() => undefined);
       await cdp.evaluate(`
         const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
-        const weg = plugin.settings.accounts.filter((a) => a.name === ${JSON.stringify(UI_ACCOUNT_NAME)}).map((a) => a.id);
+        const konten = plugin.settings.accounts.filter((a) => a.name === ${JSON.stringify(UI_ACCOUNT_NAME)});
+        const weg = konten.map((a) => a.id);
+        const geheimnisse = konten.map((a) => a.secretId).filter(Boolean);
         plugin.settings = {
           ...plugin.settings,
           accounts: plugin.settings.accounts.filter((a) => !weg.includes(a.id)),
           collections: plugin.settings.collections.filter((c) => !weg.includes(c.accountId)),
         };
         await plugin.saveSettings();
-        const ids = await app.secretStorage.listSecrets();
-        if (ids.includes(${JSON.stringify(UI_SECRET_ID)})) await app.secretStorage.deleteSecret(${JSON.stringify(UI_SECRET_ID)});
+        for (const id of geheimnisse) ${SECRET_WEG("id")}
         app.setting.close();
         return true;
       `).catch(() => undefined);
@@ -601,15 +522,15 @@ async function checkP2bUiAuth(cdp: Cdp, radicale: RunningServer): Promise<void> 
   }
 }
 
-/** Wartet darauf, dass der SecretComponent-Rueckruf eine ID am Konto hinterlassen hat.
- *  Eigene Funktion, weil die Bedingung ueber das PLUGIN laeuft und nicht ueber das DOM —
- *  genau das ist der Unterschied zwischen "der Dialog sah gut aus" und "es ist angekommen". */
-async function requireUntilSecret(cdp: Cdp): Promise<boolean> {
+/** Wartet darauf, dass die Eingabe im Schluesselbund angekommen ist, unter der Id, auf die das Konto verweist.
+ *  Die Bedingung laeuft ueber PLUGIN und Schluesselbund, nicht ueber das DOM — genau das ist der Unterschied zwischen
+ *  "das Feld sah gut aus" und "es ist angekommen". */
+async function requireUntilSecret(cdp: Cdp, pass: string): Promise<boolean> {
   const da = await pollUntil<boolean>(
     cdp,
     `const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
      const a = p.settings.accounts.find((a) => a.name === ${JSON.stringify(UI_ACCOUNT_NAME)});
-     return Boolean(a && a.secretId);`,
+     return Boolean(a && a.secretId) && app.secretStorage.getSecret(a.secretId) === ${JSON.stringify(pass)};`,
     10_000,
     400,
   );
