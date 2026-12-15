@@ -1,5 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { secretIdFor as kitSecretIdFor } from "../../../code-kit/secrets";
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
 import type { SchedulingInfo } from "./dav/scheduling";
 import type { SecretStore } from "./sync/types";
@@ -11,6 +10,8 @@ export interface Account {
   baseUrl: string;
   username: string;
   secretId: string;
+  /** Die frueher verknuepfte Kennung, aus der der Eintrag uebernommen wurde (`adoptLinkedSecret`); gilt fuer weitere Geraete. */
+  previousSecretId?: string;
   principal?: string;
   calendarHome?: string;
   addressbookHome?: string;
@@ -67,6 +68,8 @@ export interface SyncSettings {
 }
 
 export interface PluginSettings {
+  /** Salz der Schluesselbund-Kennungen (`ensureVaultSalt`, beim Laden gefuellt); kein Geheimnis, wandert mit dem Vault. */
+  vaultSalt: string;
   version: 1;
   accounts: Account[];
   collections: CollectionConfig[];
@@ -95,6 +98,7 @@ export function defaultSettings(): PluginSettings {
   return {
     version: 1,
     accounts: [],
+    vaultSalt: "",
     collections: [],
     profiles: [defaultContactProfile(), defaultEventProfile(), defaultTodoProfile()],
     sync: { ...DEFAULT_SYNC },
@@ -150,6 +154,7 @@ function normalizeAccounts(raw: unknown): Account[] {
     const o = a as Record<string, unknown>;
     if (typeof o["id"] !== "string" || typeof o["name"] !== "string" || typeof o["baseUrl"] !== "string" || typeof o["username"] !== "string" || typeof o["secretId"] !== "string") continue;
     const acc: Account = { id: o["id"], name: o["name"], baseUrl: o["baseUrl"], username: o["username"], secretId: o["secretId"] };
+    if (typeof o["previousSecretId"] === "string" && o["previousSecretId"] !== "") acc.previousSecretId = o["previousSecretId"];
     if (typeof o["principal"] === "string") acc.principal = o["principal"];
     if (typeof o["calendarHome"] === "string") acc.calendarHome = o["calendarHome"];
     if (typeof o["addressbookHome"] === "string") acc.addressbookHome = o["addressbookHome"];
@@ -202,11 +207,8 @@ export function normalizeSettings(raw: unknown): PluginSettings {
   const collections = normalizeCollections(r["collections"], accountIds, profileIds);
   const sync = normalizeSync(r["sync"]);
   // Die Sprache folgt Obsidian (D1, Einstellungs-Angleichung Runde 2): ein gespeicherter `language`-Wert wird hier nicht übernommen und beim nächsten Speichern nicht mehr geschrieben.
-  return { version: 1, accounts, collections, profiles, sync };
-}
-
-export function secretIdFor(accountId: string): string {
-  return kitSecretIdFor("calendar-notes", accountId);
+  const vaultSalt = typeof r["vaultSalt"] === "string" ? r["vaultSalt"] : "";
+  return { version: 1, accounts, collections, profiles, sync, vaultSalt };
 }
 
 /** Raeumt den Schaden auf, den die Versionen bis 0.1.4 angerichtet haben: der Passwort-Verweis

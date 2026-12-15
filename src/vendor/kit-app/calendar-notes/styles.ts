@@ -1,14 +1,9 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/styles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/styles.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Das CSS der App. Das Plugin erzeugt daraus seine `styles.css`; kein Backtick in den Kommentaren.
-// Die Diff-Tabellen (Vorschau, Aufgaben-Abgleich) kommen aus FIELD_DIFF_CSS (obsidian/field-diff-modal), das Plugin nimmt es mit auf.
+// Die Kit-Bausteine bringen ihr CSS selbst mit, das Plugin nimmt es mit auf: FIELD_DIFF_CSS (Vorschau, Aufgaben-Abgleich), PLAN_CARD_CSS (Lauf-Vorschau),
+// PROMPT_TEXT_CSS (Profil-JSON), SHOW_TEXT_CSS (Einladungs-ics).
 
 export const CALENDAR_NOTES_CSS = `
-.calendar-notes-json-textarea {
-  width: 100%;
-  min-height: 16em;
-  font-family: var(--font-monospace);
-}
-
 .calendar-notes-adopt-table {
   width: 100%;
   border-collapse: collapse;

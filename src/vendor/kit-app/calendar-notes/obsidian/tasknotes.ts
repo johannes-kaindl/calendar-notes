@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/tasknotes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/tasknotes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Liest die TaskNotes-Plugin-API (fremd, optional) EIN EINZIGES MAL beim Ableiten eines Profils —
 // s. Vault-Cockpit _Intern/tasknotes-api.md fuer die gemessene Form. Der Sync selbst konsultiert TaskNotes nie
 // wieder (Spec § 5): das Profil ist danach ein gewoehnliches, eingefrorenes MappingProfile.
@@ -10,6 +10,7 @@
 // das besitzt TaskNotes.
 import { suggestPriorityMap, suggestStatusMap, type TnDefaults, type TnPriority, type TnStatus, type MapWarning } from "../core/mirror/tasknotes-map";
 import type { MappingProfile } from "../core/mirror/profile";
+import { readPluginApi } from "../../../kit-obsidian/plugin-api";
 
 export interface TaskNotesReading {
   specVersion: string;
@@ -96,17 +97,24 @@ function readFieldKeys(raw: unknown): Record<string, string> | undefined {
   return out;
 }
 
+/** Die Teile der TaskNotes-API, die hier gelesen werden. */
+interface RawTaskNotesApi {
+  hasCapability(c: string): boolean;
+  model: { info(): unknown; config(): unknown };
+  catalog?: { fields?: () => unknown };
+}
+
+function isTaskNotesShape(x: unknown): x is RawTaskNotesApi {
+  const api = x as Partial<RawTaskNotesApi> | null | undefined;
+  return typeof api?.hasCapability === "function" && typeof api.model?.info === "function" && typeof api.model?.config === "function";
+}
+
 /** Liest die TaskNotes-API einmalig. `undefined`, wenn TaskNotes fehlt, die Faehigkeit nicht
  *  gewaehrt wird, oder irgendein Feld nicht der gemessenen Form entspricht. */
 export function readTaskNotes(app: unknown): TaskNotesReading | undefined {
   try {
-    const a = app as { plugins?: { plugins?: Record<string, { api?: unknown }> } };
-    const api = a.plugins?.plugins?.["tasknotes"]?.api as
-      | { hasCapability?: (c: string) => boolean; model?: { info?: () => unknown; config?: () => unknown }; catalog?: { fields?: () => unknown } }
-      | undefined;
-    if (!api || typeof api.hasCapability !== "function") return undefined;
-    if (!api.hasCapability("catalog.read")) return undefined;
-    if (!api.model || typeof api.model.info !== "function" || typeof api.model.config !== "function") return undefined;
+    const api = readPluginApi(app, "tasknotes", isTaskNotesShape);
+    if (!api || !api.hasCapability("catalog.read")) return undefined;
 
     const info = api.model.info() as Record<string, unknown>;
     if (!info || !isStr(info["specVersion"])) return undefined;

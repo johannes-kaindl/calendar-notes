@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.145.0",
-  "sha": "1ed11c0",
-  "vendored": "frontmatter.ts, vault-path.ts, tool-provider.ts",
+  "version": "0.155.0",
+  "sha": "c1c119b",
+  "vendored": "frontmatter.ts, vault-path.ts, tool-provider.ts, calendar-notes-source.ts, output-target.ts, shared-settings.ts",
   "license": "AGPL-3.0-or-later"
 }

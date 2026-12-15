@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`calendar-notes:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the plugin API or the settings tab makes and the result into an answer.
 // All of them read: what the last sync stored, or (the `plan-` actions) what creating an item would send. No action talks to a
@@ -8,11 +8,10 @@
 // (it carries server paths). The answers are English and do not go through the plugin's i18n.
 import { contactLine, eventLine, LIST_LIMIT } from "../core/api/tool-provider";
 import type { ApiError, CalendarNotesApi } from "../core/api/types";
-import { validateInput } from "../core/commands/schema";
 import { profileJson, type MappingProfile, type ProfileKind } from "../core/mirror/profile";
 import { effectiveProfile, type PluginSettings } from "../core/settings";
 import type { RunInfo } from "../core/state/collection-state";
-import { CliActionError, cliNumberParam, cliStateText, type CliOutcome } from "../../../code-kit/cli-contract";
+import { CliActionError, cliDateParam, cliNumberParam, cliRequiredParam, cliStateText, cliTextParam, type CliOutcome } from "../../../code-kit/cli-contract";
 import { summarizeList } from "../../../code-kit/list-summary";
 import type { CliAction, CliCall } from "../../../kit-obsidian/cli-actions";
 
@@ -60,27 +59,12 @@ export function cliState(s: PluginSettings, run: CliRunState): Record<string, un
   };
 }
 
-/** A value parameter that may be left out but not given empty. */
-function optional(call: CliCall, name: string): string | undefined {
-  const value = call.values[name];
-  if (value === "") throw new CliActionError("usage", `parameter "${name}" is empty`);
-  return value;
-}
-
-const isDate = (value: string): boolean =>
-  (["date", "date-time"] as const).some((format) => validateInput({ type: "object", properties: { v: { type: "string", format } } }, { v: value }).ok);
-
-function optionalDate(call: CliCall, name: string): string | undefined {
-  const value = optional(call, name);
-  if (value !== undefined && !isDate(value)) {
-    throw new CliActionError("usage", `parameter "${name}" is not a date`, "Give 2026-09-01 or 2026-09-01T10:00 (no time zone offset).");
-  }
-  return value;
-}
+const optionalDate = (call: CliCall, name: string): string | undefined =>
+  cliDateParam(call.values, name, { time: true, hint: "Give 2026-09-01 or 2026-09-01T10:00 (no time zone offset)." });
 
 /** `collection=` has to name a collection the plugin API answers for: it would return an empty list for any other. */
 function optionalCollection(call: CliCall, s: PluginSettings, kind: ProfileKind): string | undefined {
-  const id = optional(call, "collection");
+  const id = cliTextParam(call.values, "collection");
   if (id === undefined) return undefined;
   const collection = s.collections.find((c) => c.id === id);
   if (!collection) throw new CliActionError("not-found", `no collection with the id "${id}"`, `${call.command.split(":")[0]}:status lists the collections.`);
@@ -134,7 +118,7 @@ async function listEvents(host: CliHost, call: CliCall): Promise<CliOutcome> {
 }
 
 async function listContacts(host: CliHost, call: CliCall): Promise<CliOutcome> {
-  const query = optional(call, "query");
+  const query = cliTextParam(call.values, "query");
   const collectionId = optionalCollection(call, host.settings(), "contact");
   const limit = limitOf(call);
   const contacts = answered(await host.api().contacts({ ...(query ? { query } : {}), ...(collectionId ? { collectionId } : {}) }));
@@ -162,16 +146,9 @@ function exportedProfile(s: PluginSettings, call: CliCall): CliOutcome {
   };
 }
 
-/** A required value parameter: the contract module checks that it is there, this one that it is not empty. */
-function required(call: CliCall, name: string): string {
-  const value = optional(call, name);
-  if (value === undefined) throw new CliActionError("usage", `parameter "${name}" is missing`);
-  return value;
-}
-
 /** What `plan-create-event` and `plan-create-contact` share: the same `api.plan` the app and the tool provider call, shown instead of run. */
 async function plannedCreate(host: CliHost, call: CliCall, kind: "event" | "contact", input: Record<string, unknown>): Promise<CliOutcome> {
-  required(call, "collection");
+  cliRequiredParam(call.values, "collection");
   const collectionId = optionalCollection(call, host.settings(), kind)!;
   const plan = await host.api().plan(`${kind}.create`, input, { new: true, collectionId });
   if ("error" in plan) {
@@ -192,7 +169,7 @@ async function plannedCreate(host: CliHost, call: CliCall, kind: "event" | "cont
 function inputOf(call: CliCall, names: Record<string, string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [param, field] of Object.entries(names)) {
-    const value = optional(call, param);
+    const value = cliTextParam(call.values, param);
     if (value !== undefined) out[field] = value;
   }
   return out;

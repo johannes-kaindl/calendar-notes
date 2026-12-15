@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/adopt/match.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/adopt/match.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ContactData } from "../vcard/contact";
 import type { EventData } from "../ical/event";
 import { fmKeyFor, type MappingProfile } from "../mirror/profile";
 import { normalizePhone } from "../../../../code-kit/phone";
+import { nameSimilarity } from "../../../../code-kit/similarity";
 
 export interface ServerItem {
   uid: string;
@@ -61,47 +62,8 @@ function withoutHonorifics(tokens: string[]): string[] {
   return filtered.length > 0 ? filtered : tokens;
 }
 
-function jaccard(a: string[], b: string[]): number {
-  if (a.length === 0 && b.length === 0) return 1;
-  const sa = new Set(a);
-  const sb = new Set(b);
-  const inter = [...sa].filter((x) => sb.has(x)).length;
-  const union = new Set([...sa, ...sb]).size;
-  return union === 0 ? 1 : inter / union;
-}
-
-function bigrams(s: string): string[] {
-  const chars = s.replace(/\s+/g, "");
-  if (chars.length < 2) return chars.length > 0 ? [chars] : [];
-  const out: string[] = [];
-  for (let i = 0; i < chars.length - 1; i++) out.push(chars.slice(i, i + 2));
-  return out;
-}
-
-function dice(a: string[], b: string[]): number {
-  if (a.length === 0 && b.length === 0) return 1;
-  if (a.length === 0 || b.length === 0) return 0;
-  const bag = new Map<string, number>();
-  for (const x of a) bag.set(x, (bag.get(x) ?? 0) + 1);
-  let common = 0;
-  for (const x of b) {
-    const c = bag.get(x) ?? 0;
-    if (c > 0) {
-      common++;
-      bag.set(x, c - 1);
-    }
-  }
-  return (2 * common) / (a.length + b.length);
-}
-
-/** 0..1, case-/diakritik-insensitiv: max(Token-Jaccard, Bigramm-Dice) auf den normalisierten Namen. */
-export function nameSimilarity(a: string, b: string): number {
-  const ta = withoutHonorifics(nameTokens(normalizeName(a)));
-  const tb = withoutHonorifics(nameTokens(normalizeName(b)));
-  const j = jaccard(ta, tb);
-  const d = dice(bigrams(ta.join(" ")), bigrams(tb.join(" ")));
-  return Math.max(j, d);
-}
+// Die Namensaehnlichkeit (max aus Wort-Jaccard und Zeichenpaar-Dice, ohne Akzente und Anreden) kommt aus der Bibliothek.
+export { nameSimilarity };
 
 export function candidateNotes(notes: CandidateNote[], profile: MappingProfile): CandidateNote[] {
   const prefix = profile.folder.length > 0 ? `${profile.folder}/` : "";

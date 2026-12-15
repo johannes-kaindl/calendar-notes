@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { FuzzySuggestModal, Notice, TFile, type App } from "obsidian";
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
 import type { CommandContext, CommandDescriptor, CommandPlan, CommandTarget } from "../core/commands/types";
@@ -19,45 +19,11 @@ import { buildCommandContext } from "./command-context";
 import { tr, trPlan, trTitle } from "./command-i18n";
 import { formEntry, SchemaFormModal } from "./command-modal";
 import type { InviteRouter } from "./invite";
+import { pickItem } from "../../../kit-obsidian/pick-note";
 import { previewFieldDiff } from "../../../kit-obsidian/field-diff-modal";
 import { planPreviewOptions } from "./plan-preview";
 import { TodoSyncModal, type TodoSyncAuswahl } from "./todo-sync-modal";
 import { describeError } from "./error-i18n";
-
-/** Waehlt eine AKTIVIERTE Sammlung EINER Art (Kalender/Adressbuch) fuer „neuer Termin/Kontakt". */
-class KindCollectionSuggestModal extends FuzzySuggestModal<CollectionConfig> {
-  constructor(app: App, private readonly collections: CollectionConfig[], private readonly onChoose: (c: CollectionConfig) => void, placeholder: string) {
-    super(app);
-    this.setPlaceholder(placeholder);
-  }
-  getItems(): CollectionConfig[] {
-    return this.collections;
-  }
-  getItemText(c: CollectionConfig): string {
-    return c.displayName;
-  }
-  onChooseItem(c: CollectionConfig): void {
-    this.onChoose(c);
-  }
-}
-
-/** Waehlt eines der auf das aktuelle Ziel anwendbaren Kommandos. */
-class CommandSuggestModal extends FuzzySuggestModal<CommandDescriptor> {
-  constructor(app: App, private readonly descriptors: CommandDescriptor[], private readonly onChoose: (d: CommandDescriptor) => void) {
-    super(app);
-    this.setPlaceholder(t("cmd.run.placeholder"));
-  }
-  getItems(): CommandDescriptor[] {
-    return this.descriptors;
-  }
-  getItemText(d: CommandDescriptor): string {
-    const { title, description } = tr(d);
-    return `${title} — ${description}`;
-  }
-  onChooseItem(d: CommandDescriptor): void {
-    this.onChoose(d);
-  }
-}
 
 interface ResolvedTarget {
   ctx: CommandContext;
@@ -130,7 +96,12 @@ export class CommandFlow {
       new Notice(t("notice.noApplicableCommands"));
       return;
     }
-    new CommandSuggestModal(this.app, applicable, (descriptor) => this.openForm(descriptor, resolved)).open();
+    const descriptor = await pickItem(this.app, {
+      items: applicable,
+      itemText: (d) => { const { title, description } = tr(d); return `${title} — ${description}`; },
+      placeholder: t("cmd.run.placeholder"),
+    });
+    if (descriptor) this.openForm(descriptor, resolved);
   }
 
   // ── command-new-event / command-new-contact ─────────────────────────────
@@ -149,7 +120,9 @@ export class CommandFlow {
       new Notice(t("notice.noEnabledCollections"));
       return;
     }
-    new KindCollectionSuggestModal(this.app, enabled, (col) => this.fireAndForget(this.startCreate(col, commandKind), t("op.command")), placeholder).open();
+    void pickItem(this.app, { items: enabled, itemText: (c) => c.displayName, placeholder }).then((col) => {
+      if (col) this.fireAndForget(this.startCreate(col, commandKind), t("op.command"));
+    });
   }
 
   private async startCreate(collection: CollectionConfig, kind: "event" | "contact"): Promise<void> {

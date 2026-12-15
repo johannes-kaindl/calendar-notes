@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -7,12 +7,10 @@
 // WEGGELASSEN, nicht per `visible` versteckt. `settingBodyHost` bleibt im Einsatz — nicht für
 // den Fallback-Renderpfad, sondern als Hatch-Baustein für die Mehrfeld-Zeilen (Konto, Sammlung).
 import {
-  FuzzySuggestModal,
   Notice,
   PluginSettingTab,
   Setting,
   SettingPage,
-  SecretComponent,
   type App,
   type ExtraButtonComponent,
   type Plugin,
@@ -23,16 +21,19 @@ import {
 } from "obsidian";
 import type { DiscoveryResult } from "../core/dav/discovery";
 import { defaultTodoProfile, profileTemplates, validateProfile, type MappingProfile, type ProfileTemplate, profileJson } from "../core/mirror/profile";
-import { collectionSupports, effectiveProfile, newId, secretIdFor, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
+import { collectionSupports, effectiveProfile, newId, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { RunInfo } from "../core/state/collection-state";
 import { t } from "../strings";
 import { confirmAction } from "../../../kit-obsidian/confirm";
+import { pickItem } from "../../../kit-obsidian/pick-note";
+import { accountSecretId } from "./account-secrets";
+import { secretSettingDefinition } from "../../../kit-obsidian/secret-setting";
 import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
 import { githubHelpUrls } from "../../../kit-obsidian/help-setting";
 import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type SettingsArea } from "../../../kit-obsidian/settings-overview";
 import { getLang } from "../../../code-kit/i18n";
 import { renderSettingDefinitions, settingBodyHost } from "../../../kit-obsidian/settings_walker";
-import { JsonModal } from "./json-modal";
+import { promptText } from "../../../kit-obsidian/prompt-text";
 import { profileFromTaskNotes, readTaskNotes } from "./tasknotes";
 import type { SecretStore } from "../../../code-kit/secrets";
 import { describeError } from "./error-i18n";
@@ -93,11 +94,14 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     return [
       { kind: "fach", name: t("settings.collections.heading"), desc: t("settings.area.collections.desc"), items: [this.collectionsGroup()] },
       { kind: "fach", name: t("settings.area.profiles"), desc: t("settings.area.profiles.desc"), items: [this.profilesIntroGroup(), this.profilesGroup()] },
-      { kind: "fach", name: t("settings.sync.heading"), desc: t("settings.area.sync.desc"), items: [this.syncGroup(), this.actionsGroup()] },
       {
-        kind: "connection",
-        items: [{ name: t("settings.accounts.intro"), desc: t("settings.accounts.introDesc") }, this.accountsGroup()],
+        kind: "fach",
+        name: t("settings.sync.heading"),
+        desc: t("settings.area.sync.desc"),
+        items: [{ name: t("settings.sync.intro"), desc: t("settings.sync.introDesc") }, this.syncGroup(), this.actionsGroup()],
       },
+      // Die Konten-Liste steht vorn, ohne Erklärkasten davor: der fachliche Satz dazu steht beim Abgleich.
+      { kind: "connection", items: [this.accountsGroup()] },
     ];
   }
 
@@ -118,24 +122,13 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     };
   }
 
-  private renderAccountRow(setting: Setting, account: Account): void {
+  private renderAccountRow(setting: Setting, account: Account): () => void {
     const host = settingBodyHost(setting);
     new Setting(host).setName(t("settings.accounts.name")).setDesc(t("settings.accounts.nameDesc")).addText((c) => c.setValue(account.name).onChange((v) => this.updateAccount(account.id, { name: v })));
     new Setting(host).setName(t("settings.accounts.baseUrl")).setDesc(t("settings.accounts.baseUrlDesc")).addText((c) => c.setValue(account.baseUrl).onChange((v) => this.updateAccount(account.id, { baseUrl: v })));
     new Setting(host).setName(t("settings.accounts.username")).setDesc(t("settings.accounts.usernameDesc")).addText((c) => c.setValue(account.username).onChange((v) => this.updateAccount(account.id, { username: v })));
 
-    // `SecretComponent` ist ein VERWEIS auf einen Schluesselbund-Eintrag, kein Passwortfeld:
-    // `setValue` nimmt die Secret-ID, und der Rueckruf liefert die ID des im Dialog gewaehlten
-    // bzw. neu angelegten Eintrags — nie dessen Wert; das X loest die Verknuepfung und ruft
-    // mit `null` zurueck. Obsidian schreibt den Wert selbst in den Schluesselbund; das Plugin
-    // merkt sich nur, WELCHER Eintrag zu diesem Konto gehoert. (Bis 0.1.4 wurde die
-    // zurueckgegebene ID als Passwort-Wert gespeichert — das Konto meldete sich dann mit dem
-    // Namen des Eintrags an und bekam von jedem Server 401.)
-    const secretSetting = new Setting(host).setName(t("settings.accounts.password"));
-    secretSetting.setDesc(this.host.secrets.has(account.secretId) ? t("settings.accounts.passwordDesc") : `${t("settings.accounts.noSecret")} ${t("settings.accounts.passwordDesc")}`);
-    new SecretComponent(this.app, secretSetting.controlEl)
-      .setValue(account.secretId)
-      .onChange((secretId: string | null) => this.updateAccount(account.id, { secretId: secretId ?? "" }));
+    const releasePassword = this.renderPasswordRow(host, account.id);
 
     new Setting(host)
       .setName(t("settings.accounts.testButton"))
@@ -143,6 +136,33 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
       .addButton((b) => b.setButtonText(t("settings.accounts.testButton")).onClick(() => void this.testAccount(account)));
 
     this.renderCollectionPicker(host, account);
+    return releasePassword;
+  }
+
+  /** Die Passwort-Zeile (Kit `secretSettingDefinition`): geschrieben wird immer unter der eigenen Id des Kontos. Ein Konto, das auf einen
+   *  fremden Schlüsselbund-Eintrag verweist (früher per Auswahl verknüpft), liest ihn weiter; eine Eingabe hängt das Konto auf den eigenen
+   *  Eintrag um, der fremde bleibt unverändert. Gibt den Abbau zurück (er schreibt eine noch offene Eingabe). */
+  private renderPasswordRow(host: HTMLElement, accountId: string): () => void {
+    const ownId = accountSecretId(this.host.settings, accountId);
+    const linked = (): string => this.host.settings.accounts.find((a) => a.id === accountId)?.secretId ?? "";
+    const stored = (): string => (linked() === "" ? "" : this.host.secrets.get(linked()) ?? "");
+    const notes = [
+      stored() === "" ? t("settings.accounts.noSecret") : "",
+      linked() !== "" && linked() !== ownId ? t("settings.accounts.linkedSecret", linked()) : "",
+      t("settings.accounts.passwordDesc"),
+    ];
+    const row = secretSettingDefinition({
+      name: t("settings.accounts.password"),
+      desc: notes.filter((n) => n !== "").join(" "),
+      store: this.host.secrets,
+      id: ownId,
+      value: stored,
+      lang: getLang() === "de" ? "de" : "en",
+      // `previousSecretId` muss beim Tippen weg: sonst holte der naechste Start nach einem geleerten Feld den alten Wert zurueck.
+      onChange: () => { this.updateAccount(accountId, { secretId: ownId, previousSecretId: "" }); },
+    });
+    const release = row.render(new Setting(host), undefined as never) as (() => void) | undefined;
+    return () => release?.();
   }
 
   /** Die Auswahl „was soll gespiegelt werden?" — direkt unter dem Discovery-Button.
@@ -187,7 +207,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
 
   private addAccount(): void {
     const id = newId("acc", () => this.host.rand());
-    const account: Account = { id, name: t("settings.accounts.newAccountDefaultName"), baseUrl: "", username: "", secretId: secretIdFor(id) };
+    const account: Account = { id, name: t("settings.accounts.newAccountDefaultName"), baseUrl: "", username: "", secretId: accountSecretId(this.host.settings, id) };
     this.host.settings = { ...this.host.settings, accounts: [...this.host.settings.accounts, account] };
     void this.host.saveSettings();
     this.update();
@@ -214,13 +234,18 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     this.host.settings = { ...s, accounts: s.accounts.filter((a) => a.id !== id), collections: s.collections.filter((c) => c.accountId !== id) };
     void this.host.saveSettings();
     for (const c of removedCollections) this.host.removeState(sourceOf(c));
-    // Der Schluesselbund-Eintrag bleibt stehen: im Verweis-Modell gehoert er dem Nutzer (er hat
-    // ihn benannt, ein zweites Konto darf denselben nutzen), nicht diesem Konto. Entfernt wird
-    // er in Obsidians eigener Schluesselbund-Verwaltung.
+    // Geloescht wird nur der eigene Eintrag des Kontos. Ein frueher verknuepfter fremder Eintrag gehoert dem Nutzer und bleibt.
+    try {
+      this.host.secrets.delete(accountSecretId(s, id));
+    } catch (e) {
+      new Notice(t("notice.unexpected", t("op.removeSecret"), describeError(e)));
+    }
     this.update();
   }
 
-  private async testAccount(account: Account): Promise<void> {
+  private async testAccount(rendered: Account): Promise<void> {
+    // Die Zeile wurde mit dem Stand beim Zeichnen gebaut; seitdem Getipptes (Adresse, Benutzer, Passwort-Verweis) steht in den Einstellungen.
+    const account = this.host.settings.accounts.find((a) => a.id === rendered.id) ?? rendered;
     try {
       const result = await this.host.discover(account);
       this.mergeDiscoveredCollections(account, result);
@@ -445,11 +470,22 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
   }
 
   private openEditModal(p: MappingProfile): void {
-    new JsonModal(this.app, profileJson(p), (raw) => this.saveProfileJson(p.id, raw)).open();
+    void this.askProfileJson(profileJson(p)).then((raw) => { if (raw !== null) this.saveProfileJson(p.id, raw); });
   }
 
   private openImportModal(): void {
-    new JsonModal(this.app, "", (raw) => this.importProfileJson(raw)).open();
+    void this.askProfileJson("").then((raw) => { if (raw !== null) this.importProfileJson(raw); });
+  }
+
+  private askProfileJson(initial: string): Promise<string | null> {
+    return promptText(this.app, {
+      title: t("settings.profiles.jsonTitle"),
+      initial,
+      multiline: true,
+      rows: 16,
+      okLabel: t("settings.profiles.save"),
+      cancelLabel: t("settings.profiles.cancel"),
+    });
   }
 
   private saveProfileJson(originalId: string, raw: string): void {
@@ -504,7 +540,8 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
 
   /** Eine Vorlage waehlen (Termin, Ganztags-Kalender, Kontakt, Aufgaben) statt immer dasselbe Standardprofil. */
   private addProfile(): void {
-    new ProfileTemplateModal(this.app, (tpl) => this.addProfileFromTemplate(tpl)).open();
+    void pickItem(this.app, { items: profileTemplates(), itemText: (tpl) => t(`settings.profiles.template.${tpl.key}`), placeholder: t("settings.profiles.template.placeholder") })
+      .then((tpl) => { if (tpl) this.addProfileFromTemplate(tpl); });
   }
 
   private addProfileFromTemplate(tpl: ProfileTemplate): void {
@@ -579,26 +616,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     }
     // Kein this.refresh() hier: keine Zeile wird abhängig von sync/collections-Feldern
     // ein-/ausgeblendet — der 1.13-Renderer kommittiert den geänderten Regler selbst. Ein Full-Rebuild
-    // würde zudem jede Render-Hatch (u. a. SecretComponent je Konto-Zeile) unnötig neu ausführen.
+    // würde zudem jede Render-Hatch (u. a. die Passwort-Zeile je Konto) unnötig neu ausführen.
     await this.host.saveSettings();
-  }
-}
-
-class ProfileTemplateModal extends FuzzySuggestModal<ProfileTemplate> {
-  constructor(app: App, private readonly onChoose: (tpl: ProfileTemplate) => void) {
-    super(app);
-    this.setPlaceholder(t("settings.profiles.template.placeholder"));
-  }
-
-  getItems(): ProfileTemplate[] {
-    return profileTemplates();
-  }
-
-  getItemText(tpl: ProfileTemplate): string {
-    return t(`settings.profiles.template.${tpl.key}`);
-  }
-
-  onChooseItem(tpl: ProfileTemplate): void {
-    this.onChoose(tpl);
   }
 }

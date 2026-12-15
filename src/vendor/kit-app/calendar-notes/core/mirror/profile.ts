@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { normalizeVaultDir } from "../../../../kit/vault-path";
 export type ProfileKind = "contact" | "event" | "todo";
 export type FmScalar = string | number | boolean;
 export type FmVal = FmScalar | string[];
@@ -108,10 +109,6 @@ export function managedKeys(p: MappingProfile): string[] {
   return out;
 }
 
-function normFolder(f: string): string {
-  return f.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-}
-
 /** A profile as the JSON the settings export and edit, and the CLI answers with. */
 export function profileJson(p: MappingProfile): string {
   return JSON.stringify(p, null, 2);
@@ -179,7 +176,7 @@ export function validateProfile(p: unknown): { ok: true; profile: MappingProfile
   return {
     ok: true,
     profile: {
-      id, name, kind: kind as ProfileKind, folder: normFolder(folderRaw), filename, ...ids, fields, onCreate, body, attendeeLinks,
+      id, name, kind: kind as ProfileKind, folder: normalizeVaultDir(folderRaw), filename, ...ids, fields, onCreate, body, attendeeLinks,
       ...(statusMap ? { statusMap } : {}), ...(priorityMap ? { priorityMap } : {}), ...(eventStatusMap ? { eventStatusMap } : {}),
       ...(typeof specRaw === "string" ? { taskNotesSpec: specRaw } : {}),
     },

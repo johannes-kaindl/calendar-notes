@@ -1,9 +1,8 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/mirror/body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/mirror/body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ContactData } from "../vcard/contact";
 import type { EventData, Attendee } from "../ical/event";
 import { formatAddress } from "./fields";
-import { detectEol } from "../../../../code-kit/text-window";
-import { neutralizeMarkers, splitZone, wrapZone, type ZoneMarkers, type ZoneSplit } from "../../../../code-kit/marker-zone";
+import { splitZone, upsertZone, type ZoneMarkers, type ZoneSplit, type ZoneUpsert } from "../../../../code-kit/marker-zone";
 
 export const BLOCK_BEGIN = "%% dav:begin %%";
 export const BLOCK_END = "%% dav:end %%";
@@ -12,10 +11,12 @@ const MARKERS: ZoneMarkers = { begin: BLOCK_BEGIN, end: BLOCK_END };
 /** Die Zone der Notiz ist beschaedigt (BEGIN ohne END, oder ein BEGIN vor der eigentlichen Zone): der Sync schreibt diese Notiz nicht,
  *  weil jede Reparatur raet und Nutzertext ueberschreiben koennte. `message` nennt, was zu tun ist. */
 export class BrokenZoneError extends Error {
-  constructor(readonly reason: "begin-without-end" | "nested-begin") {
+  constructor(readonly reason: Extract<ZoneUpsert, { ok: false }>["reason"]) {
     super(reason === "begin-without-end"
       ? `${BLOCK_BEGIN} ohne ${BLOCK_END} in der Notiz — nichts geschrieben; ${BLOCK_END} unter den Block setzen oder ${BLOCK_BEGIN} entfernen`
-      : `ein zweites ${BLOCK_BEGIN} vor der Zone in der Notiz — nichts geschrieben; das zitierte ${BLOCK_BEGIN} entfernen`);
+      : reason === "second-zone"
+        ? `ein zweiter ${BLOCK_BEGIN}-Block hinter der Zone in der Notiz — nichts geschrieben; den zitierten Block entfernen`
+        : `ein zweites ${BLOCK_BEGIN} vor der Zone in der Notiz — nichts geschrieben; das zitierte ${BLOCK_BEGIN} entfernen`);
     this.name = "BrokenZoneError";
   }
 }
@@ -44,39 +45,13 @@ export function userContent(body: string): string {
   }
 }
 
-/** Zeilenumbrueche am Ende bzw. Anfang entfernen — per Schleife statt Regex (`\n+$` ist auf langen Nicht-Treffern quadratisch). */
-function stripEnd(t: string): string {
-  let n = t.length;
-  while (n > 0 && (t[n - 1] === "\n" || t[n - 1] === "\r")) n--;
-  return t.slice(0, n);
-}
-function stripStart(t: string): string {
-  let n = 0;
-  while (n < t.length && (t[n] === "\n" || t[n] === "\r")) n++;
-  return t.slice(n);
-}
-
-/** Wirft `BrokenZoneError`, wenn die Zone der Notiz beschaedigt ist (nur im Modus `block`). */
+/** Setzt, ersetzt oder (mit leerem `block`) entfernt die Zone ueber den Kit-Weg `upsertZone`: ausserhalb bleibt der Text Byte fuer Byte.
+ *  Wirft `BrokenZoneError`, wenn die Zone der Notiz beschaedigt ist oder ein zweiter Block dahinter steht (nur im Modus `block`). */
 export function mergeBody(existing: string, block: string, mode: "block" | "none"): string {
   if (mode === "none") return existing;
-  const eol = detectEol(existing);
-  // Serverinhalt kann die Marker enthalten und die Zone aufbrechen: entschaerfen, bevor er hineingeht.
-  const wrapped = wrapZone(neutralizeMarkers(block, MARKERS), MARKERS, eol);
-  const parts = splitBody(existing);
-  if (parts.block === null) {
-    if (block === "") return existing;
-    const head = existing.trimEnd();
-    return head.length ? `${head}${eol}${eol}${wrapped}${eol}` : `${wrapped}${eol}`;
-  }
-  if (block === "") {
-    // Block entfernen: Newlines nur an der Nahtstelle zusammenziehen, nie ueber den ganzen
-    // Nutzertext hinweg (der Nutzertext vor/nach dem Block bleibt sonst unangetastet).
-    const before = stripEnd(parts.before) === parts.before ? parts.before : `${stripEnd(parts.before)}${eol}`;
-    const after = stripStart(parts.after) === parts.after ? parts.after : `${eol}${stripStart(parts.after)}`;
-    const joined = `${before}${after}`;
-    return parts.before === "" ? stripStart(joined) : joined;
-  }
-  return `${parts.before}${wrapped}${parts.after}`;
+  const result = upsertZone(existing, MARKERS, block === "" ? null : block);
+  if (!result.ok) throw new BrokenZoneError(result.reason);
+  return result.body;
 }
 
 function att(a: Attendee): string {

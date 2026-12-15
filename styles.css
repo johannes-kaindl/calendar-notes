@@ -1,12 +1,6 @@
 /* Erzeugt von scripts/build-styles.mjs aus den vendorten CSS-Konstanten — nicht hier ändern, die Quelle liegt in obsidian-kit. Nur Theme-Variablen (UI-STANDARD §3). */
 
 /* ── CALENDAR_NOTES_CSS (src/vendor/kit-app/calendar-notes/styles.ts) ── */
-.calendar-notes-json-textarea {
-  width: 100%;
-  min-height: 16em;
-  font-family: var(--font-monospace);
-}
-
 .calendar-notes-adopt-table {
   width: 100%;
   border-collapse: collapse;
@@ -48,6 +42,8 @@
 }
 /* Eigene Zeilen im Block stehen schon eingerückt: ihr seitlicher Abstand entfällt, auch in einer Hülle. */
 .setting-group .okit-setting-body:not(.setting-item) > * { --setting-items-padding-x: 0px; }
+/* Eine Überschrift (setHeading) rückt Obsidian mit eigenem seitlichem Innenabstand ein, nicht über die Variable oben: ohne diese Regel stünde sie doppelt eingerückt (gemessen 318 statt 302 px, llm-endpoint-manager). */
+.setting-group .okit-setting-body:not(.setting-item) .setting-item.setting-item-heading { padding-inline: 0; }
 /* Anderer Inhalt bekommt oben und unten den Zeilenabstand; steht vorn oder hinten eine eigene Zeile, bringt sie ihn mit. */
 .setting-group .okit-setting-body:not(.setting-item) > :first-child:not(.setting-item) { margin-top: var(--setting-items-padding-y); }
 .setting-group .okit-setting-body:not(.setting-item) > :last-child:not(.setting-item) { margin-bottom: var(--setting-items-padding-y); }
@@ -70,6 +66,16 @@
 
 /* ── SETTINGS_OVERVIEW_CSS (src/vendor/kit-obsidian/settings-overview.ts) ── */
 .okit-overview-warning .okit-status { font-size: var(--font-ui-medium); color: var(--text-normal); }
+.okit-overview-jump { cursor: var(--cursor-link); }
+.okit-overview-jump:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); border-radius: var(--radius-s); }
+.okit-overview-jump .setting-item-control { flex: 0 0 auto; gap: var(--size-4-2); }
+.okit-overview-value { color: var(--text-muted); font-size: var(--font-ui-small); max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.okit-overview-chevron { display: flex; color: var(--text-muted); }
+.okit-overview-jump .okit-status-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; white-space: nowrap; }
+.setting-item.okit-overview-jump { align-items: center; }
+.is-phone .modal .setting-item.okit-overview-jump { flex-direction: row; align-items: center; }
+.is-phone .modal .setting-item.okit-overview-jump .setting-item-info { flex: 1 1 0; min-width: 0; }
+.is-phone .modal .setting-item.okit-overview-jump .setting-item-control { width: auto; justify-content: flex-end; }
 
 /* ── FIELD_DIFF_CSS (src/vendor/kit-obsidian/field-diff-modal.ts) ── */
 .okit-diff-table { width: 100%; border-collapse: collapse; margin: var(--size-4-2) 0; }
@@ -82,3 +88,58 @@
 .okit-diff-table td:first-child { overflow-wrap: break-word; }
 .okit-diff-hint { color: var(--text-muted); }
 .okit-diff-error { color: var(--text-error); }
+
+/* ── SETTING_STATUS_CSS (src/vendor/kit-obsidian/setting-status.ts) ── */
+.okit-setting-status-host { flex-wrap: wrap; }
+.okit-setting-status-host > .setting-item-info { flex: 1 1 0; }
+.okit-setting-status { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--size-4-1); margin-top: var(--size-4-1); }
+.okit-setting-status:empty { display: none; }
+.okit-setting-status .okit-status-label { overflow-wrap: anywhere; }
+
+/* ── PLAN_CARD_CSS (src/vendor/kit-obsidian/plan-card.ts) ── */
+.okit-plan {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: var(--size-4-3);
+  margin-bottom: var(--size-4-3);
+}
+.okit-plan-heading { margin: 0 0 var(--size-4-2); font-size: var(--font-ui-medium); }
+.okit-plan-reason { color: var(--text-normal); font-size: var(--font-ui-small); margin-bottom: var(--size-4-1); }
+.okit-plan-note { color: var(--text-muted); font-size: var(--font-ui-small); margin-bottom: var(--size-4-1); }
+/* Gruppen: natives details */
+.okit-plan-group { border-top: 1px solid var(--background-modifier-border); padding: var(--size-4-1) 0; }
+.okit-plan-group:first-of-type { margin-top: var(--size-4-2); }
+.okit-plan-group.is-separate { margin-top: var(--size-4-3); border-top-style: dashed; }
+.okit-plan-summary { cursor: pointer; padding: var(--size-4-1) 0; font-size: var(--font-ui-small); }
+.okit-plan-hint { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: var(--size-4-1) 0; }
+.okit-plan-bar { display: flex; gap: var(--size-4-2); margin: var(--size-4-1) 0; }
+.okit-plan-rows { display: flex; flex-direction: column; gap: var(--size-4-1); }
+.okit-plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-1) var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+}
+.okit-plan-row .okit-plan-check { margin: 0; }
+.okit-plan-label { overflow-wrap: anywhere; }
+.okit-plan-row-note { flex: 1 1 100%; min-width: 0; color: var(--text-muted); }
+/* Steht die Notiz unter einem Kästchen, beginnt sie unter dem Text statt unter dem Kästchen. */
+.okit-plan-check ~ .okit-plan-row-note { margin-left: calc(var(--checkbox-size) + var(--size-4-2)); }
+.okit-plan-more { color: var(--text-faint); font-size: var(--font-ui-smaller); margin-top: var(--size-4-1); }
+
+/* ── PROMPT_TEXT_CSS (src/vendor/kit-obsidian/prompt-text.ts) ── */
+/* Ein Feld füllt die Zeile: eine Adresse oder ein Kommentar ist lang, und ein Feld von Standardbreite schnitt den Platzhalter ab (anysource-sideloader, asl-url-field). */
+.okit-prompt-field { display: block; width: 100%; box-sizing: border-box; }
+textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12) * 2); }
+/* Mit Fokus gewinnt Obsidians input:focus (Rand und Schein in der Fokusfarbe, gemessen 1.15.1: der Fehlerrand blieb grau), also nennt die Regel den Fokus mit. */
+.okit-prompt-field[aria-invalid="true"], .okit-prompt-field[aria-invalid="true"]:focus { border-color: var(--text-error); }
+.okit-prompt-field[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--text-error); }
+/* Die Meldung ist Text (der zweite Kanal neben der Randfarbe); leer behält sie ihren Platz nicht, der Dialog darf beim ersten Fehler wachsen. */
+.okit-prompt-error { margin: var(--size-4-1) 0 0; color: var(--text-error); font-size: var(--font-ui-small); }
+.okit-prompt-error:empty { display: none; }
+
+/* ── SHOW_TEXT_CSS (src/vendor/kit-obsidian/show-text.ts) ── */
+/* Gezeigt werden JSON, Kalenderdaten, Befehle und Prompts: volle Breite und Dickte, damit Einrückungen lesbar bleiben. */
+.okit-show-text { display: block; width: 100%; box-sizing: border-box; resize: vertical; font-family: var(--font-monospace); font-size: var(--font-ui-small); }

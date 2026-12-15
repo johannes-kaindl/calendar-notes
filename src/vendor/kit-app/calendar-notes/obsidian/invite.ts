@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { ButtonComponent, FuzzySuggestModal, Modal, Notice, TextAreaComponent, type App } from "obsidian";
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { Notice, type App } from "obsidian";
 import { buildImip, type ImipLabels } from "../core/commands/imip";
 import type { MailTransport } from "../core/api/types";
 import type { CommandPlan } from "../core/commands/types";
@@ -7,6 +7,8 @@ import type { Account } from "../core/settings";
 import { t } from "../strings";
 import { firstFreeName } from "../../../code-kit/filename-policy";
 import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
+import { pickItem } from "../../../kit-obsidian/pick-note";
+import { showText } from "../../../kit-obsidian/show-text";
 import { describeError } from "./error-i18n";
 
 /** Fix-Runde 1, Punkt 4: EINE Deklaration statt zweier — vorher trug `invite.ts` eine
@@ -49,73 +51,34 @@ interface SenderIdentity {
   label: string;
 }
 
-class SenderSuggestModal extends FuzzySuggestModal<SenderIdentity> {
-  constructor(app: App, private readonly identities: SenderIdentity[], private readonly onChoose: (a: SenderIdentity) => void) {
-    super(app);
-  }
-  getItems(): SenderIdentity[] {
-    return this.identities;
-  }
-  getItemText(a: SenderIdentity): string {
-    return `${a.label} <${a.address}>`;
-  }
-  onChooseItem(a: SenderIdentity): void {
-    this.onChoose(a);
-  }
+/** Letzter Weg, wenn weder der Server (RFC 6638 schedule-outbox) noch ein registrierter
+ *  Mail-Transport verfuegbar ist: die fertige iMIP-`.ics` zum manuellen Verschicken (Kit `showText`). */
+function showInviteIcs(app: App, ics: string, uid: string, notePath: string | undefined): void {
+  void showText(app, {
+    title: t("invite.icsTitle"),
+    text: ics,
+    rows: 16,
+    copyLabel: t("invite.copy"),
+    copiedMessage: t("notice.copied"),
+    closeLabel: t("preview.close"),
+    actions: [{ label: t("invite.saveToVault"), cta: true, onClick: () => saveInvite(app, ics, uid, notePath) }],
+  });
 }
 
-/** Letzter Weg, wenn weder der Server (RFC 6638 schedule-outbox) noch ein registrierter
- *  Mail-Transport verfuegbar ist: die fertige iMIP-`.ics` zum manuellen Verschicken. */
-class IcsModal extends Modal {
-  constructor(app: App, private readonly ics: string, private readonly uid: string, private readonly notePath: string | undefined) {
-    super(app);
-  }
-
-  onOpen(): void {
-    this.titleEl.setText(t("invite.icsTitle"));
-    const textarea = new TextAreaComponent(this.contentEl);
-    textarea.setValue(this.ics);
-    textarea.inputEl.readOnly = true;
-    textarea.inputEl.rows = 16;
-    textarea.inputEl.addClass("calendar-notes-json-textarea");
-
-    const btns = this.contentEl.createDiv({ cls: "modal-button-container" });
-    new ButtonComponent(btns).setButtonText(t("invite.copy")).onClick(() => void this.copy());
-    new ButtonComponent(btns)
-      .setButtonText(t("invite.saveToVault"))
-      .setCta()
-      .onClick(() => void this.saveToVault());
-  }
-
-  private async copy(): Promise<void> {
-    // Property-Read VOR jedem Zugriff pruefen (REGISTRY „Text in die Zwischenablage schreiben"):
-    // in non-secure Contexts wirft schon das Lesen von `navigator.clipboard` synchron.
-    const clipboard = navigator.clipboard;
-    if (!clipboard) {
-      new Notice(t("notice.clipboardUnavailable"));
-      return;
-    }
-    try {
-      await clipboard.writeText(this.ics);
-      new Notice(t("notice.copied"));
-    } catch (e) {
-      new Notice(t("notice.copyFailed", describeError(e)));
-    }
-  }
-
-  private async saveToVault(): Promise<void> {
-    const folder = this.notePath ? vaultDirname(this.notePath) : "";
-    const path = firstFreeName(
-      joinVaultPath(folder, `${t("invite.filePrefix")}-${this.uid}.ics`), "file",
-      (candidate) => Boolean(this.app.vault.getAbstractFileByPath(candidate)), { style: "dash" },
-    );
-    try {
-      await this.app.vault.create(path, this.ics);
-      new Notice(t("invite.saved", path));
-      this.close();
-    } catch (e) {
-      new Notice(t("notice.unexpected", t("op.saveInvite"), describeError(e)));
-    }
+/** `false` haelt den Dialog offen (Schreiben gescheitert, der Text bleibt zum Kopieren stehen). */
+async function saveInvite(app: App, ics: string, uid: string, notePath: string | undefined): Promise<boolean> {
+  const folder = notePath ? vaultDirname(notePath) : "";
+  const path = firstFreeName(
+    joinVaultPath(folder, `${t("invite.filePrefix")}-${uid}.ics`), "file",
+    (candidate) => Boolean(app.vault.getAbstractFileByPath(candidate)), { style: "dash" },
+  );
+  try {
+    await app.vault.create(path, ics);
+    new Notice(t("invite.saved", path));
+    return true;
+  } catch (e) {
+    new Notice(t("notice.unexpected", t("op.saveInvite"), describeError(e)));
+    return false;
   }
 }
 
@@ -174,12 +137,13 @@ export class InviteRouter {
         else new Notice(t("invite.noSenderAccounts", transport.label));
         return;
       }
-      new SenderSuggestModal(this.app, identities, (a) => void send(a)).open();
+      void pickItem(this.app, { items: identities, itemText: (a) => `${a.label} <${a.address}>`, placeholder: t("invite.sender.placeholder") })
+        .then((a) => { if (a) void send(a); });
       return;
     }
 
     const uid = "uid" in plan.target ? plan.target.uid : plan.commandId;
     const msg = buildImip(plan, plan.invite.method, account.id, { now: opts.now, labels: imipLabels() });
-    new IcsModal(this.app, msg.ics, uid, opts.notePath).open();
+    showInviteIcs(this.app, msg.ics, uid, opts.notePath);
   }
 }

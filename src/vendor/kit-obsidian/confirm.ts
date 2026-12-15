@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/confirm.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/obsidian/confirm.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 
 export interface ConfirmOptions {
@@ -12,20 +12,14 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** Default true → destruktiver Button (s. applyDestructive); false → setCta(). */
   warning?: boolean;
+  /** Abbricht der Aufrufer (Stopp-Knopf, Entladen), schließt der offene Dialog und `confirmAction` liefert `false`, nie `true`. Ein schon abgebrochenes Signal öffnet keinen Dialog. */
+  signal?: AbortSignal;
 }
 
-/** Markiert einen Button destruktiv — versionsunabhängig.
- *
- *  `setDestructive()` gibt es erst ab Obsidian **1.13**; der Vorgänger `setWarning()` ist
- *  ab 1.13 deprecated und wird im Community-Store-Review angemahnt. Ein harter Aufruf ist
- *  also in beide Richtungen falsch: `setWarning()` erzeugt einen Review-Befund, ein direktes
- *  `setDestructive()` wirft bei jedem Konsumenten mit `minAppVersion < 1.13` zur Laufzeit.
- *  Deshalb Laufzeit-Check statt Compile-Time-Annahme, mit der nativen CSS-Klasse als
- *  Fallback — sie ist genau das, was `setWarning()` intern setzt. Der Rückfall auf `mod-warning` wird noch gebraucht (gemessen am 2026-11-14 über alle `manifest.json` im Dach: 8 Plugins auf `minAppVersion` 1.8.7, 20 auf 1.11.4, je eines auf 1.12.4 und 1.12.7, nur 4 ab 1.13). */
+/** Markiert einen Button destruktiv (`setDestructive`, seit Obsidian 1.13; Floor des Kits ist 1.15.1). Ein Baustein statt eines direkten Aufrufs, damit die Träger bei einem
+ *  nächsten Wechsel der API an einer Stelle hängen. */
 export function applyDestructive(b: ButtonComponent): ButtonComponent {
-  const bx = b as unknown as { setDestructive?: () => void };
-  if (typeof bx.setDestructive === "function") bx.setDestructive();
-  else b.buttonEl.addClass("mod-warning");
+  b.setDestructive();
   return b;
 }
 
@@ -35,6 +29,7 @@ export function applyDestructive(b: ButtonComponent): ButtonComponent {
  *  onClose() → finish(false) (sonst hängt das Promise bei Esc/Klick-daneben). */
 class ConfirmModal extends Modal {
   private done: ((confirmed: boolean) => void) | null;
+  private readonly abort = (): void => { this.finish(false); };
 
   constructor(
     app: App,
@@ -59,6 +54,7 @@ class ConfirmModal extends Modal {
       .onClick(() => { this.finish(true); });
     if (warning) applyDestructive(confirmBtn);
     else confirmBtn.setCta();
+    this.opts.signal?.addEventListener("abort", this.abort);
   }
 
   onClose(): void {
@@ -70,14 +66,16 @@ class ConfirmModal extends Modal {
     if (!this.done) return;
     const cb = this.done;
     this.done = null;
+    this.opts.signal?.removeEventListener("abort", this.abort);
     cb(confirmed);
     this.close();
   }
 }
 
-/** Öffnet den Dialog; resolved true nur bei explizitem Bestätigen.
+/** Öffnet den Dialog; resolved true nur bei explizitem Bestätigen (Abbruch über `opts.signal` zählt wie Cancel).
  *  @example if (await confirmAction(app, { message: "Alles löschen?" })) { … } */
 export function confirmAction(app: App, opts: ConfirmOptions): Promise<boolean> {
+  if (opts.signal?.aborted === true) return Promise.resolve(false);
   return new Promise((resolve) => {
     new ConfirmModal(app, opts, resolve).open();
   });

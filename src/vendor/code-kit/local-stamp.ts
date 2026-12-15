@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/local-stamp.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.126.0, src/ts/pure/local-stamp.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: the `getFullYear()`/`getMonth() + 1`/`padStart` block that plugin repos wrote by hand. Measured 2026-10-14
 // over `obsidian-plugins/*/src` without tests and vendor trees: 19 lines in 10 repos (22 in 11 with the two gui-smoke
 // drivers). Of those, 16 lines in 10 repos format a stamp and are covered here: local-image-generator
@@ -121,4 +121,13 @@ export function localFileStamp(d: Date, opts: LocalFileStampOptions = {}): strin
   const seconds = opts.seconds === true;
   if (opts.compact === true) return `${p.year}${p.month}${p.day}-${p.hour}${p.minute}${seconds ? p.second : ""}`;
   return `${p.year}-${p.month}-${p.day} ${p.hour}-${p.minute}${seconds ? `-${p.second}` : ""}`;
+}
+
+/** The ISO text in UTC (`toISOString`) of a time stamp in milliseconds, or `null` for anything a `Date` cannot hold: not a number, `NaN`, `±Infinity`,
+ *  beyond ±8.64e15. For a stored time stamp on its way into a log, a status or a list, where one broken value must not throw and take the whole output with it.
+ *  Unlike the rest of this module it is not local time and does not throw.
+ *  Origin (Welle 47): obsidian-kit `apps/vault-crews/obsidian/cli.ts` `iso`; unguarded `new Date(ms).toISOString()` in four other apps.
+ *  @example utcIso(0) // → "1970-01-01T00:00:00.000Z" */
+export function utcIso(ms: unknown): string | null {
+  return typeof ms === "number" && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : null;
 }

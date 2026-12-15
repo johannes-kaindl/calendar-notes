@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import { withBasicAuth } from "../core/dav/transport";
 import type { Transport } from "../core/dav/types";
@@ -10,6 +10,10 @@ import { createBusyGuard } from "../../../code-kit/busy-guard";
 import type { Notifier, SyncDeps } from "../core/sync/types";
 import { t } from "../strings";
 import type { MailTransport } from "../core/api/types";
+import { isMailTransport } from "../../../kit/calendar-notes-source";
+
+// Form-Diagnose fuer `registerMailTransport` (`api.ts`): die API oeffnet keine UI.
+export { isMailTransport };
 import { adapterStateStore } from "./state-store";
 import { obsidianTransport } from "./transport";
 import { obsidianSecretStore } from "../../../kit-obsidian/secrets";
@@ -26,15 +30,6 @@ export interface MailTransportRegistry {
   register(transport: MailTransport): void;
   unregister(id: string): void;
   list(): MailTransport[];
-}
-
-/** Exportiert (nicht mehr modul-privat), weil `src/obsidian/api.ts` (Task 7)
- *  `registerMailTransport` bereits mit einer Form-Diagnose statt einer stummen Notice
- *  beantworten muss — die API oeffnet keine UI. */
-export function isMailTransport(v: unknown): v is MailTransport {
-  if (!v || typeof v !== "object") return false;
-  const o = v as Record<string, unknown>;
-  return typeof o["id"] === "string" && o["id"] !== "" && typeof o["label"] === "string" && o["label"] !== "" && typeof o["accounts"] === "function" && typeof o["send"] === "function";
 }
 
 export function createMailTransportRegistry(): MailTransportRegistry {

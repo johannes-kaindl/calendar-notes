@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/marker-zone.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.126.0, src/ts/pure/marker-zone.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Finds, wraps and defends a **managed zone** in a note: a block between two marker lines that a sync or an importer owns and
  *  replaces, with text before and after it that belongs to the user.
  *
@@ -33,9 +33,14 @@
  *     trimmed right, user part dropped when blank; mailstone `zoneHash`: a hash over the zone with the line ends unified) stay
  *     with the plugins — three byte-stable contracts, each pinned by that plugin's tests, built on this split.
  *
+ *  **Writing the zone** ({@link upsertZone}, Welle 47): calendar-notes `mergeBody` is the model (append after one blank line, close the seam on removal,
+ *  the note's line end, refuse a broken zone), with the insert places of yijing-oracle (`core/llm/insert.ts`, `core/artwork.ts`) as `anchor`.
+ *
  *  The markers are plain strings, matched exactly and case-sensitively (mailstone's `renderMessageBlock` neutralizes more broadly —
  *  any case, any spacing between the `%%` and the word — which is a superset and stays with it). Pure, no I/O; linear in the text
  *  (searches by `indexOf`, apart from two fixed trim patterns; tested at 1 000 / 10 000 / 50 000 repetitions of markers, marker prefixes and percent signs). */
+
+import { detectEol } from "./text-window";
 
 export interface ZoneMarkers { begin: string; end: string }
 
@@ -108,4 +113,103 @@ export function neutralizeMarkers(text: string, markers: ZoneMarkers, replacemen
     out = out.split(markers.begin).join(replacement).split(markers.end).join(replacement);
   }
   return out;
+}
+
+/** Where {@link upsertZone} puts a zone that the text does not have yet. `"end"`: at the end, after one blank line. `{ after }`: one blank line behind the
+ *  first occurrence of that text (another zone's END marker). `{ beforeLine }`: before the first line that starts with it (`"## "`), a blank line on each
+ *  side. `"never"`: not at all, the result is `no-zone` (a note that the plugin created with a zone and must not get a second one). */
+export type ZoneAnchor = "end" | "never" | { after: string } | { beforeLine: string };
+
+export interface UpsertZoneOptions extends SplitZoneOptions {
+  /** One place or a list tried in order; when no text of the list is found the zone goes to the end. Default `"end"`. */
+  anchor?: ZoneAnchor | readonly ZoneAnchor[];
+  /** The line end to write. Default: the one of `body` ({@link detectEol}). */
+  eol?: "\n" | "\r\n";
+  /** What a marker inside `block` is replaced by ({@link neutralizeMarkers}). */
+  replacement?: string;
+}
+
+/** `ok: false` carries no text, so a caller cannot write by mistake. */
+export type ZoneUpsert =
+  | { ok: true; action: "inserted" | "replaced" | "removed" | "unchanged"; body: string }
+  | { ok: false; reason: ZoneBroken | "nested-begin" | "nested-end" | "second-zone" | "no-zone" };
+
+// Loops, not `/[\r\n]+$/`: that pattern is quadratic on a long run of line ends in the middle of a text.
+function dropLineEndsAtEnd(text: string): string {
+  let n = text.length;
+  while (n > 0 && (text[n - 1] === "\n" || text[n - 1] === "\r")) n--;
+  return text.slice(0, n);
+}
+
+function dropLineEndsAtStart(text: string): string {
+  let n = 0;
+  while (n < text.length && (text[n] === "\n" || text[n] === "\r")) n++;
+  return text.slice(n);
+}
+
+/** The offset of the first line that starts with `prefix`, or -1. */
+function lineStartingWith(text: string, prefix: string): number {
+  for (let at = text.indexOf(prefix); at >= 0; at = text.indexOf(prefix, at + 1)) {
+    if (at === 0 || text[at - 1] === "\n") return at;
+  }
+  return -1;
+}
+
+function insertZone(body: string, wrapped: string, anchors: readonly ZoneAnchor[], eol: string): string | null {
+  for (const anchor of anchors) {
+    if (anchor === "never") return null;
+    if (anchor === "end") break;
+    if ("after" in anchor) {
+      const at = anchor.after === "" ? -1 : body.indexOf(anchor.after);
+      if (at >= 0) return `${body.slice(0, at + anchor.after.length)}${eol}${eol}${wrapped}${body.slice(at + anchor.after.length)}`;
+    } else {
+      const at = lineStartingWith(body, anchor.beforeLine);
+      if (at >= 0) {
+        const head = dropLineEndsAtEnd(body.slice(0, at));
+        return `${head === "" ? "" : `${head}${eol}${eol}`}${wrapped}${eol}${eol}${body.slice(at)}`;
+      }
+    }
+  }
+  // Only line ends go: trailing blanks are a Markdown line break, and a lone BOM is part of the file.
+  const head = dropLineEndsAtEnd(body);
+  return `${head === "" ? "" : `${head}${eol}${eol}`}${wrapped}${eol}`;
+}
+
+/** A BEGIN with an END behind it. */
+function holdsAZone(text: string, markers: ZoneMarkers): boolean {
+  const at = text.indexOf(markers.begin);
+  return at >= 0 && text.indexOf(markers.end, at + markers.begin.length) >= 0;
+}
+
+/** Sets, replaces or (with `block: null`) removes the managed zone of `body`. Text outside the zone stays byte for byte; only the seam of a removal is
+ *  closed. Markers inside `block` are neutralized. In doubt nothing is written (`{ ok: false }`): a BEGIN without END, a second BEGIN inside the
+ *  zone, a second complete zone behind it (the first one may be a quotation of the user), and with `end: "last"` an END inside the zone (what lies
+ *  between the two may be the user's). `block: ""` writes an empty zone; to remove it pass `null`. */
+export function upsertZone(body: string, markers: ZoneMarkers, block: string | null, opts: UpsertZoneOptions = {}): ZoneUpsert {
+  const zone = splitZone(body, markers, opts);
+  if (zone.kind === "broken") return { ok: false, reason: zone.reason };
+  if (zone.kind === "zone" && zone.nestedBegins > 0) return { ok: false, reason: "nested-begin" };
+  if (zone.kind === "zone" && opts.end === "last" && zone.block.includes(markers.end)) return { ok: false, reason: "nested-end" };
+  if (zone.kind === "zone" && holdsAZone(zone.after, markers)) return { ok: false, reason: "second-zone" };
+  const unchanged: ZoneUpsert = { ok: true, action: "unchanged", body };
+  const eol = opts.eol ?? detectEol(body);
+
+  if (block === null) {
+    if (zone.kind === "none") return unchanged;
+    const head = dropLineEndsAtEnd(zone.before);
+    const tail = dropLineEndsAtStart(zone.after);
+    const before = head === zone.before ? head : `${head}${eol}`;
+    const after = tail === zone.after ? tail : `${eol}${tail}`;
+    const joined = `${before}${after}`;
+    return { ok: true, action: "removed", body: zone.before === "" ? dropLineEndsAtStart(joined) : joined };
+  }
+
+  const wrapped = wrapZone(neutralizeMarkers(block, markers, opts.replacement), markers, eol);
+  if (zone.kind === "zone") {
+    const out = `${zone.before}${wrapped}${zone.after}`;
+    return out === body ? unchanged : { ok: true, action: "replaced", body: out };
+  }
+  const anchor = opts.anchor ?? "end";
+  const out = insertZone(body, wrapped, Array.isArray(anchor) ? (anchor as readonly ZoneAnchor[]) : [anchor as ZoneAnchor], eol);
+  return out === null ? { ok: false, reason: "no-zone" } : { ok: true, action: "inserted", body: out };
 }

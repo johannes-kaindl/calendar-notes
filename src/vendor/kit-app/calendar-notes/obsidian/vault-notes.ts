@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { TFile, getFrontMatterInfo, type App } from "obsidian";
 import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -6,6 +6,7 @@ import type { MappingProfile } from "../core/mirror/profile";
 import type { PlanExecutor } from "../core/sync/types";
 import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
 import { ensureVaultFolder } from "../../../kit-obsidian/vault-folder";
+import { locateFrontmatter } from "../../../kit/frontmatter";
 
 export type { PlanExecutor };
 
@@ -116,19 +117,14 @@ async function targetPath(app: App, path: string): Promise<string> {
   return joinVaultPath(folder.path, path.slice(dir.length + 1));
 }
 
-// Matches "---\n<block>\n---\n" at the very start of a document (Fallback, wenn metadataCache keinen Eintrag hat).
-// Bewusst locker wie der metadataCache: ein schliessender Zaun mit Leerzeichen oder Tab dahinter gilt. Das Kit
-// (`locateFrontmatter` in vendor/kit/frontmatter.ts, seit 0.89.0) folgt dagegen `getFrontMatterInfo` und schliesst dort nicht.
-const FM_DELIM_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/;
-
 /** Koerper ohne YAML-Frontmatter fuer den M2a-Mirror-Vertrag (`ExistingNote.body`,
  *  `src/core/mirror/plan.ts`/`body.ts` rechnen NIE mit Frontmatter im Body). Bevorzugt
  *  `metadataCache.getFileCache(file)?.frontmatterPosition?.end.offset` (Obsidians eigene
- *  Positionsangabe); ohne Cache-Eintrag Fallback per Regex. */
+ *  Positionsangabe); ohne Cache-Eintrag findet das Kit den Block (`lenientClose`: Leerraum hinter dem Schlusszaun gilt, wie beim metadataCache). */
 export function stripFrontmatter(raw: string, end: number | undefined): string {
   if (end !== undefined) return raw.slice(end).replace(/^\r?\n/, "");
-  const m = FM_DELIM_RE.exec(raw);
-  return m ? raw.slice(m[0].length) : raw;
+  const span = locateFrontmatter(raw, { lenientClose: true });
+  return span ? raw.slice(span.bodyFrom) : raw;
 }
 
 function fileAt(app: App, path: string): TFile {

@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/api/tool-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/api/tool-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ProviderCallOptions, ProviderResult, ProviderToolDef, ToolLang } from "../../../../kit/tool-provider";
 import { splitList } from "../../../../code-kit/split-list";
 import type { ApiContact, ApiError, ApiEvent, ApiPlan, ApiTargetRef, ContactsQuery, EventsQuery } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
+import { isRecord } from "../../../../code-kit/is-record";
 import { summarizeList } from "../../../../code-kit/list-summary";
 
 /**
@@ -90,7 +91,6 @@ function providerToolDefs(lang: ToolLang): ProviderToolDef[] {
   ];
 }
 
-const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const strArg = (args: Record<string, unknown>, k: string): string | undefined => {
   const v = args[k];
   return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;

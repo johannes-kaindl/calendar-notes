@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/obsidian/cli-actions.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** cli-actions — binds a plugin's actions to the Obsidian CLI (`Plugin.registerCliHandler`, Obsidian 1.12.2) under the contract of code-kit
  *  `pure/cli-contract`. A plugin describes its actions and hands them over once in `onload`; this module registers `<plugin-id>:status` and one
  *  command per action, checks what the CLI handed to the handler, resolves `path=`, `file=` and `folder=`, catches whatever the action throws
@@ -104,6 +104,8 @@ export interface CliCall {
   /** The action's own switches, each `true` or `false`. */
   flags: Readonly<Record<string, boolean>>;
   format: CliFormat;
+  /** `true` when the caller gave `dry-run`. A preview that has an effect in the app (a notice, a waiting state) skips it then. */
+  dryRun?: boolean;
 }
 
 export type CliRun = (call: CliCall) => CliOutcome | Promise<CliOutcome>;
@@ -133,6 +135,10 @@ export interface CliActionsOptions {
    *  folder). Short values only: true or false, a number, one line of text. Never a secret, never text from notes or from a model. Every
    *  action with `writesTo` names a key of it. */
   state?: () => Record<string, unknown>;
+  /** Replaces the message of every exception that is no `CliActionError` (the app, a library, a bug, also while `path=`/`file=` is resolved)
+   *  with this fixed text: such a message can carry a path, an address or content that the command line should not pass on. The original
+   *  goes to the console. Without it the message of the exception is the answer. */
+  foreignErrorMessage?: string;
 }
 
 export interface CliRegistration {
@@ -216,6 +222,32 @@ export function cliMarkdownFile(file: TFile): TFile {
 export function cliTargetNote(call: Pick<CliCall, "target">): TFile {
   if (call.target?.kind !== "file") throw new CliActionError("usage", "this action needs one note", "Give path= or file=.");
   return cliMarkdownFile(call.target.file);
+}
+
+export interface CliTargetFileOptions {
+  /** What the action needs, with its article: "an SVG file", "a JSON file", "a file". */
+  noun: string;
+  /** Allowed extensions without the dot, compared without regard to case. */
+  extensions?: readonly string[];
+  /** A check of your own (audio: a predicate over the path); it counts beside `extensions`. */
+  accepts?: (file: TFile) => boolean;
+  /** The hint of the refusal when the file is of another kind. */
+  hint?: string;
+}
+
+/** The one file of a kind an action works on, the counterpart of {@link cliTargetNote}. Throws a `CliActionError` `usage` when the call names none,
+ *  a folder, or a file that `extensions` or `accepts` turns down. With neither of the two every file counts.
+ *  Carriers (read 2026-12-13): json-editor, svg-studio, audio-interface, image-to-markdown, three-d-codeblocks; svg-studio is the form followed.
+ *  @example cliTargetFile(call, { noun: "an SVG file", extensions: ["svg"], hint: "Give a .svg file." }) */
+export function cliTargetFile(call: Pick<CliCall, "target">, options: CliTargetFileOptions): TFile {
+  const { noun, extensions, accepts, hint } = options;
+  if (call.target?.kind !== "file") throw new CliActionError("usage", `this action needs one ${noun.replace(/^an? /, "")}`, "Give path= or file=.");
+  const { file } = call.target;
+  const extension = file.extension.toLowerCase();
+  if ((extensions !== undefined && !extensions.some((e) => e.toLowerCase() === extension)) || accepts?.(file) === false) {
+    throw new CliActionError("usage", `${file.path} is not ${noun}`, hint);
+  }
+  return file;
 }
 
 /** How an answer names what it referred to: the path of the file, `folder <path>`, or `the whole vault`. */
@@ -386,7 +418,12 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
         if (!check.ok) return cliErrorAnswer(command, check.error, format);
         harmless = check.dryRun;
         return cliAnswer(command, await produce(check, command, () => { harmless = true; }), format, cliAnswerOptionsFor(spec, check.dryRun));
-      } catch (e) {
+      } catch (thrown) {
+        let e: unknown = thrown;
+        if (options.foreignErrorMessage !== undefined && !(thrown instanceof CliActionError)) {
+          console.error(`[${id}] CLI: ${command} failed`, thrown);
+          e = new Error(options.foreignErrorMessage);
+        }
         const error = cliErrorOf(e);
         try {
           return errorAnswer(spec, command, error, format, cliFailureExtra(spec, harmless, e));
@@ -421,7 +458,7 @@ export function registerCliActions(plugin: Plugin, actions: readonly CliAction[]
       bind(action, async (check, command, previewOnly) => {
         const target = resolveCliTarget(plugin.app, check.scope, action.writes);
         refuseWholeVault(action, target);
-        const call: CliCall = { app: plugin.app, command, target, values: check.values, flags: check.flags, format: check.format };
+        const call: CliCall = { app: plugin.app, command, target, values: check.values, flags: check.flags, format: check.format, dryRun: check.dryRun };
         if (!action.writes) return action.run(call);
         const named = (outcome: CliOutcome): CliOutcome => {
           const stray = unnamedPath(action, target, check.values, outcome);

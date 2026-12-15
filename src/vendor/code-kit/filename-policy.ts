@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/filename-policy.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.126.0, src/ts/pure/filename-policy.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Rules for one path segment (a file name or a folder name): which characters a name may not carry, what replaces them, and how
  *  long it may be. Obsidian-free and import-free (the module is vendored on its own).
  *
@@ -14,6 +14,9 @@
  *    another space is not doubled (existing double spaces stay); an empty result becomes `Untitled`. The caller numbers on a collision
  *    with {@link numberedName}, or lets {@link firstFreeName} ask `exists` until a name is free (three suffix styles, a limit, an async twin;
  *    unlike the rest of the module these two also take a whole path: only the last segment's extension is looked at).
+ *  - Always on as well: a name Windows reserves for a device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, also with the digits
+ *    `¹²³`; any case, also in front of an extension: `NUL.svg`) cannot be created there, and vaults travel between systems. Its first part gets a
+ *    marker behind it (`con_`, `NUL_.svg`); the marker is `_` unless the policy replaces `_` itself.
  *  - `applyPolicy` is idempotent (`apply(apply(x)) === apply(x)`) for every policy, because an invalid policy is repaired before use:
  *    a replacement that carries a forbidden character falls back to its default, and an extra character that a replacement contains
  *    is not treated as extra. {@link validatePolicy} names those fields so a settings tab can refuse the input with a reason.
@@ -45,10 +48,11 @@ export type RuleId =
   | "control"
   | "edge"
   | "length"
-  | "empty";
+  | "empty"
+  | "reserved";
 
 /** The rules whose replacement is a setting. */
-export type ReplaceableRule = Exclude<RuleId, "extra" | "control" | "edge" | "length" | "empty">;
+export type ReplaceableRule = Exclude<RuleId, "extra" | "control" | "edge" | "length" | "empty" | "reserved">;
 
 export interface FilenamePolicy {
   /** What replaces each forbidden character. May be empty (the character goes); must not contain a forbidden character. */
@@ -137,6 +141,9 @@ const HARD_MAX_BYTES = 255;
 const MIN_MAX_BYTES = 32;
 const UNTITLED = "Untitled";
 const EXTENSION = /\.[A-Za-z0-9]{1,16}$/;
+const RESERVED = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])$/i;
+/** Candidates for the marker of a reserved name: the first one the policy does not replace. Behind a reserved name none of them makes another one. */
+const MARKERS = "_-0123456789abcdefghijklmnopqrstuvwxyz";
 
 function isControl(ch: string): boolean {
   const c = ch.codePointAt(0) ?? 0;
@@ -312,6 +319,20 @@ function run(name: string, policy: FilenamePolicy, kind: SegmentKind): { name: s
   if (stemText === "") {
     stemText = UNTITLED;
     hits.push({ rule: "empty", index: 0, length: ext[0]?.start ?? name.length, replacement: UNTITLED });
+  }
+
+  // 7. A device name of Windows, in front of the first dot, spaces behind it not counted.
+  const dot = stemText.indexOf(".");
+  const base = (dot < 0 ? stemText : stemText.slice(0, dot)).trimEnd();
+  if (RESERVED.test(base)) {
+    const marker = Array.from(MARKERS).find((ch) => !eff.extra.has(ch)) ?? "_";
+    const marked = [...stemText.slice(0, base.length), marker, ...stemText.slice(base.length)];
+    const first = stem[0];
+    const last = stem[Array.from(base).length - 1];
+    hits.push({ rule: "reserved", index: first?.start ?? 0, length: (last?.end ?? 0) - (first?.start ?? 0), replacement: `${base}${marker}` });
+    // The marker may push the name over the limit: the end of the stem gives way, the marker stays.
+    while (bytesOf(marked.map((ch) => ({ ch, start: 0, end: 0 }))) > budget || marked[marked.length - 1] === " " || marked[marked.length - 1] === ".") marked.pop();
+    stemText = marked.join("");
   }
 
   hits.sort((a, b) => a.index - b.index);

@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/api/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import type { ImipMessage } from "../commands/imip";
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/api/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { MailTransport } from "../../../../kit/calendar-notes-source";
 import type { ObjectSchema } from "../commands/schema";
 import type { CommandPlan } from "../commands/types";
 import type { EventData } from "../ical/event";
@@ -108,17 +108,7 @@ export interface ApiToolDefinition {
   parameters: ObjectSchema;
 }
 
-/** Vertrag mit mailstone (`../../../mailstone/docs/2026-08-22-anforderungen-aus-calendar-notes.md`
- *  § 2) — bewusst eine EIGENSTAENDIGE Kopie statt eines Imports aus `src/obsidian/invite.ts`:
- *  `src/core/**` bleibt obsidian-frei (`check:pure`), und zwei eigenstaendige Store-Repos
- *  (PROF-OBS-09) sollen kein Build-Coupling ueber ihre internen Typen eingehen — die
- *  Versionsnummer der API ist der vereinbarte Ersatz fuer den Compiler. */
-export interface MailTransport {
-  id: string;
-  label: string;
-  accounts(): Promise<{ id: string; address: string; label: string }[]>;
-  send(msg: ImipMessage): Promise<{ ok: true; messageId?: string } | { ok: false; error: string }>;
-}
+export type { MailTransport };
 
 export interface CalendarNotesApi {
   /** Vertrag `tool-provider` aus der Bibliothek (`TOOL_PROVIDER_API_VERSION`, Form-Guard) — eine eigene

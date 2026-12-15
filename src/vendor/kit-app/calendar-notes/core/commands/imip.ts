@@ -1,18 +1,10 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/core/commands/imip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/commands/imip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseEvents, primaryEvent } from "../ical/event";
 import type { CommandPlan } from "./types";
+import type { ImipMessage } from "../../../../kit/calendar-notes-source";
 import { detectEol } from "../../../../code-kit/text-window";
 
-/** RFC 6047 iMIP — Vertrag mit `mailstone` (s. `../mailstone/docs/2026-08-22-anforderungen-aus-calendar-notes.md`).
- *  `from` ist eine Absender-Konto-ID aus `MailTransport.accounts()`, kein Adress-String. */
-export interface ImipMessage {
-  method: "REQUEST" | "CANCEL" | "REPLY";
-  from: string;
-  to: string[];
-  subject: string;
-  text: string;
-  ics: string;
-}
+export type { ImipMessage };
 
 /** Sprach-Text fuer `buildImip` — `src/core/**` bleibt i18n-frei (kein `t()`-Import, `check:pure`
  *  scannt zwar nur obsidian/node/DOM, aber deutschsprachige Literale gehoeren trotzdem nicht in

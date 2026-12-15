@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { ButtonComponent, FuzzySuggestModal, Modal, Notice, Setting, type App } from "obsidian";
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { ButtonComponent, Modal, Notice, Setting, type App } from "obsidian";
 import { parseEvents, primaryEvent } from "../core/ical/event";
 import type { FieldSchema, ObjectSchema } from "../core/commands/schema";
 import { emptyChoiceField, inputIssues, predeterminedInput } from "../core/commands/schema";
@@ -8,6 +8,7 @@ import { parseContact } from "../core/vcard/contact";
 import { fieldLabel } from "./field-labels";
 import { describeIssue, tr, trFieldDescription } from "./command-i18n";
 import { t } from "../strings";
+import { pickItem } from "../../../kit-obsidian/pick-note";
 import { assertNever, nichtUnterstuetzt } from "../core/mirror/kind";
 import { scalarToString } from "../../../code-kit/string-list";
 
@@ -121,22 +122,6 @@ function contactCandidates(app: App): ContactCandidate[] {
     if (typeof raw === "string" && raw !== "") out.push({ email: raw, display: file.basename });
   }
   return out;
-}
-
-class ContactSuggestModal extends FuzzySuggestModal<ContactCandidate> {
-  constructor(app: App, private readonly candidates: ContactCandidate[], private readonly onChoose: (c: ContactCandidate) => void) {
-    super(app);
-    this.setPlaceholder(t("form.chooseContact.placeholder"));
-  }
-  getItems(): ContactCandidate[] {
-    return this.candidates;
-  }
-  getItemText(c: ContactCandidate): string {
-    return `${c.display} <${c.email}>`;
-  }
-  onChooseItem(c: ContactCandidate): void {
-    this.onChoose(c);
-  }
 }
 
 /**
@@ -264,10 +249,15 @@ export class SchemaFormModal extends Modal {
     if (field.format === "email") {
       setting.addButton((b) =>
         b.setButtonText(t("form.chooseContact")).onClick(() => {
-          new ContactSuggestModal(this.app, contactCandidates(this.app), (chosen) => {
+          void pickItem(this.app, {
+            items: contactCandidates(this.app),
+            itemText: (c) => `${c.display} <${c.email}>`,
+            placeholder: t("form.chooseContact.placeholder"),
+          }).then((chosen) => {
+            if (!chosen) return;
             this.values[key] = chosen.email;
             textComponent?.setValue(chosen.email);
-          }).open();
+          });
         }),
       );
     }

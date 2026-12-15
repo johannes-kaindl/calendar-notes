@@ -94,6 +94,7 @@ const UI_ACCOUNT_NAME = "Smoke-UI";
 // `deleteSecret` statt `setSecret(id, "")`: das Leeren lässt den Meta-Eintrag im Schlüsselbund stehen (Task „Treiber-Skripte räumen ihren Platzhalter-Schlüssel nicht ab“).
 const SECRET_WEG = (idAusdruck: string): string =>
   `{ const s = app.secretStorage; if (typeof s.deleteSecret === "function") await s.deleteSecret(${idAusdruck}); else await s.setSecret(${idAusdruck}, ""); }`;
+const UEBERNOMMEN_WEG = `for (const id of await app.secretStorage.listSecrets()) if (id.startsWith(${JSON.stringify(`${SECRET_ID}-`)})) ${SECRET_WEG("id")}`;
 
 // `import.meta.url` zeigt nach dem esbuild-Buendeln auf `.gui-smoke.mjs` — das liegt im
 // Repo-Root (esbuild schreibt dorthin, `outfile` ohne Pfadpraefix), NICHT in `scripts/`.
@@ -115,6 +116,7 @@ const PUNKT = {
   P2b: "P2b Konto ueber die Oberflaeche eingerichtet: Discovery antwortet (207, nicht 401)",
   P2a: "P2a Gegenprobe: falsches Passwort scheitert (401)",
   P2: "P2 Konto+Discovery",
+  P2c: "P2c Update: ein vorhandenes Passwort wird nach dem Neuladen weiter gelesen",
   P3: "P3 Adoption (pallas)",
   P3b: "P3b Sync nach Adoption aktualisiert statt neu anzulegen",
   P4a: "P4a Trockenlauf (3+2 creates)",
@@ -145,7 +147,7 @@ const PUNKT = {
 type PunktId = keyof typeof PUNKT;
 type PunktName = (typeof PUNKT)[PunktId];
 
-const GRUND: PunktId[] = ["P0", "P1", "P2b", "P2a", "P2"];
+const GRUND: PunktId[] = ["P0", "P1", "P2b", "P2a", "P2", "P2c"];
 const SOLL_JE_ABSCHNITT: Record<Section, readonly PunktId[]> = {
   generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15"],
   pallas: [...GRUND, "P3", "P3b"],
@@ -580,6 +582,33 @@ async function checkP2(info: DiscoverInfo, variant: Section): Promise<void> {
     && info.calendarId !== "" && info.addressbookId !== "" && info.todoId !== "";
   record("P2", ok,
     `(${variant}) ${info.collections} Sammlungen, ${info.warnings} Warnungen, Aufgaben-Sammlung ${info.todoId ? "erkannt" : "FEHLT"}`);
+}
+
+// ── P2c: Update ─────────────────────────────────────────────────────────
+// `seedAccount` legt das Konto so an, wie 0.13.0 es gespeichert hat (Kennung ohne Vault-Salz). Ein Neuladen ist der Moment,
+// in dem die neue Fassung den Eintrag uebernimmt: das Konto muss auf die eigene Kennung zeigen, dasselbe Passwort lesen,
+// der alte Eintrag bleibt stehen.
+async function checkP2cUpdate(cdp: Cdp, radicale: RunningServer): Promise<void> {
+  const P = `app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]`;
+  try {
+    await cdp.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)}); await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)}); return true;`);
+    await requireUntil(cdp, `${P} && typeof ${P}.discoverAccount === "function" && ${P}.settings.accounts.length > 0`, "Plugin nach dem Neuladen nicht bereit");
+    const r = await cdp.evaluate<{ id: string; previous: string; neu: boolean; alt: boolean; sammlungen: number }>(`
+      const plugin = ${P};
+      const account = plugin.settings.accounts.find((a) => a.id === ${JSON.stringify(ACCOUNT_ID)});
+      const result = await plugin.discoverAccount(account);
+      return {
+        id: account.secretId,
+        previous: account.previousSecretId ?? "",
+        neu: app.secretStorage.getSecret(account.secretId) === ${JSON.stringify(radicale.pass)},
+        alt: app.secretStorage.getSecret(${JSON.stringify(SECRET_ID)}) === ${JSON.stringify(radicale.pass)},
+        sammlungen: result.collections.length,
+      };
+    `);
+    record("P2c", r.id !== SECRET_ID && r.id.startsWith(`${SECRET_ID}-`) && r.previous === SECRET_ID && r.neu && r.alt && r.sammlungen === 3, JSON.stringify(r));
+  } catch (e) {
+    unmeasured("P2c", e instanceof Error ? e.message : String(e));
+  }
 }
 
 // ── P3: Adoption (nur --section pallas) ─────────────────────────────────
@@ -1906,6 +1935,7 @@ async function main(): Promise<void> {
         plugin.settings.collections = (plugin.settings.collections ?? []).filter((c) => c.accountId !== ${JSON.stringify(ACCOUNT_ID)});
         await plugin.saveSettings();
         ${SECRET_WEG(JSON.stringify(SECRET_ID))}
+        ${UEBERNOMMEN_WEG}
         return true;
       `);
     }
@@ -1923,6 +1953,7 @@ async function main(): Promise<void> {
           plugin.settings = ${settingsSnapshot};
           await plugin.saveSettings();
           ${SECRET_WEG(JSON.stringify(SECRET_ID))}
+          ${UEBERNOMMEN_WEG}
           return true;
         `),
       );
@@ -1951,6 +1982,7 @@ async function main(): Promise<void> {
     await checkP2aAuth(cdp, radicale);
     const discovery = await discoverAndMerge(cdp);
     await checkP2(discovery, section);
+    await checkP2cUpdate(cdp, radicale);
 
     if (section === "pallas") {
       const profileIds = await createPallasProfiles(cdp);

@@ -12,6 +12,10 @@ const SOURCES = [
   ["src/vendor/kit-obsidian/status-indicator.ts", "STATUS_INDICATOR_CSS"],
   ["src/vendor/kit-obsidian/settings-overview.ts", "SETTINGS_OVERVIEW_CSS"],
   ["src/vendor/kit-obsidian/field-diff-modal.ts", "FIELD_DIFF_CSS"],
+  ["src/vendor/kit-obsidian/setting-status.ts", "SETTING_STATUS_CSS"],
+  ["src/vendor/kit-obsidian/plan-card.ts", "PLAN_CARD_CSS"],
+  ["src/vendor/kit-obsidian/prompt-text.ts", "PROMPT_TEXT_CSS"],
+  ["src/vendor/kit-obsidian/show-text.ts", "SHOW_TEXT_CSS"],
 ];
 
 export function buildStyles() {

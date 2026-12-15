@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { FuzzySuggestModal, Notice, Plugin, Platform, TFile, type App } from "obsidian";
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItems, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { countInSyncWindow, planAdoption, stateAfterAdoption, type AdoptDecision, type LinkPlan } from "../core/adopt/plan";
 import { windowFor } from "../core/mirror/window";
@@ -25,68 +25,22 @@ import { calendarCliActions, cliState } from "./cli";
 import { CommandFlow } from "./command-flow";
 import { InviteRouter } from "./invite";
 import { buildSyncDeps, createMailTransportRegistry, type MailTransportRegistry } from "./plugin-host";
-import { PreviewModal } from "./preview-modal";
+import { openPreview } from "./preview-modal";
 import { CalendarNotesSettingTab, type SettingsHost } from "./settings-tab";
 import { obsidianTransport } from "./transport";
+import { pickItem } from "../../../kit-obsidian/pick-note";
+import { ensureVaultSalt } from "../../../kit-obsidian/secret-link";
+import { adoptAccountSecrets } from "./account-secrets";
+import { pluginDir } from "../../../kit-obsidian/plugin-dir";
 import { registerCliActions } from "../../../kit-obsidian/cli-actions";
 import { obsidianSecretStore } from "../../../kit-obsidian/secrets";
 import type { SecretStore } from "../../../code-kit/secrets";
 import { describeError } from "./error-i18n";
 
-/** Waehlt in der Kommandopalette eine der AKTIVIERTEN Sammlungen fuer einen Einzel-Sync. */
-class CollectionSuggestModal extends FuzzySuggestModal<CollectionConfig> {
-  constructor(
-    app: App,
-    private readonly collections: CollectionConfig[],
-    private readonly onChoose: (c: CollectionConfig) => void,
-    placeholder: string = t("cmd.syncCollection.placeholder"),
-  ) {
-    super(app);
-    this.setPlaceholder(placeholder);
-  }
-
-  getItems(): CollectionConfig[] {
-    return this.collections;
-  }
-
-  getItemText(c: CollectionConfig): string {
-    return c.displayName;
-  }
-
-  onChooseItem(c: CollectionConfig): void {
-    this.onChoose(c);
-  }
-}
-
-/** Waehlt die Art einer Notiz (Kontakt/Termin) fuer `profile-from-note`. */
 /** "Profil aus Notiz" gibt es fuer Aufgaben bewusst nicht: dort ist der Weg der
  *  Ableitungs-Knopf aus TaskNotes (Spec § 5), der die Wertevokabulare mitbringt. Der engere
  *  Typ haelt `getItemText` erschoepfend, ohne einen Text fuer eine unerreichbare Sorte. */
 type NoteProfileKind = Exclude<ProfileKind, "todo">;
-
-class ProfileKindSuggestModal extends FuzzySuggestModal<NoteProfileKind> {
-  constructor(
-    app: App,
-    private readonly onChoose: (kind: NoteProfileKind) => void,
-  ) {
-    super(app);
-    this.setPlaceholder(t("cmd.profileFromNote.placeholder"));
-  }
-
-  getItems(): NoteProfileKind[] {
-    return ["contact", "event"];
-  }
-
-  getItemText(kind: NoteProfileKind): string {
-    if (kind === "contact") return t("adopt.kind.contact");
-    if (kind === "event") return t("adopt.kind.event");
-    return assertNever(kind, "Profilsorten-Auswahl");
-  }
-
-  onChooseItem(kind: NoteProfileKind): void {
-    this.onChoose(kind);
-  }
-}
 
 function toRunInfo(finishedAt: string, r: CollectionRunResult): RunInfo {
   return { at: finishedAt, ok: r.ok, ...(r.error !== undefined ? { error: r.error } : {}), counts: r.counts, ...(r.composition ? { composition: r.composition } : {}) };
@@ -125,12 +79,17 @@ export class CalendarNotesApp {
     this.secrets = obsidianSecretStore(this.app);
     // Einmalige Reparatur des 0.1.4-Schadens (ID statt Passwort im Schluesselbund) — muss vor
     // dem ersten Sync laufen, sonst meldet sich das Konto weiter mit dem Namen seines Eintrags an.
-    const repaired = repairSecretLinks(this.settings, this.secrets);
-    if (repaired !== this.settings) {
-      this.settings = repaired;
-      await this.plugin.saveData(this.settings);
-    }
-    this.deps = buildSyncDeps(this.app, this.plugin.manifest.dir ?? "", {
+    const loaded = this.settings;
+    const repaired = repairSecretLinks(loaded, this.secrets);
+    // Vault-Salz vor der ersten Kennung, gespeichert BEVOR eine daraus entsteht (sonst waere der Eintrag beim naechsten Start verwaist).
+    const salt = ensureVaultSalt(repaired.vaultSalt);
+    this.settings = { ...repaired, vaultSalt: salt.salt };
+    if (repaired !== loaded || salt.changed) await this.plugin.saveData(this.settings);
+    const adopted = adoptAccountSecrets(this.settings, this.secrets);
+    this.settings = adopted.settings;
+    if (adopted.changed) await this.plugin.saveData(this.settings);
+    for (const account of adopted.conflicts) new Notice(t("notice.secretConflict", account.name), 10000);
+    this.deps = buildSyncDeps(this.app, pluginDir(this.plugin), {
       settings: () => this.settings,
       saveSettings: async (s) => {
         this.settings = s;
@@ -294,12 +253,12 @@ export class CalendarNotesApp {
 
   private async previewSync(): Promise<void> {
     const result = await this.service.runAll({ dryRun: true });
-    new PreviewModal(
+    openPreview(
       this.app,
       result,
       () => this.fireAndForget(this.runAll(), t("notice.what.sync")),
       (id) => this.settings.collections.find((c) => c.id === id)?.displayName ?? id,
-    ).open();
+    );
   }
 
   private openCollectionSuggester(): void {
@@ -308,9 +267,14 @@ export class CalendarNotesApp {
       new Notice(t("notice.noEnabledCollections"));
       return;
     }
-    new CollectionSuggestModal(this.app, enabled, (c) => {
-      this.fireAndForget(this.service.runCollection(c.id).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
-    }).open();
+    void this.pickCollection(enabled, t("cmd.syncCollection.placeholder")).then((c) => {
+      if (c) this.fireAndForget(this.service.runCollection(c.id).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
+    });
+  }
+
+  /** Eine der AKTIVIERTEN Sammlungen waehlen (Einzel-Sync, Verknuepfen). */
+  private pickCollection(collections: CollectionConfig[], placeholder: string): Promise<CollectionConfig | null> {
+    return pickItem(this.app, { items: collections, itemText: (c) => c.displayName, placeholder });
   }
 
   // ── Adoption ─────────────────────────────────────────────────────────────
@@ -320,7 +284,9 @@ export class CalendarNotesApp {
       new Notice(t("notice.noEnabledCollections"));
       return;
     }
-    new CollectionSuggestModal(this.app, enabled, (c) => this.fireAndForget(this.startAdoption(c.id), t("notice.what.adopt")), t("cmd.adoptCollection.placeholder")).open();
+    void this.pickCollection(enabled, t("cmd.adoptCollection.placeholder")).then((c) => {
+      if (c) this.fireAndForget(this.startAdoption(c.id), t("notice.what.adopt"));
+    });
   }
 
   async startAdoption(collectionId: string): Promise<void> {
@@ -395,7 +361,13 @@ export class CalendarNotesApp {
       new Notice(t("notice.noActiveFile"));
       return;
     }
-    new ProfileKindSuggestModal(this.app, (kind) => this.fireAndForget(this.createProfileFromNote(kind, file), t("notice.what.profileFromNote"))).open();
+    const kinds: NoteProfileKind[] = ["contact", "event"];
+    const kind = await pickItem(this.app, {
+      items: kinds,
+      itemText: (k) => (k === "contact" ? t("adopt.kind.contact") : k === "event" ? t("adopt.kind.event") : assertNever(k, "Profilsorten-Auswahl")),
+      placeholder: t("cmd.profileFromNote.placeholder"),
+    });
+    if (kind) this.fireAndForget(this.createProfileFromNote(kind, file), t("notice.what.profileFromNote"));
   }
 
   async createProfileFromNote(kind: NoteProfileKind, file: TFile): Promise<void> {

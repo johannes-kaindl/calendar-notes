@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.145.0, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.155.0, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — yaml_lite: flache Skalare + einfache Listen. Kein obsidian-Import.
 //
 // Gehoben aus vault-rag/src/frontmatter.ts (Serialisier-/Parse-Pfad); die smart-apply-
@@ -42,8 +42,11 @@ export interface FrontmatterSpan { open: string; raw: string; close: string; bod
 
 /** Findet den Frontmatter-Block am Anfang von `text`, sonst `null` (kein öffnender Zaun in Zeile 1, oder der Block schließt nie). Zeilenweise, linear: ein Block ist alles zwischen dem öffnenden Zaun und der ERSTEN Zeile, die genau `---` ist
  *  (bis zum Zeilenende oder Dateiende; `---x` und `---` mit Leerzeichen oder Tab dahinter sind keine Zaunzeile). Regel gemessen am 2026-11-14 in Obsidian 1.15.1 (`getFrontMatterInfo`, Pilot `frontmatter-leser`, Tabelle im Kopf dieser Datei); der `metadataCache` ist dort großzügiger, das Kit folgt `getFrontMatterInfo`. Zwei Zaunzeilen direkt nacheinander sind ein leerer Block, der Text beginnt hinter der zweiten (die alte Regex las dort die erste spätere
- *  Trennlinie im Text als schließenden Zaun, `patchFrontmatter` schrieb dann in den Text). Der öffnende Zaun ist genau `---` in Zeile 1 (Leerzeichen dahinter und ein BOM davor ergeben keinen Block). */
-export function locateFrontmatter(text: string): FrontmatterSpan | null {
+ *  Trennlinie im Text als schließenden Zaun, `patchFrontmatter` schrieb dann in den Text). Der öffnende Zaun ist genau `---` in Zeile 1 (Leerzeichen dahinter und ein BOM davor ergeben keinen Block).
+ *  `lenientClose` (Welle 47, C4) lässt Leerzeichen und Tabs hinter dem SCHLIESSENDEN Zaun gelten, so wie der `metadataCache` es liest; calendar-notes `obsidian/vault-notes.ts` (Fallback ohne Cache-Eintrag) und
+ *  finance-ledger `core/notes/kontoNotes.ts` brauchen genau das, weil dort sonst Frontmatter als Rumpf in die Notiz zurückginge. ghostline `core/frontmatter.ts` bleibt eigen: es liest beim Tippen im Editor
+ *  (auch ein noch offener Block und `...` zählen), eine andere Aufgabe. */
+export function locateFrontmatter(text: string, options: { lenientClose?: boolean } = {}): FrontmatterSpan | null {
   const first = /^---\r?\n/.exec(text);
   if (!first) return null;
   const open = first[0];
@@ -52,7 +55,7 @@ export function locateFrontmatter(text: string): FrontmatterSpan | null {
     const nl = text.indexOf("\n", pos);
     const lineEnd = nl === -1 ? text.length : nl;
     const line = text.slice(pos, text[lineEnd - 1] === "\r" && lineEnd > pos ? lineEnd - 1 : lineEnd);
-    if (/^---$/.test(line)) {
+    if (options.lenientClose ? /^---[ \t]*$/.test(line) : /^---$/.test(line)) {
       const bodyFrom = nl === -1 ? text.length : nl + 1;
       if (pos === open.length) return { open, raw: "", close: text.slice(pos, bodyFrom), bodyFrom, empty: true };
       const eolLen = text[pos - 2] === "\r" ? 2 : 1;

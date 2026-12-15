@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.145.0"
+      "ref": "0.155.0"
     },
     "code-kit": {
-      "ref": "0.120.0"
+      "ref": "0.126.0"
     }
   },
   "targets": [
@@ -45,7 +45,30 @@
         "filename-policy",
         "text-window",
         "phone",
-        "typed-emitter"
+        "typed-emitter",
+        "capabilities",
+        "iso-date",
+        "reasoning",
+        "sampling-profiles",
+        "similarity",
+        "think-splitter",
+        "bytes-equal",
+        "folder-scope",
+        "secret-value"
+      ]
+    },
+    {
+      "dir": "src/vendor/code-kit",
+      "source": "code-kit",
+      "from": "src/ts/web",
+      "modules": [
+        "clipboard"
+      ],
+      "rewrite": [
+        [
+          "../pure/",
+          "./"
+        ]
       ]
     },
     {
@@ -55,7 +78,10 @@
       "modules": [
         "frontmatter",
         "vault-path",
-        "tool-provider"
+        "tool-provider",
+        "calendar-notes-source",
+        "output-target",
+        "shared-settings"
       ],
       "rewrite": [
         [
@@ -82,7 +108,20 @@
         "plugin-language",
         "settings-overview",
         "status-indicator",
-        "field-diff-modal"
+        "field-diff-modal",
+        "choice-modal",
+        "clipboard",
+        "pick-note",
+        "plan-card",
+        "plugin-api",
+        "plugin-dir",
+        "prompt-text",
+        "replace-file-safely",
+        "secret-link",
+        "secret-setting",
+        "setting-status",
+        "shared-settings",
+        "show-text"
       ],
       "rewrite": [
         [
@@ -92,6 +131,10 @@
         [
           "../pure/",
           "../kit/"
+        ],
+        [
+          "../vendor/code-kit/web/",
+          "../code-kit/"
         ]
       ]
     },

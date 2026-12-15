@@ -1,4 +1,4 @@
-// vendored from code-kit@0.120.0, src/ts/pure/rel-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.126.0, src/ts/pure/rel-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The segment rules of a relative path that must stay inside a root (a vault, a sync folder, an export folder): no `..`
  *  that leaves it, no absolute path, no empty or `.` segment that makes two spellings of one file, no `\` that one platform
  *  reads as a separator and another as a name, no NUL. String logic only — it never touches a file system and never decodes
@@ -123,6 +123,15 @@ export function isPathSegment(name: string): boolean {
  *  No validation (see {@link checkRelPath}); backslashes are not separators here (a vault path never has them). */
 export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** The name a note goes by: the last segment without its `.md` (in any case); every other extension stays (`"a/plan.canvas"` → `"plan.canvas"`), and
+ *  `".md"` alone is a name, not an extension. `/` is the only separator, as in {@link baseName}. For "any extension off" use {@link splitFileName}.
+ *  Origin (Welle 47): obsidian-kit `apps/koda-agent/core/context/labels.ts` (same body in vault-retrieval `template_ranker.ts`); the other app copies
+ *  split with `split("/").pop()` and `/\.md$/`, mostly case-sensitive. */
+export function noteName(path: string): string {
+  const name = baseName(path);
+  return name.length > 3 && name.slice(-3).toLowerCase() === ".md" ? name.slice(0, -3) : name;
 }
 
 /** A file name split into stem and extension. Directories in front of it (`/` or `\`, the latter for names a file picker hands over) are dropped;

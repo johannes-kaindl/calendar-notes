@@ -1,5 +1,7 @@
-// vendored from obsidian-kit@0.145.0, src/apps/calendar-notes/obsidian/preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { ButtonComponent, Modal, type App } from "obsidian";
+// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { App } from "obsidian";
+import { askChoice } from "../../../kit-obsidian/choice-modal";
+import { renderPlanCard, type PlanCardGroup, type PlanCardModel } from "../../../kit-obsidian/plan-card";
 import type { NotePlan } from "../core/mirror/plan";
 import type { CollectionRunResult, RunResult } from "../core/sync/types";
 import { t } from "../strings";
@@ -57,63 +59,66 @@ export function summarizeRun(r: RunResult): RunSummary {
   return { perCollection, byOp, total };
 }
 
-const OPS: NotePlan["op"][] = ["create", "update", "archive", "delete", "skip"];
+const OPS: NotePlan["op"][] = ["create", "update", "archive", "delete"];
 
 /** So viele Notizen mit Hand-Edit-Schluesseln zeigt die Vorschau einzeln, der Rest steht als Zaehler. */
 const HAND_EDITED_ROWS = 20;
 
-/** Vorschau eines Trockenlaufs: Gesamtzahl, Zähler/Fehler je Sammlung, Zahlen je Operation,
- *  Hand-Edit-Hinweis. „Jetzt ausführen" ruft `onExecute` und schließt; „Schließen" schließt nur. */
-export class PreviewModal extends Modal {
-  constructor(
-    app: App,
-    private readonly result: RunResult,
-    private readonly onExecute: () => void,
-    /** Anzeigename je Sammlung — ohne Resolver erscheint die interne ID (col-…), und die sagt
-     *  dem Nutzer nichts (gemessen 2026-08-23 an preview.png). */
-    private readonly nameOf: (collectionId: string) => string = (id) => id,
-  ) {
-    super(app);
+/** Das Modell der Plan-Karte (Kit `renderPlanCard`): Zaehler und Fehler je Sammlung im Kopf, je Operation eine Gruppe mit den Notizen,
+ *  Hand-Edits als eigene, offene Gruppe (der Lauf fasst diese Felder nicht an). */
+export function previewCardModel(result: RunResult, summary: RunSummary, nameOf: (collectionId: string) => string): PlanCardModel {
+  const reasons: string[] = [];
+  const notes: string[] = [];
+  for (const c of summary.perCollection) {
+    const label = nameOf(c.id);
+    if (c.error !== undefined) reasons.push(t("preview.perCollection.error", label, c.error));
+    else if (c.skippedReason !== undefined) notes.push(t("preview.perCollection.skipped", label, c.skippedReason));
+    else notes.push(t("preview.perCollection.counts", label, c.counts.created, c.counts.updated, c.counts.archived, c.counts.deleted, c.counts.skipped, c.counts.errors));
   }
 
-  onOpen(): void {
-    const summary = summarizeRun(this.result);
-    this.titleEl.setText(t("preview.heading", summary.total));
-
-    for (const c of summary.perCollection) {
-      const label = this.nameOf(c.id);
-      const line = c.error !== undefined
-        ? t("preview.perCollection.error", label, c.error)
-        : c.skippedReason !== undefined
-          ? t("preview.perCollection.skipped", label, c.skippedReason)
-          : t("preview.perCollection.counts", label, c.counts.created, c.counts.updated, c.counts.archived, c.counts.deleted, c.counts.skipped, c.counts.errors);
-      this.contentEl.createEl("p", { text: line });
-    }
-
-    for (const op of OPS) {
-      const list = summary.byOp[op];
-      if (list.length === 0) continue;
-      this.contentEl.createEl("p", { text: t(`preview.byOp.${op}`, list.length) });
-    }
-
-    const handEdited = this.result.collections.reduce((n, c) => n + c.handEdited.length, 0);
-    if (handEdited > 0) {
-      this.contentEl.createEl("p", { text: t("preview.handEdited", handEdited) });
-      this.contentEl.createEl("p", { text: t("preview.handEdited.hint"), cls: "setting-item-description" });
-      const rows = this.result.collections.flatMap((c) => c.handEdited);
-      const list = this.contentEl.createEl("ul");
-      for (const row of rows.slice(0, HAND_EDITED_ROWS)) list.createEl("li", { text: t("preview.handEdited.item", row.path, row.keys.join(", ")) });
-      if (rows.length > HAND_EDITED_ROWS) list.createEl("li", { text: t("preview.handEdited.more", rows.length - HAND_EDITED_ROWS) });
-    }
-
-    const btns = this.contentEl.createDiv({ cls: "modal-button-container" });
-    new ButtonComponent(btns).setButtonText(t("preview.close")).onClick(() => this.close());
-    new ButtonComponent(btns)
-      .setButtonText(t("preview.execute"))
-      .setCta()
-      .onClick(() => {
-        this.onExecute();
-        this.close();
-      });
+  const groups: PlanCardGroup[] = [];
+  for (const op of OPS) {
+    const list = summary.byOp[op];
+    if (list.length === 0) continue;
+    groups.push({ id: op, label: t(`preview.byOp.${op}`, list.length), rows: list.map((p, i) => ({ key: `${op}:${i}`, label: p.path, note: p.detail ?? null })) });
   }
+
+  const handEdited = result.collections.flatMap((c) => c.handEdited);
+  if (handEdited.length > 0) {
+    groups.push({
+      id: "hand-edited",
+      label: t("preview.handEdited", handEdited.length),
+      open: true,
+      separate: true,
+      hint: t("preview.handEdited.hint"),
+      rows: handEdited.slice(0, HAND_EDITED_ROWS).map((r, i) => ({ key: `hand:${i}`, label: t("preview.handEdited.item", r.path, r.keys.join(", ")) })),
+      ...(handEdited.length > HAND_EDITED_ROWS ? { more: t("preview.handEdited.more", handEdited.length - HAND_EDITED_ROWS) } : {}),
+    });
+  }
+
+  return {
+    heading: t("preview.heading", summary.total),
+    reasons,
+    notes,
+    unchanged: { count: summary.byOp.skip.length, text: (n) => t("preview.byOp.skip", n) },
+    groups,
+  };
+}
+
+/** Vorschau eines Trockenlaufs (Kit `askChoice` mit Plan-Karte): „Jetzt ausführen" ruft `onExecute`; „Schließen", Esc und Klick daneben tun nichts. */
+export function openPreview(
+  app: App,
+  result: RunResult,
+  onExecute: () => void,
+  /** Anzeigename je Sammlung — ohne Resolver erscheint die interne ID (col-…), und die sagt
+   *  dem Nutzer nichts (gemessen 2026-08-23 an preview.png). */
+  nameOf: (collectionId: string) => string = (id) => id,
+): void {
+  const model = previewCardModel(result, summarizeRun(result), nameOf);
+  void askChoice(app, {
+    title: t("preview.title"),
+    render: (el) => { renderPlanCard(el, model, { moreText: (n) => t("preview.handEdited.more", n) }); },
+    cancelLabel: t("preview.close"),
+    options: [{ value: "execute", label: t("preview.execute"), cta: true }],
+  }).then((choice) => { if (choice === "execute") onExecute(); });
 }

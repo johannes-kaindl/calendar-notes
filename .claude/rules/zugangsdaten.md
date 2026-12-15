@@ -8,9 +8,9 @@ paths:
 
 > Der Code liegt in obsidian-kit (`src/apps/calendar-notes/`), hier vendort nach `src/vendor/kit-app/calendar-notes/`; nie im Vendor-Ordner editieren. Pfade ohne Wurzel (`core/…`, `obsidian/…`) sind relativ zum App-Ordner, die Fachtests liegen im Kit unter `tests/apps/calendar-notes/`.
 
-# Zugangsdaten — `SecretComponent` ist ein Verweis, kein Passwortfeld
+# Zugangsdaten — die Passwort-Zeile und die Kennung im Schlüsselbund
 
-- **Die Passwort-Zeile im Settings-Tab bindet nicht ein Passwort, sondern einen Schlüsselbund-Eintrag.** `setValue(id)` nimmt die Secret-ID, und `onChange` liefert die **ID** des im Dialog gewählten bzw. neu angelegten Eintrags zurück — nie dessen Wert; das X löst die Verknüpfung und ruft mit `null` zurück. Den Wert schreibt Obsidian selbst, das Plugin merkt sich nur, **welcher** Eintrag zum Konto gehört (`account.secretId`), und ruft `setSecret` im Normalbetrieb gar nicht mehr auf.
-- **Bis 0.1.4 wurde der Rückgabewert als Passwort gespeichert:** jedes Konto meldete sich mit dem *Namen* seines Eintrags an und bekam von jedem Server **401** — sichtbar wurde das nicht, weil `has()` den Müllwert als „belegt“ meldete und die Zeile befüllt aussah. `repairSecretLinks()` (`core/settings.ts`) räumt das beim Start auf.
-- **Die `.d.ts` deklariert nur `setValue(value: string)`;** der Beleg für die Semantik steht in der App-Implementierung (`~/Library/Application Support/obsidian/obsidian-<ver>.asar`; Lesson 2026-08-25 in `oneiron:LESSONS.md`).
-- **Der GUI-Smoke deckt diesen Pfad ab:** Radicale läuft mit `htpasswd` (`fixtures/radicale/config`), P2a (falsches Passwort → 401) und P2b (Konto über die Oberfläche einrichten, Secret-Dialog, Discovery antwortet) fangen den 0.1.4-Fehler (gemessen 2026-08-30 mit zurückgedrehtem Fix: P2b rot, P2a und P2 grün). `seedAccount` in P2 umgeht den `onChange`-Rückruf und prüft ihn deshalb nicht (`docs/SMOKE.md`, P2b).
+- **Die Passwort-Zeile ist die Geheimnis-Zeile des Kits** (`secretSettingDefinition`): ein maskiertes Feld, geschrieben wird immer unter der eigenen Kennung des Kontos (`accountSecretId`, `obsidian/account-secrets.ts`).
+- **Die Kennung trägt das Vault-Salz** (`vaultSalt` in den Einstellungen): am Telefon teilen sich alle Vaults einen Schlüsselbund. `adoptAccountSecrets` übernimmt beim Laden den bisherigen Eintrag unter diese Kennung und löscht oder überschreibt nichts; bei zwei verschiedenen Werten meldet ein Hinweis den Konflikt, und das Konto bleibt beim verknüpften Eintrag, bis neu getippt wird.
+- **Bis 0.1.4 lag die Kennung statt des Passworts im Schlüsselbund** (jeder Server antwortete 401); `repairSecretLinks()` (`core/settings.ts`) räumt das beim Start auf.
+- **Der GUI-Smoke deckt den Pfad ab:** Radicale läuft mit `htpasswd` (`fixtures/radicale/config`); P2a (falsches Passwort → 401), P2b (Konto über die Oberfläche, Passwort in das Feld, Discovery antwortet) und P2c (Neuladen mit dem Stand von 0.13.0, Passwort wird weiter gelesen).
