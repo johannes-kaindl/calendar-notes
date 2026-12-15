@@ -1,10 +1,10 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
-import { parseContact, type ContactData } from "../vcard/contact";
-import { parseEvents, type EventData } from "../ical/event";
-import { parseTodos, type TodoData } from "../ical/todo";
-import { eventOccursWithin } from "../ical/recur";
+import { parseContact, type ContactData } from "../ical";
+import { parseEvents, type EventData } from "../ical";
+import { parseTodos, type TodoData } from "../ical";
+import { eventOccursWithin } from "../ical";
 import { contactValues, eventValues, type AttendeeResolver } from "./fields";
 import { BrokenZoneError, renderContactBlock, renderEventBlock } from "./body";
 import { renderTodoBlock, todoInWindow, todoValues } from "./todo-values";

@@ -1,7 +1,7 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/mirror/body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import type { ContactData } from "../vcard/contact";
-import type { EventData, Attendee } from "../ical/event";
-import { formatAddress } from "./fields";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/mirror/body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { ContactData } from "../ical";
+import type { EventData, Attendee } from "../ical";
+import { formatAddress } from "../ical";
 import { splitZone, upsertZone, type ZoneMarkers, type ZoneSplit, type ZoneUpsert } from "../../../../code-kit/marker-zone";
 
 export const BLOCK_BEGIN = "%% dav:begin %%";

@@ -1,10 +1,11 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/commands/event-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { parseEvents, primaryEvent, type EventData } from "../ical/event";
-import { applyMutation, newEventIcs, type EventMutation } from "../ical/mutate";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/commands/event-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { parseEvents, primaryEvent, type EventData } from "../ical";
+import { applyMutation, newEventIcs, type EventMutation } from "../ical";
 import { newId } from "../settings";
 import type { CommandContext, CommandDescriptor, CommandPlan, CommandTarget } from "./types";
 import { CoreError } from "../errors";
 import { isIcalDuration } from "../../../../code-kit/ical-duration";
+import { diffFields, type FieldDiffRow } from "../../../../code-kit/field-diff";
 
 export function hrefOfEventTarget(target: CommandTarget): string {
   return "href" in target ? target.href : "";
@@ -50,14 +51,8 @@ function eventFieldValue(e: EventData, field: (typeof EVENT_DIFF_FIELDS)[number]
   }
 }
 
-export function diffEventFields(before: EventData | undefined, after: EventData): { field: string; before?: string; after?: string }[] {
-  const out: { field: string; before?: string; after?: string }[] = [];
-  for (const field of EVENT_DIFF_FIELDS) {
-    const b = before ? eventFieldValue(before, field) : undefined;
-    const a = eventFieldValue(after, field);
-    if (b !== a) out.push({ field, ...(b !== undefined ? { before: b } : {}), ...(a !== undefined ? { after: a } : {}) });
-  }
-  return out;
+export function diffEventFields(before: EventData | undefined, after: EventData): FieldDiffRow[] {
+  return diffFields<EventData, (typeof EVENT_DIFF_FIELDS)[number]>(before, after, EVENT_DIFF_FIELDS, { value: eventFieldValue });
 }
 
 /** `summary`/`summaryKey`/`summaryArgs` werden vom Aufrufer NACH `planForMutation()` gesetzt

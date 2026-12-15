@@ -1,10 +1,10 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ButtonComponent, Modal, Notice, Setting, type App } from "obsidian";
-import { parseEvents, primaryEvent } from "../core/ical/event";
+import { parseEvents, primaryEvent } from "../core/ical";
 import type { FieldSchema, ObjectSchema } from "../core/commands/schema";
 import { emptyChoiceField, inputIssues, predeterminedInput } from "../core/commands/schema";
 import type { CommandContext, CommandDescriptor } from "../core/commands/types";
-import { parseContact } from "../core/vcard/contact";
+import { parseContact } from "../core/ical";
 import { fieldLabel } from "./field-labels";
 import { describeIssue, tr, trFieldDescription } from "./command-i18n";
 import { t } from "../strings";

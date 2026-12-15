@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.155.0"
+      "ref": "0.157.0"
     },
     "code-kit": {
-      "ref": "0.126.0"
+      "ref": "0.127.1"
     }
   },
   "targets": [
@@ -54,7 +54,15 @@
         "think-splitter",
         "bytes-equal",
         "folder-scope",
-        "secret-value"
+        "secret-value",
+        "dav",
+        "dav-xml",
+        "loopback",
+        "field-diff",
+        "ical",
+        "ical-write",
+        "ical-lib",
+        "vcard"
       ]
     },
     {
@@ -272,26 +280,6 @@
       "vendorJson": "src/vendor/kit-app/calendar-notes"
     },
     {
-      "dir": "src/vendor/kit-app/calendar-notes/core/ical",
-      "source": "obsidian-kit",
-      "fromDir": "src/apps/calendar-notes/core/ical",
-      "rewrite": [
-        [
-          "../../../../vendor/code-kit/pure/",
-          "../../../../code-kit/"
-        ],
-        [
-          "../../../../pure/",
-          "../../../../kit/"
-        ],
-        [
-          "../../../../obsidian/",
-          "../../../../kit-obsidian/"
-        ]
-      ],
-      "vendorJson": "src/vendor/kit-app/calendar-notes"
-    },
-    {
       "dir": "src/vendor/kit-app/calendar-notes/core/mirror",
       "source": "obsidian-kit",
       "fromDir": "src/apps/calendar-notes/core/mirror",
@@ -335,26 +323,6 @@
       "dir": "src/vendor/kit-app/calendar-notes/core/sync",
       "source": "obsidian-kit",
       "fromDir": "src/apps/calendar-notes/core/sync",
-      "rewrite": [
-        [
-          "../../../../vendor/code-kit/pure/",
-          "../../../../code-kit/"
-        ],
-        [
-          "../../../../pure/",
-          "../../../../kit/"
-        ],
-        [
-          "../../../../obsidian/",
-          "../../../../kit-obsidian/"
-        ]
-      ],
-      "vendorJson": "src/vendor/kit-app/calendar-notes"
-    },
-    {
-      "dir": "src/vendor/kit-app/calendar-notes/core/vcard",
-      "source": "obsidian-kit",
-      "fromDir": "src/apps/calendar-notes/core/vcard",
       "rewrite": [
         [
           "../../../../vendor/code-kit/pure/",

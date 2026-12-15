@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.155.0",
-  "sha": "c1c119b",
+  "version": "0.157.0",
+  "sha": "c92940c",
   "vendored": "settings_walker.ts, setting-body-host.ts, folder-suggest.ts, confirm.ts, secrets.ts, help-setting.ts, request.ts, vault-folder.ts, clock.ts, cli-actions.ts, plugin-language.ts, settings-overview.ts, status-indicator.ts, field-diff-modal.ts, choice-modal.ts, clipboard.ts, pick-note.ts, plan-card.ts, plugin-api.ts, plugin-dir.ts, prompt-text.ts, replace-file-safely.ts, secret-link.ts, secret-setting.ts, setting-status.ts, shared-settings.ts, show-text.ts",
   "license": "AGPL-3.0-or-later"
 }

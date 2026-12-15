@@ -1,10 +1,11 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/commands/todo-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import type { TodoData } from "../ical/todo";
-import { parseTodos, primaryTodo } from "../ical/todo";
-import { newTodoIcs } from "../ical/mutate";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/commands/todo-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { TodoData } from "../ical";
+import { parseTodos, primaryTodo } from "../ical";
+import { newTodoIcs } from "../ical";
 import { reverseStatus, reversePriority } from "../mirror/todo-reverse";
 import { fmKeyFor, type MappingProfile } from "../mirror/profile";
 import type { CommandContext, CommandPlan, CommandTarget } from "./types";
+import { diffFields, type FieldDiffRow } from "../../../../code-kit/field-diff";
 
 /**
  * Die Server-Felder einer Aufgabe, die aus dem Vault heraus geschrieben werden duerfen.
@@ -52,21 +53,16 @@ function zeile(v: TodoData[keyof TodoData]): string | undefined {
   return Array.isArray(v) ? v.join(", ") : String(v);
 }
 
+const TODO_DIFF_FIELDS = ["summary", "due", "start", "description", "status", "priority", "categories"] as const;
+
 /**
  * Vorher/Nachher je Feld — die Vorlage fuer die Diff-Tabelle im Vorschau-Modal.
  *
  * `before === undefined` ist der Erstanlage-Fall (es gibt kein Vorher); die Darstellung zeigt
  * dann nur die Nachher-Spalte.
  */
-export function diffTodoFields(before: TodoData | undefined, after: TodoData): { field: string; before?: string; after?: string }[] {
-  const felder: (keyof TodoData)[] = ["summary", "due", "start", "description", "status", "priority", "categories"];
-  const out: { field: string; before?: string; after?: string }[] = [];
-  for (const f of felder) {
-    const b = zeile(before?.[f]);
-    const a = zeile(after[f]);
-    if (b !== a) out.push({ field: String(f), ...(b !== undefined ? { before: b } : {}), ...(a !== undefined ? { after: a } : {}) });
-  }
-  return out;
+export function diffTodoFields(before: TodoData | undefined, after: TodoData): FieldDiffRow[] {
+  return diffFields<TodoData, (typeof TODO_DIFF_FIELDS)[number]>(before, after, TODO_DIFF_FIELDS, { value: (r, k) => zeile(r[k]) });
 }
 
 /** Liest einen Frontmatter-Wert ueber die Profil-Abbildung statt ueber einen festen Namen —

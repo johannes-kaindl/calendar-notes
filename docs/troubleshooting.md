@@ -26,9 +26,17 @@ The text after the colon says what the server answered. Common cases:
 
 > No password stored on this device for this account.
 
-**Cause:** the password is not in the plugin settings but in Obsidian's keychain, per device. On a new device, or after the entry was deleted, the account has none. The password row says *No keychain entry linked yet — use the button to pick or create one.*
+**Cause:** the password is not in the plugin settings but in Obsidian's keychain, per device. On a new device, or after the entry was deleted, the account has none.
 
-**Fix:** open *Settings* → *Calendar and Contact Notes* → **Accounts**, use the button in the **Password** row to pick or create the entry, then test the connection again.
+**Fix:** open *Settings* → *Calendar and Contact Notes* → **Accounts**, enter the password in the **Password** field of the account, then test the connection again.
+
+## The password was not sent
+
+> The password was not sent unencrypted to …
+
+**Cause:** the server address starts with `http://` and the server is not this computer. By default the password does not go out unencrypted.
+
+**Fix:** use `https://` if the server offers it. If it is a server in your own home network without HTTPS, turn on **Allow unencrypted on the home network** in the account's settings; anyone on that network can then read the password.
 
 ## No collections are enabled yet
 

@@ -1,8 +1,11 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { requestUrl, RequestUrlParam } from "obsidian";
 import type { DavRequest, DavResponse, Transport } from "../core/dav/types";
 import { errorMessage } from "../../../code-kit/error-message";
 import { requestWithTimeout } from "../../../kit-obsidian/request";
+import { DavError, withBasicAuth } from "../../../code-kit/dav";
+import type { Account } from "../core/settings";
+import { describeError } from "./error-i18n";
 
 /** Transport ueber das Kit (`requestWithTimeout`: `throw: false`, Frist, Fehler als Wert). `noCache`, weil der Server die
  *  Wahrheit ist: `requestUrl` laeuft ueber den Netzwerk-Stack des Wirts (Chromium), und Radicale liefert `Last-Modified` ohne
@@ -21,6 +24,23 @@ export function obsidianTransport(opts: { timeoutMs: number; request?: typeof re
     } catch (err) {
       // Nur noch ein Wurf aus dem Lesen der Antwort selbst (`text` ist ein Getter).
       return { status: 0, headers: {}, text: errorMessage(err) };
+    }
+  };
+}
+
+/** Der Transport eines Kontos: Basic-Auth aus dem Kit, das das Passwort nur über https, an den eigenen Rechner oder mit
+ *  dem Schalter des Kontos über http schickt. Die Ablehnung bekommt hier ihren übersetzten Text, weil der Abgleich nur
+ *  `message` weiterreicht. */
+export function accountTransport(account: Account, password: string, opts: { timeoutMs: number }): Transport {
+  const inner = withBasicAuth(obsidianTransport(opts), account.username, password, account.baseUrl, {
+    allowInsecureHttp: account.allowInsecureHttp === true,
+  });
+  return async (req) => {
+    try {
+      return await inner(req);
+    } catch (err) {
+      if (err instanceof DavError) err.message = describeError(err);
+      throw err;
     }
   };
 }

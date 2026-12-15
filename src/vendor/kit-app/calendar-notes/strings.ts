@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -122,6 +122,9 @@ export const EN: Record<string, string> = {
   "core.error.fieldMissing": "{0}: “{1}” is required",
   "core.error.indexNotNew": "{0}: “new” cannot be removed",
   "core.error.indexOutOfRange": "There is no entry number {0}",
+  "core.error.invalidValue": "The value of {0} cannot be written",
+  "core.error.insecureHttp": "The password was not sent unencrypted to {0}. If this is a server in your own home network, turn on “Allow unencrypted on the home network” in the account’s settings.",
+  "core.error.insecureRedirect": "The password was not sent: the account uses https, but the address {0} is unencrypted.",
   "core.error.invalidIsoDate": "Invalid date: {0}",
   "core.error.noCollectionInResponse": "The server did not list the collection {0}",
   "core.error.noRaw": "{0}: the stored server data is missing — run a sync first",
@@ -308,6 +311,8 @@ export const EN: Record<string, string> = {
   "settings.accounts.add": "Add account",
   "settings.accounts.baseUrl": "Server address",
   "settings.accounts.baseUrlDesc": "The address of the server holding your calendars — e.g. https://dav.mailbox.org/ or your Nextcloud address. The plugin finds the path to the individual calendars itself.",
+  "settings.accounts.insecureHttp": "Allow unencrypted on the home network",
+  "settings.accounts.insecureHttpDesc": "Warning: your password then travels unencrypted over http, and anyone on the network can read it. Only for a server in your own home network. Addresses on this computer work without it.",
   "settings.accounts.collectionsEmpty": "Nothing found yet. Press “Test connection and find calendars” above — every calendar and address book on the account then appears here to tick.",
   "settings.accounts.collectionsHeading": "Found — what should be mirrored?",
   "settings.accounts.deleteConfirm": "Delete",
@@ -552,6 +557,9 @@ export const DE: Record<string, string> = {
   "core.error.fieldMissing": "{0}: „{1}“ ist erforderlich",
   "core.error.indexNotNew": "{0}: „new“ lässt sich nicht entfernen",
   "core.error.indexOutOfRange": "Eintrag Nummer {0} gibt es nicht",
+  "core.error.invalidValue": "Der Wert für {0} lässt sich nicht schreiben",
+  "core.error.insecureHttp": "Das Passwort wurde nicht unverschlüsselt an {0} geschickt. Ist das ein Server im eigenen Heimnetz, schalte in den Einstellungen beim Konto „Unverschlüsselt im Heimnetz erlauben“ ein.",
+  "core.error.insecureRedirect": "Das Passwort wurde nicht geschickt: Das Konto nutzt https, die Adresse {0} ist aber unverschlüsselt.",
   "core.error.invalidIsoDate": "Ungültiges Datum: {0}",
   "core.error.noCollectionInResponse": "Der Server hat die Sammlung {0} nicht aufgeführt",
   "core.error.noRaw": "{0}: Die gespeicherten Serverdaten fehlen — zuerst abgleichen",
@@ -734,6 +742,8 @@ export const DE: Record<string, string> = {
   "settings.accounts.add": "Konto hinzufügen",
   "settings.accounts.baseUrl": "Server-Adresse",
   "settings.accounts.baseUrlDesc": "Die Adresse des Servers, auf dem deine Kalender liegen — z. B. https://dav.mailbox.org/ oder die Adresse deiner Nextcloud. Den genauen Pfad zu den einzelnen Kalendern findet das Plugin selbst.",
+  "settings.accounts.insecureHttp": "Unverschlüsselt im Heimnetz erlauben",
+  "settings.accounts.insecureHttpDesc": "Warnung: Dein Passwort geht dann unverschlüsselt über http, jeder im selben Netz kann es mitlesen. Nur für einen Server im eigenen Heimnetz. Adressen auf diesem Rechner gehen auch ohne.",
   "settings.accounts.collectionsEmpty": "Noch nichts gefunden. Drücke oben „Verbindung prüfen und Kalender suchen“ — danach erscheinen hier alle Kalender und Adressbücher des Kontos zum Ankreuzen.",
   "settings.accounts.collectionsHeading": "Gefunden — was soll gespiegelt werden?",
   "settings.accounts.deleteConfirm": "Löschen",

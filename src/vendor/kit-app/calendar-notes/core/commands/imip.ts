@@ -1,8 +1,8 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/commands/imip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { parseEvents, primaryEvent } from "../ical/event";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/commands/imip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { parseEvents, primaryEvent } from "../ical";
 import type { CommandPlan } from "./types";
 import type { ImipMessage } from "../../../../kit/calendar-notes-source";
-import { detectEol } from "../../../../code-kit/text-window";
+import { insertMethod } from "../../../../code-kit/ical-write";
 
 export type { ImipMessage };
 
@@ -16,25 +16,6 @@ export interface ImipLabels {
   time: string;
   location: string;
   description: string;
-}
-
-/** Setzt `METHOD:<method>` im VCALENDAR — ersetzt eine bereits vorhandene METHOD-Zeile
- *  (z. B. wenn `plan.newRaw` schon einmal durch `insertMethod` lief) statt sie zu duplizieren,
- *  sonst wird sie direkt nach `PRODID` eingefuegt. Reine Zeilen-Operation (kein
- *  ical.js-Re-Serialize noetig), robust gegen CRLF/LF. Wirft, wenn weder eine METHOD- noch
- *  eine PRODID-Zeile gefunden wird (kein gueltiges VCALENDAR fuer diesen Zweck). */
-export function insertMethod(ics: string, method: string): string {
-  const eol = detectEol(ics);
-  const lines = ics.split(/\r\n|\n/);
-  const methodIdx = lines.findIndex((l) => l.startsWith("METHOD:"));
-  if (methodIdx !== -1) {
-    lines[methodIdx] = `METHOD:${method}`;
-    return lines.join(eol);
-  }
-  const prodidIdx = lines.findIndex((l) => l.startsWith("PRODID"));
-  if (prodidIdx === -1) throw new Error("iMIP: VCALENDAR without a PRODID line");
-  lines.splice(prodidIdx + 1, 0, `METHOD:${method}`);
-  return lines.join(eol);
 }
 
 function displayTime(start: string, end?: string): string {

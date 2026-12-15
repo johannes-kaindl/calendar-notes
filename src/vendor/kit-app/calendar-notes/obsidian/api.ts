@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { collectContacts, collectEvents, findByUid, type CollectionStateEntry } from "../core/api/read";
 import {
@@ -15,8 +15,8 @@ import {
 } from "../core/api/types";
 import { createToolProvider } from "../core/api/tool-provider";
 import { TOOL_PROVIDER_API_VERSION } from "../../../kit/tool-provider";
-import { parseEvents, primaryEvent } from "../core/ical/event";
-import { parseContact } from "../core/vcard/contact";
+import { parseEvents, primaryEvent } from "../core/ical";
+import { parseContact } from "../core/ical";
 import { noteBasename, notePath } from "../core/mirror/filename";
 import { buildImip } from "../core/commands/imip";
 import { ensureDefaultCommands, commandRegistry, findCommand } from "../core/commands/registry";

@@ -1,10 +1,10 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/adoption-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/adoption-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ButtonComponent, DropdownComponent, Modal, Notice, type App } from "obsidian";
 import type { AdoptDecision, LinkPlan } from "../core/adopt/plan";
 import type { AdoptionSuggestion, CandidateNote, MatchConfidence, ServerItem } from "../core/adopt/match";
 import type { SkippedItem } from "../core/adopt/service";
-import type { ContactData } from "../core/vcard/contact";
-import type { EventData } from "../core/ical/event";
+import type { ContactData } from "../core/ical";
+import type { EventData } from "../core/ical";
 import type { MappingProfile } from "../core/mirror/profile";
 import { t } from "../strings";
 import { describeError } from "./error-i18n";

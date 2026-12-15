@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";

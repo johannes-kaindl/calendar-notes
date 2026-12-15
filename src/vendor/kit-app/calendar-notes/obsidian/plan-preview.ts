@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/plan-preview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/plan-preview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FieldDiffOptions, FieldDiffOutcome } from "../../../kit-obsidian/field-diff-modal";
 import type { CommandPlan } from "../core/commands/types";
 import type { ExecuteResult } from "../core/sync/execute";

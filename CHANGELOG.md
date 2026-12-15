@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+- The password goes over unencrypted http only to this computer or with **Allow unencrypted on the home network** (per account, off by default). An account that uses https never sends it to an unencrypted address.
+- **If your server is reached over http in your home network, turn that switch on** in the settings of the account. Until then, syncing and **Test connection and find calendars** stop with a message and the password is not sent.
+
+### Changed
+- Kit pins move to obsidian-kit 0.157.0 and code-kit 0.127.1.
+
+### Fixed
+- Categories stay separate, birthdays without a year are kept, line breaks cannot add lines to calendar data, recurrence rules that never match no longer hang.
+
 ## [0.14.0] — 2026-12-15
 
 ### Security

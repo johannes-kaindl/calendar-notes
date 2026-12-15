@@ -1,14 +1,14 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { fmKeyFor, type FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
-import { parseEvents, primaryEvent } from "../ical/event";
-import { parseTodos, primaryTodo } from "../ical/todo";
-import { applyTodoMutation, type TodoMutation } from "../ical/mutate";
+import { parseEvents, primaryEvent } from "../ical";
+import { parseTodos, primaryTodo } from "../ical";
+import { applyTodoMutation, type TodoMutation } from "../ical";
 import { reverseStatus, reversePriority } from "../mirror/todo-reverse";
 import { diffTodoFields, hrefOfTodoTarget, todoServerFeld } from "./todo-commands";
-import { applyMutation, type EventMutation } from "../ical/mutate";
-import { parseContact } from "../vcard/contact";
-import { applyContactMutation, type ContactMutation } from "../vcard/mutate";
+import { applyMutation, type EventMutation } from "../ical";
+import { parseContact } from "../ical";
+import { applyContactMutation, type ContactMutation } from "../ical";
 import { diffEventFields, hrefOfEventTarget } from "./event-commands";
 import { diffContactFields, hrefOfContactTarget } from "./contact-commands";
 import type { CommandContext, CommandPlan } from "./types";

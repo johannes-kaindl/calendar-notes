@@ -1,8 +1,8 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/api/read.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { parseEvents, primaryEvent } from "../ical/event";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/api/read.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { parseEvents, primaryEvent } from "../ical";
 import { effectiveProfile, sourceOf, type CollectionConfig, type PluginSettings } from "../settings";
 import type { CollectionState } from "../state/collection-state";
-import { parseContact } from "../vcard/contact";
+import { parseContact } from "../ical";
 import type { ApiContact, ApiEvent, ContactsQuery, EventsQuery } from "./types";
 import { assertNever } from "../mirror/kind";
 

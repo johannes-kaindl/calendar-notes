@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/mirror/todo-reverse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/mirror/todo-reverse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { VtodoStatus } from "../ical";
 import type { MappingProfile } from "./profile";
 import { statusValue, priorityValue } from "./todo-values";
 
-export type VtodoStatus = "NEEDS-ACTION" | "IN-PROCESS" | "COMPLETED" | "CANCELLED";
+export type { VtodoStatus };
 
 /** Reihenfolge ist die Vorrangregel bei Kollision: der erste Treffer gewinnt. COMPLETED steht
  *  vor CANCELLED, weil Abhaken der Normalfall und Abbrechen die bewusste Ausnahme ist. */

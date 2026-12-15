@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItems, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { countInSyncWindow, planAdoption, stateAfterAdoption, type AdoptDecision, type LinkPlan } from "../core/adopt/plan";
@@ -6,7 +6,6 @@ import { windowFor } from "../core/mirror/window";
 import { loadServerItems } from "../core/adopt/service";
 import { discover, type DiscoveryResult } from "../core/dav/discovery";
 import { discoverScheduling } from "../core/dav/scheduling";
-import { withBasicAuth } from "../core/dav/transport";
 import type { MappingProfile, ProfileKind } from "../core/mirror/profile";
 import { suggestProfileFromNote } from "../core/mirror/profile-from-note";
 import { assertNever } from "../core/mirror/kind";
@@ -27,7 +26,7 @@ import { InviteRouter } from "./invite";
 import { buildSyncDeps, createMailTransportRegistry, type MailTransportRegistry } from "./plugin-host";
 import { openPreview } from "./preview-modal";
 import { CalendarNotesSettingTab, type SettingsHost } from "./settings-tab";
-import { obsidianTransport } from "./transport";
+import { accountTransport } from "./transport";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { ensureVaultSalt } from "../../../kit-obsidian/secret-link";
 import { adoptAccountSecrets } from "./account-secrets";
@@ -200,7 +199,7 @@ export class CalendarNotesApp {
   async discoverAccount(account: Account): Promise<DiscoveryResult> {
     const password = this.secrets.get(account.secretId);
     if (password === null) throw new Error(t("notice.noSecret"));
-    const transport = withBasicAuth(obsidianTransport({ timeoutMs: this.settings.sync.requestTimeoutMs }), account.username, password);
+    const transport = accountTransport(account, password, { timeoutMs: this.settings.sync.requestTimeoutMs });
     const result = await discover(transport, account.baseUrl);
     // Scheduling-Discovery (RFC 6638) ist ein optionaler Zusatzschritt — scheitert sie (Server
     // ohne schedule-outbox/-inbox, Rechteproblem, Timeout), bleibt `scheduling` einfach

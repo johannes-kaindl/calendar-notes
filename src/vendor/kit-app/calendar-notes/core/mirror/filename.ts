@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/mirror/filename.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/mirror/filename.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { buildFilename } from "../../../../code-kit/filename-template";
 import { slugify } from "../../../../code-kit/slug";
-import type { ContactData } from "../vcard/contact";
-import type { EventData } from "../ical/event";
-import type { TodoData } from "../ical/todo";
+import type { ContactData } from "../ical";
+import type { EventData } from "../ical";
+import type { TodoData } from "../ical";
 import { assertNever } from "./kind";
 import type { MappingProfile, ProfileKind } from "./profile";
 

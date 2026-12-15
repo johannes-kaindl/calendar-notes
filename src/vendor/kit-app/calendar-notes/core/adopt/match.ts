@@ -1,6 +1,6 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/adopt/match.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import type { ContactData } from "../vcard/contact";
-import type { EventData } from "../ical/event";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/adopt/match.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { ContactData } from "../ical";
+import type { EventData } from "../ical";
 import { fmKeyFor, type MappingProfile } from "../mirror/profile";
 import { normalizePhone } from "../../../../code-kit/phone";
 import { nameSimilarity } from "../../../../code-kit/similarity";

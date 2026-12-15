@@ -1,11 +1,11 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/api/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/api/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { MailTransport } from "../../../../kit/calendar-notes-source";
 import type { ObjectSchema } from "../commands/schema";
 import type { CommandPlan } from "../commands/types";
-import type { EventData } from "../ical/event";
+import type { EventData } from "../ical";
 import type { ExecuteResult } from "../sync/execute";
 import type { SyncEvents } from "../sync/events";
-import type { ContactData } from "../vcard/contact";
+import type { ContactData } from "../ical";
 import type { TOOL_PROVIDER_API_VERSION, ProviderCallOptions, ProviderResult, ProviderToolDef, ToolLang } from "../../../../kit/tool-provider";
 
 /**

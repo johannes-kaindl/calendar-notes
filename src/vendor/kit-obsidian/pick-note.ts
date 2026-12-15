@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/obsidian/pick-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/obsidian/pick-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Lets the user pick a file in Obsidian's own fuzzy dialog (`FuzzySuggestModal`, the quick switcher's control: no own frontend, UI-STANDARD
  *  §1) behind a promise: the picked file, or `null` when the user closes the dialog (Escape, click outside). Sister of `promptText`.
  *

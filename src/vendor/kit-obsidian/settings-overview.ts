@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/obsidian/settings-overview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** settings-overview — die ganze Einstellungsseite aus benannten Bereichen (Einstellungs-Angleichung Runde 1, 2026-12-05).
  *
  *  Vertrag: `settingsOverviewDefinitions({ help, areas, lang?, layout? }) → SettingDefinitionItem[]`, das Ergebnis von `getSettingDefinitions()` im Ganzen.
@@ -29,12 +29,12 @@
  *  **Darunter** (und in `single` und `jump`) Abschnitte (Obsidians Gruppen). Hat das Plugin nur **einen** Bereich, stehen seine Zeilen, wie sie kamen, ohne Überschrift. Sonst trägt jeder Bereich seine Überschrift **genau einmal oben**.
  *  Gruppen dürfen keine Gruppen enthalten, deshalb wird der Bereich zerlegt: lose Zeilen (und Seiten) bilden Abschnitte; eine Gruppe ohne Überschrift, `cls`, `search` und `extraButtons` geht darin auf (ihr `visible` wandert an
  *  jede Zeile); jede andere Gruppe und jede Liste bleibt ein eigener Block mit ihrer Überschrift. Die Bereichsüberschrift sitzt am ersten Block: bei Zeilen ihr Abschnitt; besteht der Bereich nur aus einem Block, ersetzt sie
- *  dessen eigene Überschrift; beginnt er mit einem Block, der selbst eine Überschrift oder ein eigenes `visible` hat, und folgt mehr, steht davor ein Kopfabschnitt mit der Kurzbeschreibung als Zeile. Grenze: sind alle losen
+ *  dessen eigene Überschrift; beginnt er mit einem Block, der selbst eine Überschrift oder ein eigenes `visible` hat, und folgt mehr, steht davor ein Kopfabschnitt, in dem die Überschrift allein steht (ohne Warnung keine Zeile). Grenze: sind alle losen
  *  Zeilen des ersten Abschnitts unsichtbar, spätere Blöcke aber sichtbar, bleibt die Überschrift über einem leeren Abschnitt stehen.
  *
  *  **Warnung unter der Schwelle** (der Weg aus Befehl oder Meldung muss auch ohne Unterseite zu sehen sein): hat ein Bereich `status`, bekommt er als erste Zeile eine Hinweiszeile mit Warnsymbol nach UI-STANDARD § 8
- *  Status-Indikator (`status-indicator`), der Kurzwert steht in der Beschreibung; sie steht nur, solange der Status warnt (beim Neuzeichnen gelesen: eine unsichtbare erste Zeile ließe Obsidian die Trennlinie über der folgenden zeichnen, gemessen 1.15.1; wer den Status ändert, ohne `setControlValue`, ruft `refreshSettingsTab(tab)`). Vor einer Liste (Zeilen-Index!) und im Kopfabschnitt steht sie in einem eigenen Abschnitt, in dem
- *  ohne Warnung die Kurzbeschreibung steht (nie eine leere Karte). Konsumenten kopieren `STATUS_INDICATOR_CSS` und {@link SETTINGS_OVERVIEW_CSS}.
+ *  Status-Indikator (`status-indicator`), der Kurzwert steht in der Beschreibung; sie steht nur, solange der Status warnt (beim Neuzeichnen gelesen: eine unsichtbare erste Zeile ließe Obsidian die Trennlinie über der folgenden zeichnen, gemessen 1.15.1; wer den Status ändert, ohne `setControlValue`, ruft `refreshSettingsTab(tab)`). Vor einer Liste (Zeilen-Index!) und im Kopfabschnitt steht sie in einem eigenen Abschnitt, der ohne
+ *  Warnung nur die Überschrift trägt. Konsumenten kopieren `STATUS_INDICATOR_CSS` und {@link SETTINGS_OVERVIEW_CSS}.
  *
  *  **Aktualität:** Obsidian liest `displayValue`/`status` nach `update()` neu (gemessen 1.15.1: `update()` auf einer Unterseite bleibt dort, deklarative Felder behalten Fokus und ungespeicherten Text, Felder in
  *  `render`-Hatches werden neu gebaut). {@link installSettingsOverviewRefresh} ruft es nach `setControlValue`, aber nur bei geändertem Kurzwert, Status oder (ab der Schwelle) geänderter Beschreibung; mit `owner` auch bei Änderung des gemeinsamen Werts `settingsLayout`. **Änderungen aus `render`-Hatches** (Verbindungstest,
@@ -271,16 +271,6 @@ function warningRow(area: Area, texts: SettingsOverviewTexts): SettingDefinition
   };
 }
 
-/** Die Kurzbeschreibung als Zeile des Kopfabschnitts; sie steht nur, solange dort keine Warnzeile steht (der Aufrufer wählt eine von beiden). */
-function descRow(area: Area): SettingDefinitionRender {
-  const desc = describe(area) || area.name;
-  return {
-    name: "",
-    searchable: false,
-    render: (setting) => { setting.setName("").setDesc(desc); },
-  };
-}
-
 // ── Sprung (Gestalt `jump`) ──────────────────────────────────────────────────────────────────────────────────────
 
 /** Rollt das Ziel nicht frei (Verdeckung über dem Deckel), bleibt es bei `scrollIntoView`. Gemessen 1.15.1: am Handy verdeckt die schwebende Kopfleiste 44 px, am Rechner nichts. */
@@ -497,7 +487,8 @@ function section(area: Area, texts: SettingsOverviewTexts): SettingDefinitionIte
     if (warning.length > 0) headed.items = [...warning, ...(own.items ?? [])];
     return [headed, ...tail];
   }
-  const lead: SettingDefinitionGroup = { type: "group", heading: area.name, items: warning.length > 0 ? warning : [descRow(area)], visible: areaShown };
+  // Die Überschrift steht allein (Obsidian 1.15.1 zeichnet sie auch ohne Zeilen, die Karte ist 0 px hoch): eine Beschreibungszeile wiederholte nur die Gruppennamen darunter.
+  const lead: SettingDefinitionGroup = { type: "group", heading: area.name, items: warning, visible: areaShown };
   const follower = alone ? { ...own, heading: undefined } : own;
   return [lead, plainBlock({ own: follower }), ...tail];
 }

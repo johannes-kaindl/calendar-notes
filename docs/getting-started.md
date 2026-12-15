@@ -13,7 +13,7 @@ Open *Settings* → *Calendar and Contact Notes* → **Accounts** and press **Ad
 - **Name** — anything you like; it only tells several accounts apart.
 - **Server address** — for example `https://dav.mailbox.org/` or the address of your Nextcloud. The plugin finds the calendars underneath by itself.
 - **Username** — usually your full email address.
-- **Password** — stored in Obsidian's keychain, not in the plugin settings. Use the button to pick or create the keychain entry. Many providers want an **app password** with calendar permission here, not your account password.
+- **Password** — stored in Obsidian's keychain, not in the plugin settings. Type it into the masked field of the account row. Many providers want an **app password** with calendar permission here, not your account password.
 
 Then press **Test connection and find calendars**. A notice says how many collections were found, for example *3 collection(s) found (0 warning(s)).*
 

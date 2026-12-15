@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
 import type { SchedulingInfo } from "./dav/scheduling";
 import type { SecretStore } from "./sync/types";
@@ -9,6 +9,8 @@ export interface Account {
   name: string;
   baseUrl: string;
   username: string;
+  /** Passwort auch über unverschlüsseltes http an fremde Rechner schicken (Heimnetz); fehlt = aus. */
+  allowInsecureHttp?: boolean;
   secretId: string;
   /** Die frueher verknuepfte Kennung, aus der der Eintrag uebernommen wurde (`adoptLinkedSecret`); gilt fuer weitere Geraete. */
   previousSecretId?: string;
@@ -155,6 +157,7 @@ function normalizeAccounts(raw: unknown): Account[] {
     if (typeof o["id"] !== "string" || typeof o["name"] !== "string" || typeof o["baseUrl"] !== "string" || typeof o["username"] !== "string" || typeof o["secretId"] !== "string") continue;
     const acc: Account = { id: o["id"], name: o["name"], baseUrl: o["baseUrl"], username: o["username"], secretId: o["secretId"] };
     if (typeof o["previousSecretId"] === "string" && o["previousSecretId"] !== "") acc.previousSecretId = o["previousSecretId"];
+    if (o["allowInsecureHttp"] === true) acc.allowInsecureHttp = true;
     if (typeof o["principal"] === "string") acc.principal = o["principal"];
     if (typeof o["calendarHome"] === "string") acc.calendarHome = o["calendarHome"];
     if (typeof o["addressbookHome"] === "string") acc.addressbookHome = o["addressbookHome"];

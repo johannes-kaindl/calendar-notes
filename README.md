@@ -26,6 +26,7 @@ Calendars, tasks and contacts usually live on a server you never see from inside
 
 - **Obsidian 1.15.1 or newer**, desktop or mobile (`isDesktopOnly` is not set).
 - **A CalDAV/CardDAV server reachable over HTTPS** with Basic Auth — mailbox.org or Nextcloud are the intended targets; the plugin has been tested end-to-end against [Radicale](https://radicale.org) and follows the same standards (RFC 4791/6352/6578) those two servers implement, but neither has been verified live yet. Report a mismatch as an issue.
+- **A server without HTTPS in your home network** works only after you turn on **Allow unencrypted on the home network** for that account (off by default). Without it the password is sent over http only to this computer.
 - Nothing else. There is no telemetry and no third-party service beyond the DAV server and, optionally, a mail plugin you register yourself.
 
 ## Install
@@ -105,6 +106,7 @@ The middle column is what you type in the command palette; on a German Obsidian 
 | Setting | What it does | Default |
 |---|---|---|
 | Accounts | Server URL, username; password in Obsidian's secret storage | — |
+| Accounts → Allow unencrypted on the home network | Lets the password of this account go over http to a server that is not this computer | off |
 | Calendars & address books → Mirror as notes | Whether a discovered calendar/address book is synced | off |
 | Calendars & address books → Profile | Which mapping profile a collection uses | the matching default profile |
 | Calendars & address books → Different target folder | Overrides the profile's folder for this collection only | profile's folder |
@@ -160,6 +162,7 @@ $ obsidian calendar-notes:events collection=col-off format=json
 ## Security & privacy
 
 - **Passwords live in Obsidian's own secret storage (keychain), per device.** They are not written into your notes, your settings file, or synced with the vault — a second device needs its own password entered once.
+- **The password is not sent unencrypted by default.** It goes over http only to this computer, or when you turn on **Allow unencrypted on the home network** for the account; anyone on that network can then read it. An account that uses https never sends it to an unencrypted address.
 - **No mail is sent by this plugin.** An invitation goes through the server's own scheduling if it offers one, otherwise through a mail plugin you explicitly register, otherwise you get an `.ics` file to send yourself.
 - **No telemetry, no analytics, no third-party service.** The only network traffic is to the DAV server(s) you configure and, if you use it, the mail transport you registered.
 

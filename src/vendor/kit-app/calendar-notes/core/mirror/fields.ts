@@ -1,7 +1,7 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/mirror/fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import type { ContactData, Address } from "../vcard/contact";
-import { primaryEmail, primaryTel } from "../vcard/contact";
-import type { EventData, Attendee } from "../ical/event";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/mirror/fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { ContactData } from "../ical";
+import { formatAddress, primaryEmail, primaryTel } from "../ical";
+import type { EventData, Attendee } from "../ical";
 import { fmKeyFor, type FmVal, type MappingProfile } from "./profile";
 
 export type ManagedValues = Record<string, FmVal | null>;
@@ -9,11 +9,6 @@ export interface AttendeeResolver { (email: string): { path: string; display?: s
 
 const nz = (s: string | undefined): string | null => (s && s.length > 0 ? s : null);
 const list = (a: string[] | undefined): string[] | null => (a && a.length > 0 ? a : null);
-
-export function formatAddress(a: Address): string {
-  const cityLine = [a.zip, a.city].filter((x) => x && x.length).join(" ");
-  return [a.street, cityLine, a.region, a.country].filter((x): x is string => !!x && x.length > 0).join(", ");
-}
 
 export function contactValues(c: ContactData): ManagedValues {
   const typed = (kind: string) => c.emails.find((e) => e.types.includes(kind))?.value;

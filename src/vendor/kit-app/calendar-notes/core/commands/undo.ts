@@ -1,6 +1,6 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/commands/undo.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { parseEvents, primaryEvent } from "../ical/event";
-import { parseContact } from "../vcard/contact";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/commands/undo.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { parseEvents, primaryEvent } from "../ical";
+import { parseContact } from "../ical";
 import { diffEventFields, hrefOfEventTarget } from "./event-commands";
 import { diffContactFields, hrefOfContactTarget } from "./contact-commands";
 import type { CommandContext, CommandDescriptor, CommandPlan } from "./types";

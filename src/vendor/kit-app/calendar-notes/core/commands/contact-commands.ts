@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/commands/contact-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { parseContact, type ContactData } from "../vcard/contact";
-import { applyContactMutation, newContactVcf, type ContactMutation } from "../vcard/mutate";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/commands/contact-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { parseContact, type ContactData } from "../ical";
+import { applyContactMutation, newContactVcf, type ContactMutation } from "../ical";
 import { newId } from "../settings";
 import type { CommandContext, CommandDescriptor, CommandPlan, CommandTarget } from "./types";
 import { CoreError } from "../errors";
+import { diffFields, type FieldDiffRow } from "../../../../code-kit/field-diff";
 
 export function hrefOfContactTarget(target: CommandTarget): string {
   return "href" in target ? target.href : "";
@@ -37,14 +38,8 @@ function contactFieldValue(c: ContactData, field: (typeof CONTACT_DIFF_FIELDS)[n
   }
 }
 
-export function diffContactFields(before: ContactData | undefined, after: ContactData): { field: string; before?: string; after?: string }[] {
-  const out: { field: string; before?: string; after?: string }[] = [];
-  for (const field of CONTACT_DIFF_FIELDS) {
-    const b = before ? contactFieldValue(before, field) : undefined;
-    const a = contactFieldValue(after, field);
-    if (b !== a) out.push({ field, ...(b !== undefined ? { before: b } : {}), ...(a !== undefined ? { after: a } : {}) });
-  }
-  return out;
+export function diffContactFields(before: ContactData | undefined, after: ContactData): FieldDiffRow[] {
+  return diffFields<ContactData, (typeof CONTACT_DIFF_FIELDS)[number]>(before, after, CONTACT_DIFF_FIELDS, { value: contactFieldValue });
 }
 
 /** `summary`/`summaryKey`/`summaryArgs` werden vom Aufrufer gesetzt — s. Kommentar bei

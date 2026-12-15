@@ -1760,7 +1760,7 @@ async function checkP8(port: number, vault: string): Promise<void> {
   }
   try {
     await requireVisible(settingsCdp);
-    const info = await settingsCdp.evaluate<{ hasPwLabel: boolean; hasDiscoverBtn: boolean; hasAccountRow: boolean; hasCollectionPicker: boolean }>(
+    const info = await settingsCdp.evaluate<{ hasPwLabel: boolean; hasDiscoverBtn: boolean; hasAccountRow: boolean; hasCollectionPicker: boolean; insecureToggles: number; insecureOn: number }>(
       `
       const items = [...document.querySelectorAll(".setting-item")];
       const nameOf = (el) => (el.querySelector(".setting-item-name")?.textContent ?? "").trim();
@@ -1777,7 +1777,12 @@ async function checkP8(port: number, vault: string): Promise<void> {
       for (let n = heading?.nextElementSibling; n && !n.classList.contains("setting-item-heading"); n = n.nextElementSibling) {
         if (n.querySelector(".checkbox-container")) { hasCollectionPicker = true; break; }
       }
-      return { hasPwLabel, hasDiscoverBtn, hasAccountRow, hasCollectionPicker };
+      // Heimnetz-Schalter je Konto (settings.accounts.insecureHttp, EN + DE): da und ab Werk aus.
+      const insecure = items.filter((el) => ["Allow unencrypted on the home network", "Unverschlüsselt im Heimnetz erlauben"].includes(nameOf(el)))
+        .map((el) => el.querySelector(".checkbox-container")).filter(Boolean);
+      const insecureToggles = insecure.length;
+      const insecureOn = insecure.filter((el) => el.classList.contains("is-enabled")).length;
+      return { hasPwLabel, hasDiscoverBtn, hasAccountRow, hasCollectionPicker, insecureToggles, insecureOn };
     `,
     );
     const shotsDir = join(REPO_ROOT, "docs/smoke/shots");
@@ -1788,7 +1793,7 @@ async function checkP8(port: number, vault: string): Promise<void> {
     } catch (e) {
       shotDetail = `Screenshot fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`;
     }
-    const ok = info.hasPwLabel && info.hasDiscoverBtn && info.hasAccountRow && info.hasCollectionPicker;
+    const ok = info.hasPwLabel && info.hasDiscoverBtn && info.hasAccountRow && info.hasCollectionPicker && info.insecureToggles > 0 && info.insecureOn === 0;
     record("P8", ok, `${JSON.stringify(info)}; ${shotDetail}`);
   } finally {
     settingsCdp.close();

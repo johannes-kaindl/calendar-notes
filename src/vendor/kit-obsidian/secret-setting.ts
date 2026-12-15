@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.155.0, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/secret-setting.ts
 //
 // Die Geheimnis-Zeile (Welle 42, Einstellungs-Angleichung K3): maskiertes Feld mit Zeigen-Knopf, Ablage im Schlüsselbund. Eigenes Modul neben `secrets`, damit der Schlüsselbund-Zugang ohne

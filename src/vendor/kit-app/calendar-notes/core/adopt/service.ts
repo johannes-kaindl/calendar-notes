@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/adopt/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/adopt/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection } from "../dav/sync";
-import { parseContact } from "../vcard/contact";
-import { parseEvents, primaryEvent } from "../ical/event";
+import { parseContact } from "../ical";
+import { parseEvents, primaryEvent } from "../ical";
 import type { MappingProfile } from "../mirror/profile";
 import { effectiveProfile, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../settings";
 import type { SecretStore, StateStore } from "../sync/types";

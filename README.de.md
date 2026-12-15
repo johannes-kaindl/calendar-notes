@@ -27,6 +27,7 @@ Kalender, Aufgaben und Kontakte liegen normalerweise auf einem Server, den man a
 
 - **Obsidian 1.15.1 oder neuer**, Desktop oder Mobil (`isDesktopOnly` ist nicht gesetzt).
 - **Ein per HTTPS erreichbarer CalDAV-/CardDAV-Server** mit Basic Auth — mailbox.org oder Nextcloud sind die vorgesehenen Ziele; getestet ist das Plugin Ende-zu-Ende gegen [Radicale](https://radicale.org) und folgt denselben Standards (RFC 4791/6352/6578), die auch die beiden anderen Server implementieren — live verifiziert ist das bei keinem der beiden bisher. Eine Abweichung gerne als Issue melden.
+- **Ein Server ohne HTTPS im Heimnetz** geht erst, wenn du beim Konto **Unverschlüsselt im Heimnetz erlauben** einschaltest (ab Werk aus). Ohne den Schalter geht das Passwort über http nur an diesen Rechner.
 - Sonst nichts. Keine Telemetrie, kein Fremddienst außer dem konfigurierten DAV-Server und, falls genutzt, dem selbst registrierten Mail-Transport.
 
 ## Installation
@@ -106,6 +107,7 @@ Die mittlere Spalte ist, was in der Befehlspalette getippt wird.
 | Einstellung | Was sie tut | Standard |
 |---|---|---|
 | Konten | Server-URL, Benutzername; Passwort im Schlüsselbund von Obsidian | — |
+| Konten → Unverschlüsselt im Heimnetz erlauben | Das Passwort dieses Kontos darf über http an einen Server gehen, der nicht dieser Rechner ist | aus |
 | Kalender & Adressbücher → Als Notizen spiegeln | Ob ein gefundener Kalender/Adressbuch synchronisiert wird | aus |
 | Kalender & Adressbücher → Profil | Welches Zuordnungsprofil eine Sammlung nutzt | das passende Standardprofil |
 | Kalender & Adressbücher → Abweichender Zielordner | Überschreibt den Ordner des Profils nur für diese Sammlung | Ordner des Profils |
@@ -161,13 +163,14 @@ $ obsidian calendar-notes:events collection=col-off format=json
 ## Sicherheit & Datenschutz
 
 - **Passwörter liegen im eigenen Schlüsselbund von Obsidian, pro Gerät.** Sie stehen nicht in Notizen, nicht in der Einstellungsdatei und werden nicht mit dem Vault synchronisiert — ein zweites Gerät braucht sein eigenes, einmal eingegebenes Passwort.
+- **Ab Werk geht das Passwort nicht unverschlüsselt hinaus.** Über http geht es nur an diesen Rechner, oder wenn du beim Konto **Unverschlüsselt im Heimnetz erlauben** einschaltest; dann kann es jeder im selben Netz mitlesen. Ein Konto mit https schickt es nie an eine unverschlüsselte Adresse.
 - **Kein Mailversand durch dieses Plugin.** Eine Einladung läuft über das eigene Scheduling des Servers, falls vorhanden, sonst über ein explizit registriertes Mail-Plugin, sonst gibt es eine `.ics`-Datei zum selbst Verschicken.
 - **Keine Telemetrie, keine Analyse, kein Fremddienst.** Der einzige Netzwerkverkehr geht an den/die konfigurierten DAV-Server und, falls genutzt, den registrierten Mail-Transport.
 
 ## Grenzen
 
 - **Kein bidirektionaler Merge.** Der Server ist die Wahrheit; das Frontmatter einer Notiz ist aus Sicht des Plugins nur lesend, außerhalb eines expliziten Kommandos (**Handänderungen auf den Server übertragen** ist die eine bewusste Ausnahme — eine geprüfte und bestätigte Diff-Vorschau, kein stiller Merge).
-- **Aufgaben werden nur in eine Richtung gespiegelt** (Server → Vault). Änderungen an einer Aufgaben-Notiz werden nicht zurückgeschrieben, und ein Kommando zum Anlegen aus dem Vault gibt es noch nicht. Das Lesen ist vollständig: Fälligkeit, Status, Priorität und Kategorien kommen alle an.
+- **Das Zurückschreiben von Aufgaben deckt die Felder ab, die die Zuordnung kennt** — Titel, Fälligkeit, Start, Beschreibung, Status, Priorität und Kategorien. Fortschritt und Erledigungszeit folgen aus dem Statuswechsel und lassen sich nicht von Hand schreiben, Wiederholungsregeln werden gar nicht zurückgeschrieben. Was eine Änderung darüber hinaus berührt, steht vor dem Senden im Dialog.
 - **Wiederholende Termine sind eine Notiz je Master**, nicht eine je Vorkommen. Eine serverseitige Ausnahme für ein einzelnes Vorkommen bekommt eine eigene Notiz, verlinkt mit dem Master.
 - **Auf Mobilgeräten ist das Passwort pro Gerät** — es gibt bewusst keine geräteübergreifende Zugangsdaten-Synchronisation (siehe [Sicherheit](#sicherheit--datenschutz)).
 - **Kalender synchronisieren innerhalb eines Zeitfensters** (standardmäßig 90 Tage zurück / 365 Tage voraus); Termine außerhalb werden archiviert, nicht gelöscht, und tauchen bei einem breiteren Fenster wieder auf.

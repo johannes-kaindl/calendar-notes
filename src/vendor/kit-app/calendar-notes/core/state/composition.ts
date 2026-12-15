@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.155.0, src/apps/calendar-notes/core/state/composition.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { parseEvents, primaryEvent } from "../ical/event";
+// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/state/composition.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { parseEvents, primaryEvent } from "../ical";
 import type { CollectionState } from "./collection-state";
 
 /** Wie sich die Termine einer Sammlung zusammensetzen: ganztaegig (Geburtstage, Feiertage) gegen
