@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-15
+
 ### Security
 - The password goes over unencrypted http only to this computer or with **Allow unencrypted on the home network** (per account, off by default). An account that uses https never sends it to an unencrypted address.
 - **If your server is reached over http in your home network, turn that switch on** in the settings of the account. Until then, syncing and **Test connection and find calendars** stop with a message and the password is not sent.
