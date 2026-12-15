@@ -6,15 +6,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Security
 - The password of each account is now stored in a keychain entry of its own that also depends on the vault. On mobile all vaults share one keychain, so vaults with the same entry name could read, overwrite or remove each other's password. On the first start the existing password is copied to the new entry; the old entry is neither deleted nor overwritten. If the two entries hold different passwords, nothing is overwritten and a notice asks you to enter it again.
+- **Update all devices first** if several devices share this plugin's settings file (`data.json`): a device still on 0.13.0 does not find the password under the new entry name and asks you to enter it again (the old entry is kept).
 
 ### Changed
+- Removing an account now also deletes that account's own keychain entry (0.13.0 kept it). An entry you had linked yourself under another name stays.
 - The password is entered in a masked field of the account row; there is no dialog for picking or creating a keychain entry any more.
 - The explanation “What this plugin does” is gone from the connection settings; what a sync does is now explained under **Sync**.
 - The preview before a command writes to the server, the pickers and the dialogs for pasting and showing text are the ones of the shared library.
 - Kit pins move to obsidian-kit 0.155.0 and code-kit 0.126.0.
 
 ### Fixed
-- The sync state is written so that an interrupted write leaves the previous state readable; a state file that cannot be read now stops with an error instead of counting as empty.
+- The sync state is written so that an interrupted write leaves the previous state readable; a read error on a state file now stops with an error instead of counting as empty (a file with broken JSON still counts as empty).
 - A note with a second calendar-notes block behind the first one is left untouched and reported.
 - **Test connection and find calendars** uses the account as it is now, not as it was when the settings page was drawn.
 
