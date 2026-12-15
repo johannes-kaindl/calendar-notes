@@ -40,7 +40,7 @@ Manuelles Deploy ins Staging-Vault: `OBSIDIAN_PLUGIN_DIR=<staging-vault>/.obsidi
 ## Gotchas
 
 - **Der Transport kennt keine finale URL:** Obsidians `requestUrl` folgt Weiterleitungen selbst; Adressen kommen aus der Antwort (`<d:href>`), nie aus der Anfrage. Details: `.claude/rules/transport-und-discovery.md`.
-- **`SecretComponent` bindet einen Schlüsselbund-Eintrag, kein Passwort:** `onChange` liefert die ID, nie den Wert. Der GUI-Smoke prüft das mit P2a/P2b. Details: `.claude/rules/zugangsdaten.md`.
+- **Das Passwort ist die Geheimnis-Zeile des Kits (ab dem Vendoring mit obsidian-kit nach 0.150.0):** geschrieben wird unter der eigenen Id des Kontos, `account.secretId` kann noch auf einen früher verknüpften fremden Eintrag zeigen, der nur gelesen wird. Der GUI-Smoke prüft das mit P2a/P2b. Details: `.claude/rules/zugangsdaten.md`.
 
 ## Context index
 
