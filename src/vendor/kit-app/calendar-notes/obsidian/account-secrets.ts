@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/account-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/account-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { adoptLinkedSecret, secretIdWithin } from "../../../kit-obsidian/secret-link";
 import type { Account, PluginSettings } from "../core/settings";
 import type { SecretStore } from "../../../code-kit/secrets";

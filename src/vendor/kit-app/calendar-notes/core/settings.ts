@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { isPseudonymizeMode, type PseudonymizeMode } from "../../../kit/pseudonymize-mode";
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
 import type { SchedulingInfo } from "./dav/scheduling";
 import type { SecretStore } from "./sync/types";
@@ -29,6 +30,8 @@ export interface CollectionConfig {
   enabled: boolean;
   profileId: string;
   folderOverride?: string;
+  /** Pseudonymisieren beim Eintreffen (Welle 48): fehlt der Schlüssel, gilt „off“. Nur Termine und Kontakte, nicht Aufgaben. */
+  pseudonymize?: PseudonymizeMode;
   readOnly: boolean;
   /** `supported-calendar-component-set` des Servers (z. B. `["VEVENT"]`, `["VTODO"]`).
    *  Fehlt, wenn der Server nichts sagt — dann wird nichts angenommen. */
@@ -192,6 +195,7 @@ function normalizeCollections(raw: unknown, accountIds: Set<string>, profileIds:
     const comps = o["components"];
     if (Array.isArray(comps) && comps.length > 0 && comps.every((x) => typeof x === "string")) col.components = comps;
     if (typeof o["folderOverride"] === "string") col.folderOverride = o["folderOverride"];
+    if (isPseudonymizeMode(o["pseudonymize"]) && o["pseudonymize"] !== "off") col.pseudonymize = o["pseudonymize"];
     if (typeof o["ctag"] === "string") col.ctag = o["ctag"];
     if (typeof o["syncToken"] === "string") col.syncToken = o["syncToken"];
     out.push(col);

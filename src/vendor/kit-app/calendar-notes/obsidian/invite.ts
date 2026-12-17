@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import { buildImip, type ImipLabels } from "../core/commands/imip";
 import type { MailTransport } from "../core/api/types";
@@ -53,7 +53,7 @@ interface SenderIdentity {
 
 /** Letzter Weg, wenn weder der Server (RFC 6638 schedule-outbox) noch ein registrierter
  *  Mail-Transport verfuegbar ist: die fertige iMIP-`.ics` zum manuellen Verschicken (Kit `showText`). */
-function showInviteIcs(app: App, ics: string, uid: string, notePath: string | undefined): void {
+function showInviteIcs(app: App, ics: string, uid: string, notePath: string | undefined, noVaultFile: boolean): void {
   void showText(app, {
     title: t("invite.icsTitle"),
     text: ics,
@@ -61,7 +61,8 @@ function showInviteIcs(app: App, ics: string, uid: string, notePath: string | un
     copyLabel: t("invite.copy"),
     copiedMessage: t("notice.copied"),
     closeLabel: t("preview.close"),
-    actions: [{ label: t("invite.saveToVault"), cta: true, onClick: () => saveInvite(app, ics, uid, notePath) }],
+    // Eine pseudonymisierende Sammlung legt keine Klartext-Datei im Vault ab: der Text bleibt zum Kopieren.
+    actions: noVaultFile ? [] : [{ label: t("invite.saveToVault"), cta: true, onClick: () => saveInvite(app, ics, uid, notePath) }],
   });
 }
 
@@ -86,6 +87,8 @@ export interface DeliverOpts {
   now: Date;
   /** Pfad der Zielnotiz — bestimmt den Ordner der `.ics`-Datei im `ics`-Fallback (sonst Vault-Root). */
   notePath?: string;
+  /** Pseudonymisierende Sammlung: im `ics`-Fallback keine Datei im Vault anbieten (sie trüge den Klartext). */
+  noVaultFile?: boolean;
 }
 
 /**
@@ -144,6 +147,6 @@ export class InviteRouter {
 
     const uid = "uid" in plan.target ? plan.target.uid : plan.commandId;
     const msg = buildImip(plan, plan.invite.method, account.id, { now: opts.now, labels: imipLabels() });
-    showInviteIcs(this.app, msg.ics, uid, opts.notePath);
+    showInviteIcs(this.app, msg.ics, uid, opts.notePath, opts.noVaultFile === true);
   }
 }

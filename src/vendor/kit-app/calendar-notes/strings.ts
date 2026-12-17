@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -25,6 +25,8 @@ export const EN: Record<string, string> = {
   "adopt.unmatchedNotes": "{0} note(s) remain untouched.",
 
   "cmd.adoptCollection": "Match existing notes…",
+  "cmd.rebuildCollection": "Rebuild a collection from the server…",
+  "cmd.rebuildCollection.placeholder": "Rebuild which collection?",
   "cmd.adoptCollection.placeholder": "Choose a collection to match notes for",
 
   // Kommando-Deskriptoren (M5, Task 1) — Schema `cmd.<id>.title`/`cmd.<id>.desc`/
@@ -148,6 +150,7 @@ export const EN: Record<string, string> = {
   "execute.error.busy": "A sync is currently running — please try again shortly.",
   "execute.error.collection-not-found": "Collection not found.",
   "execute.error.no-secret": "No password stored on this device for this account.",
+  "execute.error.placeholder-unresolved": "Nothing was sent: the text still contains a placeholder that the pseudonymizer cannot resolve (locked, not set up, or unknown).",
   "execute.error.profile-not-found": "Mapping profile not found.",
   "execute.error.transport-error": "The server request failed.",
 
@@ -247,6 +250,7 @@ export const EN: Record<string, string> = {
   "notice.what.removeState": "removing sync state",
   "notice.what.sync": "sync",
   "notice.what.preview": "preview",
+  "notice.what.rebuild": "rebuild",
 
   "op.command": "Command",
   "op.invite": "Invitation",
@@ -343,6 +347,8 @@ export const EN: Record<string, string> = {
 
   "settings.collections.accountPage": "{0} — {1} found",
   "settings.collections.adoptButton": "Match existing notes…",
+  "settings.collections.rebuildButton": "Rebuild from the server…",
+  "settings.collections.rebuildButtonDesc": "Rebuilds every note of this collection from the server, so existing notes follow the “Pseudonymize” setting above (also back to plain text when it is off). You see a preview first. Notes you edited by hand are left as they are and listed; with “Required” and no ready pseudonymizer plugin nothing is written.",
   "settings.collections.adoptButtonDesc": "Once, before the first sync: looks through your vault for notes matching entries on the server and links the two. Without this step the first sync creates new notes — including for contacts you already have. You get a list to confirm first; nothing is changed unasked.",
   "settings.collections.empty": "Nothing found yet. Add an account above and press “Test connection and find calendars” there.",
   "settings.collections.enabled": "Mirror as notes",
@@ -350,6 +356,11 @@ export const EN: Record<string, string> = {
   "settings.collections.enabledMismatch": "This collection holds {0}, which does not match the selected mapping profile. Pick a matching profile — otherwise the sync skips it.",
   "settings.collections.folder": "Different target folder",
   "settings.collections.folderDesc": "Leave empty: the folder from the profile selected above applies (which one that is appears further down under “Profiles”). Only fill this in if this particular calendar should land somewhere other than the rest.",
+  "settings.collections.pseudonymize": "Pseudonymize",
+  "settings.collections.pseudonymizeDesc": "Off: this collection is written as it arrives. If available: events or contacts are pseudonymized while the pseudonymizer plugin is ready, otherwise they are written as plain text. Required: without a ready pseudonymizer plugin no note is written; the object waits on the server and the next sync fetches it. Applies to objects that arrive from now on; existing notes do not change by themselves. Texts you send to the server get their placeholders back first; if one cannot be resolved, nothing is sent.",
+  "settings.pseudonymize.off": "Off",
+  "settings.pseudonymize.ifAvailable": "If available",
+  "settings.pseudonymize.required": "Required",
   "settings.collections.heading": "Calendars & address books",
   "settings.collections.intro": "What is listed here",
   "settings.collections.introDesc": "The calendars and address books held on the server — filled in by “Test connection” on the account. You can only create or delete them at the provider itself; here you choose which of them appear as notes in your vault.",
@@ -465,6 +476,8 @@ export const DE: Record<string, string> = {
   "adopt.unmatchedNotes": "{0} Notiz(en) bleiben unberührt.",
 
   "cmd.adoptCollection": "Bestehende Notizen verknüpfen…",
+  "cmd.rebuildCollection": "Sammlung neu aus dem Server aufbauen…",
+  "cmd.rebuildCollection.placeholder": "Welche Sammlung neu aufbauen?",
   "cmd.adoptCollection.placeholder": "Sammlung wählen, deren Notizen verknüpft werden sollen",
 
   "cmd.contact.create.desc": "Neuen Kontakt in der Ziel-Collection anlegen",
@@ -583,6 +596,7 @@ export const DE: Record<string, string> = {
   "execute.error.busy": "Gerade läuft eine Synchronisation — bitte gleich noch einmal versuchen.",
   "execute.error.collection-not-found": "Sammlung nicht gefunden.",
   "execute.error.no-secret": "Für dieses Konto ist auf diesem Gerät kein Passwort hinterlegt.",
+  "execute.error.placeholder-unresolved": "Nichts gesendet: Der Text enthält noch einen Platzhalter, den der Pseudonymisierer nicht auflösen kann (gesperrt, nicht eingerichtet oder unbekannt).",
   "execute.error.profile-not-found": "Zuordnungsprofil nicht gefunden.",
   "execute.error.transport-error": "Die Anfrage an den Server ist fehlgeschlagen.",
 
@@ -682,6 +696,7 @@ export const DE: Record<string, string> = {
   "notice.what.removeState": "Entfernen des Abgleichstands",
   "notice.what.sync": "Abgleich",
   "notice.what.preview": "Vorschau",
+  "notice.what.rebuild": "Neuaufbau",
 
   "op.command": "Kommando",
   "op.invite": "Einladung",
@@ -774,6 +789,8 @@ export const DE: Record<string, string> = {
 
   "settings.collections.accountPage": "{0} — {1} gefunden",
   "settings.collections.adoptButton": "Bestehende Notizen verknüpfen…",
+  "settings.collections.rebuildButton": "Neu aus dem Server aufbauen…",
+  "settings.collections.rebuildButtonDesc": "Baut jede Notiz dieser Sammlung neu aus dem Server auf, damit bestehende Notizen der Einstellung „Pseudonymisieren“ oben folgen (bei „Aus“ auch zurück zum Klartext). Du siehst vorher eine Vorschau. Von Hand geänderte Notizen bleiben, wie sie sind, und werden genannt; bei „Verlangt“ ohne bereites pseudonymizer wird nichts geschrieben.",
   "settings.collections.adoptButtonDesc": "Einmalig, vor dem ersten Abgleich: sucht in deinem Vault nach Notizen, die zu Einträgen auf dem Server passen, und verbindet beide miteinander. Ohne diesen Schritt legt der erste Abgleich neue Notizen an — auch für Kontakte, die du längst hast. Du bekommst vorher eine Liste zur Bestätigung; ungefragt wird nichts geändert.",
   "settings.collections.empty": "Noch nichts gefunden. Lege oben ein Konto an und drücke dort „Verbindung prüfen und Kalender suchen“.",
   "settings.collections.enabled": "Als Notizen spiegeln",
@@ -781,6 +798,11 @@ export const DE: Record<string, string> = {
   "settings.collections.enabledMismatch": "Hier liegen {0} — das passt nicht zum gewählten Mapping-Profil. Wähle ein passendes Profil, sonst überspringt der Abgleich diesen Eintrag.",
   "settings.collections.folder": "Abweichender Zielordner",
   "settings.collections.folderDesc": "Leer lassen: dann gilt der Ordner aus dem Profil, das oben ausgewählt ist (welcher das ist, steht weiter unten unter „Profile“). Nur ausfüllen, wenn ausgerechnet dieser Kalender woanders landen soll als die übrigen.",
+  "settings.collections.pseudonymize": "Pseudonymisieren",
+  "settings.collections.pseudonymizeDesc": "Aus: Diese Sammlung wird geschrieben, wie sie eintrifft. Wenn verfügbar: Termine oder Kontakte werden pseudonymisiert, solange pseudonymizer bereit ist, sonst als Klartext geschrieben. Verlangt: Ohne bereites pseudonymizer entsteht keine Notiz; das Objekt wartet auf dem Server, der nächste Abgleich holt es nach. Gilt für Objekte, die ab jetzt eintreffen; bestehende Notizen ändern sich nicht von selbst. Texte, die du zum Server schickst, bekommen ihre Platzhalter vorher zurück; lässt sich einer nicht auflösen, wird nichts gesendet.",
+  "settings.pseudonymize.off": "Aus",
+  "settings.pseudonymize.ifAvailable": "Wenn verfügbar",
+  "settings.pseudonymize.required": "Verlangt",
   "settings.collections.heading": "Kalender & Adressbücher",
   "settings.collections.intro": "Was hier steht",
   "settings.collections.introDesc": "Die Kalender und Adressbücher, die auf dem Server liegen — eingetragen durch „Verbindung prüfen“ beim Konto. Anlegen oder löschen kannst du sie nur beim Anbieter selbst; hier wählst du aus, welche davon in deinem Vault als Notizen erscheinen.",

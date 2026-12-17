@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/commands/event-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/commands/event-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseEvents, primaryEvent, type EventData } from "../ical";
 import { applyMutation, newEventIcs, type EventMutation } from "../ical";
 import { newId } from "../settings";

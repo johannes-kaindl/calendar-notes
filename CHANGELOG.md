@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Pseudonymize switch per collection (Off / If available / Required): events and contacts are pseudonymized on arrival through the Pseudonymizer plugin. In Required nothing is written while it is not ready, and no placeholder is ever sent to the server. Todo collections are not covered.
+- A command and a button to rebuild a collection from the server.
+
+### Fixed
+
+- DAV requests with a body send a Content-Length, so servers such as Radicale no longer read the body as empty.
+
 ## [0.15.0] — 2026-12-15
 
 ### Security

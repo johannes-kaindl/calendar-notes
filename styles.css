@@ -143,3 +143,48 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 /* ── SHOW_TEXT_CSS (src/vendor/kit-obsidian/show-text.ts) ── */
 /* Gezeigt werden JSON, Kalenderdaten, Befehle und Prompts: volle Breite und Dickte, damit Einrückungen lesbar bleiben. */
 .okit-show-text { display: block; width: 100%; box-sizing: border-box; resize: vertical; font-family: var(--font-monospace); font-size: var(--font-ui-small); }
+
+/* ── SEGMENTED_CONTROL_CSS (src/vendor/kit-obsidian/segmented-control.ts) ── */
+.okit-segmented {
+  display: inline-flex; flex-wrap: nowrap; align-items: stretch;
+  border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s);
+  background: var(--background-secondary); overflow: hidden;
+}
+.okit-segmented-btn {
+  flex: 0 0 auto; margin: 0; padding: var(--size-2-1) var(--size-4-2);
+  border: 0; border-radius: 0; box-shadow: none;
+  background: transparent; color: var(--text-muted);
+  font-size: var(--font-ui-small); cursor: var(--cursor);
+}
+.okit-segmented-btn + .okit-segmented-btn { border-inline-start: 1px solid var(--background-modifier-border); }
+.okit-segmented-btn:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+/* Der gewählte Knopf unterscheidet sich im Schnitt UND durch die Fläche, nicht nur durch Farbe (WCAG 1.4.1). */
+.okit-segmented-btn.is-active {
+  background: var(--background-primary); color: var(--text-normal); font-weight: var(--font-semibold);
+  box-shadow: inset 0 -2px 0 var(--interactive-accent);
+}
+.okit-segmented-btn:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.okit-segmented-btn:disabled { color: var(--text-faint); cursor: not-allowed; }
+/* Am Telefon eine Tippfläche von mindestens 44 px (Welle 38, K4; vorher rund 21 px bei allen Trägern). Drei Selektorteile mit Element: die Kit-Mobilregel, damit Obsidians Knopfregeln am Telefon nicht gewinnen. */
+.is-mobile .okit-segmented button.okit-segmented-btn {
+  min-height: calc(var(--size-4-10) + var(--size-4-1));
+  min-width: calc(var(--size-4-10) + var(--size-4-1));
+  padding-inline: var(--size-4-3);
+}
+/* Obsidian zieht die Knöpfe einer Einstellungszeile am Telefon (.is-phone .modal) und in einem Behälter bis 400 px (Containerabfrage, auch am Desktop) auf volle Breite. Im Schalter mit overflow hidden lag damit der zweite Knopf außerhalb des Rahmens. Fünf Klassenteile gewinnen gegen beide Obsidian-Regeln (je vier). */
+.setting-item .setting-item-control .okit-segmented[role="radiogroup"] button.okit-segmented-btn { width: auto; max-width: none; }
+/* Reicht in der gestapelten Zeile die Breite nicht, bricht der Schalter in weitere Reihen um: jede Beschriftung bleibt ganz, nur eine, die allein nicht in die Zeile passt, bricht an Wortgrenzen. Die breite Zeile am Desktop bleibt unberührt. Die Trennlinien liegen oben und vorn an jedem Knopf; die am Rand liegenden schneidet der Rahmen ab. */
+.is-phone .modal .setting-item .setting-item-control .okit-segmented[role="radiogroup"] { flex-wrap: wrap; max-width: 100%; }
+.is-phone .modal .setting-item .setting-item-control .okit-segmented[role="radiogroup"] button.okit-segmented-btn {
+  flex: 1 1 auto; height: auto; white-space: normal; overflow-wrap: break-word; line-height: var(--line-height-tight); text-align: center;
+  border-block-start: 1px solid var(--background-modifier-border); border-inline-start: 1px solid var(--background-modifier-border); margin-block-start: -1px; margin-inline-start: -1px;
+}
+/* Die Schwelle liegt bei 500 px, nicht bei Obsidians 400: darüber stapelt Obsidian die Zeile nicht, und drei lange Beschriftungen ragten bis rund 480 px aus ihr heraus (gemessen 1.15.1: 66 px bei 410, 26 px bei 450). */
+@container (max-width: 500px) {
+  .setting-item .setting-item-control .okit-segmented[role="radiogroup"] { flex-wrap: wrap; max-width: 100%; }
+  .setting-item .setting-item-control .okit-segmented[role="radiogroup"] button.okit-segmented-btn {
+    flex: 1 1 auto; height: auto; white-space: normal; overflow-wrap: break-word; line-height: var(--line-height-tight); text-align: center;
+    border-block-start: 1px solid var(--background-modifier-border); border-inline-start: 1px solid var(--background-modifier-border); margin-block-start: -1px; margin-inline-start: -1px;
+  }
+  body:not(.is-mobile) .setting-item .setting-item-control .okit-segmented[role="radiogroup"] button.okit-segmented-btn { min-height: var(--input-height); }
+}

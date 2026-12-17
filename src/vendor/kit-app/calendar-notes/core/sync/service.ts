@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type SyncDelta } from "../dav/sync";
 import { applyDelta } from "../mirror/apply";
+import { protectDelta } from "../transform/protect-delta";
 import { windowFor, toDavTimeRange, type Window } from "../mirror/window";
 import { effectiveProfile, collectionSupports, sourceOf, type CollectionConfig, type PluginSettings } from "../settings";
 import { countEventComposition } from "../state/composition";
@@ -67,7 +68,8 @@ export class SyncService {
     return this.last;
   }
 
-  async runAll(opts?: { dryRun?: boolean }): Promise<RunResult> {
+  /** `interactive`: der Pseudonymizer darf sein Prüffenster öffnen (nur bei einem Abgleich, den der Nutzer selbst auslöst; Intervall und Start bleiben unbeaufsichtigt). */
+  async runAll(opts?: { dryRun?: boolean; interactive?: boolean }): Promise<RunResult> {
     const dryRun = opts?.dryRun ?? false;
     if (!this.deps.busy.tryAcquire()) {
       const now = this.deps.now().toISOString();
@@ -79,7 +81,7 @@ export class SyncService {
       const settings = this.deps.settings();
       const collections: CollectionRunResult[] = [];
       for (const col of settings.collections) {
-        collections.push(await this.processCollection(col, dryRun));
+        collections.push(await this.processCollection(col, dryRun, opts?.interactive ?? false));
       }
       const finishedAt = this.deps.now().toISOString();
       this.notifyHandEdited(collections);
@@ -91,14 +93,16 @@ export class SyncService {
     }
   }
 
-  async runCollection(collectionId: string, opts?: { dryRun?: boolean }): Promise<CollectionRunResult> {
+  /** `rebuild`: die Sammlung vollständig neu aus dem Server aufbauen (Zustand des Abgleichs vergessen, jedes Objekt gilt als geändert). Der Weg, einen Bestand auf einen geänderten Schalter „Pseudonymisieren“ nachzuziehen, in beide Richtungen;
+   *  von Hand geänderte Notizen bleiben dabei, wie sie sind, und werden genannt. */
+  async runCollection(collectionId: string, opts?: { dryRun?: boolean; interactive?: boolean; rebuild?: boolean }): Promise<CollectionRunResult> {
     const dryRun = opts?.dryRun ?? false;
     if (!this.deps.busy.tryAcquire()) return skipped(collectionId, dryRun, "busy");
     try {
       const startedAt = this.deps.now().toISOString();
       const settings = this.deps.settings();
       const col = settings.collections.find((c) => c.id === collectionId);
-      const result = col ? await this.processCollection(col, dryRun) : skipped(collectionId, dryRun, "no-profile");
+      const result = col ? await this.processCollection(col, dryRun, opts?.interactive ?? false, opts?.rebuild ?? false) : skipped(collectionId, dryRun, "no-profile");
       const finishedAt = this.deps.now().toISOString();
       this.notifyHandEdited([result]);
       this.last = { startedAt, finishedAt, collections: [result] };
@@ -113,7 +117,7 @@ export class SyncService {
     if (total > 0) this.deps.notify.handEdited(total);
   }
 
-  private async processCollection(col: CollectionConfig, dryRun: boolean): Promise<CollectionRunResult> {
+  private async processCollection(col: CollectionConfig, dryRun: boolean, interactive = false, rebuild = false): Promise<CollectionRunResult> {
     if (!col.enabled) return skipped(col.id, dryRun, "disabled");
     const settings = this.deps.settings();
     const account = settings.accounts.find((a) => a.id === col.accountId);
@@ -128,6 +132,8 @@ export class SyncService {
     try {
       const transport: Transport = this.deps.transportFor(account, secret);
       const fresh = await refreshCollection(transport, baseCollectionOf(col));
+      // Neu aufbauen: ohne Token und ohne bekannte ETags, damit der Server jedes Objekt liefert.
+      const prevSnapshot = rebuild ? { etags: {} } : state.snapshot;
 
       const now = this.deps.now();
       let timeWindow: Window | undefined;
@@ -146,30 +152,58 @@ export class SyncService {
           // Aufgaben liegen IMMER im Fenster, auch ohne jedes Datum (Spec § 7). Ein
           // serverseitiger Filter wuerde genau die wegschneiden. Gefiltert wird clientseitig
           // in `todoInWindow`; die Listung laeuft ueber PROPFIND Depth 1.
-          delta = await syncCollection(transport, { ...fresh, syncToken: undefined }, state.snapshot, { batchSize: settings.sync.batchSize });
+          delta = await syncCollection(transport, { ...fresh, syncToken: undefined }, prevSnapshot, { batchSize: settings.sync.batchSize });
         } else {
           const timeRange = toDavTimeRange(timeWindow);
-          delta = await syncCollection(transport, { ...fresh, syncToken: undefined }, state.snapshot, { timeRange, batchSize: settings.sync.batchSize });
+          delta = await syncCollection(transport, { ...fresh, syncToken: undefined }, prevSnapshot, { timeRange, batchSize: settings.sync.batchSize });
         }
       } else {
-        delta = await syncCollection(transport, fresh, state.snapshot, { batchSize: settings.sync.batchSize });
+        delta = await syncCollection(transport, rebuild ? { ...fresh, syncToken: undefined } : fresh, prevSnapshot, { batchSize: settings.sync.batchSize });
       }
 
       const lookup = await this.deps.lookupFor(profile);
       const resolveAttendee = this.deps.resolveAttendee?.();
+      // Pseudonymisieren vor Plan und Prüfsumme (Welle 48). Wartende Objekte kommen nicht in den Delta; solange eines wartet, rücken ctag und syncToken nicht vor,
+      // sonst meldete der Server es nie wieder.
+      const mode = col.pseudonymize ?? "off";
+      const prot = await protectDelta({ kind: profile.kind, mode, port: mode === "off" ? undefined : this.deps.protectPort?.(mode), delta, prevEtags: rebuild ? {} : state.snapshot.etags, interactive });
+      const held = prot.waiting.length + prot.errors.length > 0;
       const applyResult = applyDelta({
-        profile, source, delta, state, lookup, now,
+        profile, source, delta: prot.delta, state, lookup, now,
         ...(timeWindow ? { timeWindow } : {}),
         ...(resolveAttendee ? { resolveAttendee } : {}),
+        ...(prot.protect.size > 0 ? { protect: prot.protect, protectRaw: prot.protectRaw } : {}),
       });
       const handEdited = applyResult.plans
         .filter((p): p is Extract<typeof applyResult.plans[number], { op: "update" }> => p.op === "update" && p.handEdited.length > 0)
         .map((p) => ({ path: p.path, keys: p.handEdited }));
+      if (rebuild) {
+        // Eine von Hand geänderte Notiz bleibt, wie sie ist (der Abgleich im Alltag überschreibt sie, ein Neuaufbau über den ganzen Bestand tut es nicht); sie steht in `handEdited` und wird gemeldet.
+        applyResult.plans.forEach((pl, k) => {
+          if (pl.op === "update" && pl.handEdited.length > 0) {
+            applyResult.plans[k] = { op: "skip", path: pl.path, uid: pl.uid, reason: "unchanged" }; applyResult.counts.updated--; applyResult.counts.skipped++;
+            // Die Notiz bleibt alt, also bleibt auch ihr Zustand (written, hash) alt: sonst hielte der Zustand den neuen Stand und jedes Feld sähe beim Zurückschreiben wie eine Handänderung aus.
+            const hp = Object.keys(applyResult.state.objects).find((h) => Object.values(applyResult.state.objects[h]?.notes ?? {}).some((n) => n.path === pl.path));
+            const before = hp === undefined ? undefined : state.objects[hp];
+            if (hp !== undefined && before !== undefined) applyResult.state = { ...applyResult.state, objects: { ...applyResult.state.objects, [hp]: before } };
+          }
+        });
+      }
+      if (held) {
+        // Solange ein Objekt wartet, rückt der Stand der Sammlung (ctag, syncToken) auch im Zustand nicht vor: sonst meldete der nächste Lauf „unverändert“ und das Wartende bliebe für immer unsichtbar.
+        const { ctag, syncToken } = state.snapshot;
+        const snap = { ...applyResult.state.snapshot };
+        delete snap.ctag;
+        delete snap.syncToken;
+        applyResult.state = { ...applyResult.state, snapshot: { ...snap, ...(ctag !== undefined ? { ctag } : {}), ...(syncToken !== undefined ? { syncToken } : {}) } };
+      }
+      applyResult.errors.push(...prot.errors);
+      applyResult.counts.errors += prot.errors.length;
 
       if (dryRun) {
         const errorStr = errorStringOf(applyResult.errors, []);
         this.deps.events?.emit("synced", { collectionId: col.id, counts: applyResult.counts });
-        return { collectionId: col.id, ok: true, dryRun: true, plans: applyResult.plans, counts: applyResult.counts, handEdited, strategy: delta.strategy, ...(errorStr ? { error: errorStr } : {}) };
+        return { collectionId: col.id, ok: true, dryRun: true, plans: applyResult.plans, counts: applyResult.counts, handEdited, strategy: delta.strategy, ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(errorStr ? { error: errorStr } : {}) };
       }
 
       // `emit("changed", …)` laeuft AUSSERHALB des try-Blocks (Fix-Runde 1, Punkt 1) — `emit()`
@@ -196,7 +230,7 @@ export class SyncService {
       const newSettings: PluginSettings = {
         ...settings,
         collections: settings.collections.map((c) =>
-          c.id === col.id ? { ...c, ...(delta.snapshot.ctag ? { ctag: delta.snapshot.ctag } : {}), ...(delta.snapshot.syncToken ? { syncToken: delta.snapshot.syncToken } : {}) } : c,
+          c.id === col.id && !held ? { ...c, ...(delta.snapshot.ctag ? { ctag: delta.snapshot.ctag } : {}), ...(delta.snapshot.syncToken ? { syncToken: delta.snapshot.syncToken } : {}) } : c,
         ),
       };
       await this.deps.saveSettings(newSettings);
@@ -204,7 +238,7 @@ export class SyncService {
       if (errorStr && errorStr !== state.lastRun?.error) this.deps.notify.warn(`${col.displayName}: ${errorStr}`);
 
       this.deps.events?.emit("synced", { collectionId: col.id, counts: applyResult.counts });
-      return { collectionId: col.id, ok: runOk, dryRun: false, plans: applyResult.plans, counts: applyResult.counts, ...(composition ? { composition } : {}), handEdited, strategy: delta.strategy, ...(errorStr ? { error: errorStr } : {}) };
+      return { collectionId: col.id, ok: runOk, dryRun: false, plans: applyResult.plans, counts: applyResult.counts, ...(composition ? { composition } : {}), handEdited, strategy: delta.strategy, ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(prot.plain > 0 ? { plainCount: prot.plain } : {}), ...(errorStr ? { error: errorStr } : {}) };
     } catch (e) {
       const message = errorMessage(e);
       const isNew = message !== state.lastRun?.error;

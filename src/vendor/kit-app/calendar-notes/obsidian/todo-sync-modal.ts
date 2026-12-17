@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/todo-sync-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/todo-sync-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { ButtonComponent, DropdownComponent, Modal, type App } from "obsidian";
 import type { ClassifiedTodo, TodoGroup } from "../core/sync/todo-collect";
 import { t } from "../strings";

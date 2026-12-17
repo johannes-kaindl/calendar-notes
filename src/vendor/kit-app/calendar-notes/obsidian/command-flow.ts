@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
@@ -8,7 +8,8 @@ import { hrefPath, resolveHref } from "../core/dav/url";
 import { listEtags } from "../core/dav/sync";
 import { effectiveProfile, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { ObjectState } from "../core/state/collection-state";
-import { executeCommandPlan, executeCommandPlans, resyncObject, type ExecuteResult } from "../core/sync/execute";
+import { executeCommandPlan, executeCommandPlans, releaseForServer, resyncObject, type ExecuteResult } from "../core/sync/execute";
+import { findPlaceholders } from "../../../code-kit/placeholder";
 import { baseCollectionOf } from "../core/sync/service";
 import { classifyTodos, type ClassifiedTodo, type TodoNoteState } from "../core/sync/todo-collect";
 import { nichtUebertragbareKeys, planTodoCreate } from "../core/commands/todo-commands";
@@ -544,10 +545,16 @@ export class CommandFlow {
         if (!result.resynced) new Notice(t("notice.commandDoneNoResync", result.resyncError ?? ""));
         else new Notice(t("notice.commandDone", trPlan(plan)));
         if (plan.invite) {
-          this.fireAndForget(
-            this.inviteRouter.deliver(resolved.account, plan, { now: this.deps.now(), ...(resolved.file ? { notePath: resolved.file.path } : {}) }),
-            t("op.invite"),
-          );
+          // Die Einladung geht hinaus: Platzhalter aus dem Pseudonymisieren werden vorher zurückgesetzt, sonst steht „Person_…“ in der Mail. Bleibt einer unauflösbar, geht nichts raus.
+          const col = settings.collections.find((c) => sourceOf(c) === plan.target.source);
+          const released = col ? releaseForServer(this.deps, col, plan.newRaw) : (findPlaceholders(plan.newRaw).length === 0 ? { ok: true as const, text: plan.newRaw } : { ok: false as const });
+          if (!released.ok) new Notice(t("execute.error.placeholder-unresolved"));
+          else {
+            this.fireAndForget(
+              this.inviteRouter.deliver(resolved.account, { ...plan, newRaw: released.text }, { now: this.deps.now(), ...(resolved.file ? { notePath: resolved.file.path } : {}), ...(col?.pseudonymize !== undefined && col.pseudonymize !== "off" ? { noVaultFile: true } : {}) }),
+              t("op.invite"),
+            );
+          }
         }
       }
       return result;

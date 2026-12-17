@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.157.0"
+      "ref": "0.159.3"
     },
     "code-kit": {
-      "ref": "0.127.1"
+      "ref": "0.129.2"
     }
   },
   "targets": [
@@ -62,7 +62,9 @@
         "ical",
         "ical-write",
         "ical-lib",
-        "vcard"
+        "vcard",
+        "placeholder",
+        "crop"
       ]
     },
     {
@@ -89,7 +91,18 @@
         "tool-provider",
         "calendar-notes-source",
         "output-target",
-        "shared-settings"
+        "shared-settings",
+        "pseudonymize-mode",
+        "pseudonymizer-source",
+        "vcard-raw-shape",
+        "describe-provider",
+        "drawpad-provider",
+        "image-gen-provider",
+        "image-generation-api",
+        "ocr-provider",
+        "tasknotes-provider",
+        "tasknotes-source",
+        "vault-crews-source"
       ],
       "rewrite": [
         [
@@ -129,7 +142,13 @@
         "secret-setting",
         "setting-status",
         "shared-settings",
-        "show-text"
+        "show-text",
+        "capability-apis",
+        "desktop-require",
+        "pseudonymizer-call",
+        "pseudonymizer-call-strings",
+        "safe-redirect-request",
+        "segmented-control"
       ],
       "rewrite": [
         [
@@ -355,6 +374,26 @@
         [
           "../../../obsidian/",
           "../../../kit-obsidian/"
+        ]
+      ],
+      "vendorJson": "src/vendor/kit-app/calendar-notes"
+    },
+    {
+      "dir": "src/vendor/kit-app/calendar-notes/core/transform",
+      "source": "obsidian-kit",
+      "fromDir": "src/apps/calendar-notes/core/transform",
+      "rewrite": [
+        [
+          "../../../../vendor/code-kit/pure/",
+          "../../../../code-kit/"
+        ],
+        [
+          "../../../../pure/",
+          "../../../../kit/"
+        ],
+        [
+          "../../../../obsidian/",
+          "../../../../kit-obsidian/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"

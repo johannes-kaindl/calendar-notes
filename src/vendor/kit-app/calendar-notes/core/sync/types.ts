@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { NotePlan } from "../mirror/plan";
 import type { NoteLookup } from "../mirror/apply";
 import type { MappingProfile } from "../mirror/profile";
@@ -9,6 +9,8 @@ import type { Account, PluginSettings } from "../settings";
 import type { Transport } from "../dav/types";
 import type { BusyGuard } from "../../../../code-kit/busy-guard";
 import type { SyncEmitter } from "./events";
+import type { ProtectPort } from "../transform/protect-data";
+import type { PseudonymizeMode } from "../../../../kit/pseudonymize-mode";
 
 /** Strukturelle Verträge, die der SyncService konsumiert — src/core/** bleibt damit
  *  obsidian-/node-/DOM-frei (check:pure), waehrend src/obsidian/* konkrete
@@ -70,7 +72,13 @@ export interface SyncDeps {
   /** Optional (Task 7, Spec §5b): `synced`/`changed`-Events fuer die Plugin-API. Optional,
    *  damit bestehende Tests/Fakes ohne Emitter weiterlaufen — `?.emit(...)` ist dann ein No-op. */
   events?: SyncEmitter;
+  /** Der Weg zum Pseudonymizer für den Schalter einer Sammlung (die obsidian-Schicht bindet ihn an `pseudonymizeFor(app, mode, req)`). Fehlt er bei gesetztem Schalter, wartet jedes Objekt: nie Klartext. */
+  protectPort?(mode: PseudonymizeMode): ProtectPort;
+  /** Der Rückweg: setzt Platzhalter in Text, der zum Server geht, auf den Klartext zurück (die obsidian-Schicht bindet `restoreFor`). `hold`: nichts senden. Fehlt der Port bei gesetztem Schalter, gilt jeder Platzhalter im Text als unauflösbar. */
+  restorePort?(mode: PseudonymizeMode): RestorePort;
 }
+
+export type RestorePort = (text: string) => { kind: "release"; text: string } | { kind: "hold"; unknown: string[]; message: string };
 
 export interface CollectionRunResult {
   collectionId: string;
@@ -80,6 +88,9 @@ export interface CollectionRunResult {
   counts: RunInfo["counts"];
   composition?: RunInfo["composition"];
   error?: string;
+  /** Objekte, die auf den Pseudonymizer warten (nichts geschrieben, der nächste Abgleich holt sie nach), und Objekte, die im Klartext weiterliefen („Wenn verfügbar“ ohne Plugin). */
+  waiting?: { href: string; reason: string }[];
+  plainCount?: number;
   handEdited: { path: string; keys: string[] }[];
   strategy?: string;
   skippedReason?: "disabled" | "no-secret" | "no-profile" | "busy" | "unsupported-components";

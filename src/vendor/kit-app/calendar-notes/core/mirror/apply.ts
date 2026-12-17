@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
@@ -17,6 +17,7 @@ import { upsertObject, removeObject, withSnapshot, type CollectionState, type Ru
 import { sha256HexUtf8 } from "../../../../code-kit/sha256";
 import { assertNever } from "./kind";
 import { errorMessage } from "../../../../code-kit/error-message";
+import type { ProtectedItems, ProtectedRaw } from "../transform/protect-delta";
 
 export interface NoteLookup {
   byUid(uid: string, source: string, recurrenceId?: string): ExistingNote | undefined;
@@ -33,6 +34,14 @@ export interface ApplyInput {
   now: Date;
   timeWindow?: Window;
   resolveAttendee?: AttendeeResolver;
+  /**
+   * Die pseudonymisierten Daten je Notiz (Vorlauf `protectDelta`, Welle 48): Werte, Block und Dateiname leiten sich aus ihnen ab, nicht aus dem Original.
+   * Ein Eintrag fehlt nur, wenn der Schalter aus ist; dann gilt das Original wie bisher. Im geschützten Fall werden Teilnehmer nicht zu Kontakt-Links aufgelöst
+   * (die Kontaktnotizen tragen dort die ersetzte Form, der Abgleich über die Mailadresse fände sie nicht).
+   */
+  protect?: ProtectedItems;
+  /** Der ersetzte Rohtext je Objekt (`hrefPath`): der Zustand legt ihn statt des Klartexts ab (`raw` und Verlauf). */
+  protectRaw?: ProtectedRaw;
   /**
    * „Diese UID gehoert zu dieser bereits vorhandenen Notiz."
    *
@@ -100,11 +109,13 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     try {
       const items: Item[] = [];
       if (kind === "contact") {
-        const c = parseContact(obj.data);
+        const c = (i.protect?.get(hp)?.get("") as ContactData | undefined) ?? parseContact(obj.data);
         items.push({ data: c, uid: c.uid, values: contactValues(c), block: renderContactBlock(c) });
       } else if (kind === "event") {
-        for (const e of parseEvents(obj.data)) {
-          items.push({ data: e, uid: e.uid, ...(e.recurrenceId ? { recurrenceId: e.recurrenceId } : {}), values: eventValues(e, { resolveAttendee: i.resolveAttendee, attendeeLinks: i.profile.attendeeLinks, externAttendees: fmKeyFor(i.profile, "attendees_extern") !== null }), block: renderEventBlock(e) });
+        for (const e0 of parseEvents(obj.data)) {
+          const shielded = i.protect?.get(hp)?.get(e0.recurrenceId ?? "") as EventData | undefined;
+          const e = shielded ?? e0;
+          items.push({ data: e, uid: e.uid, ...(e.recurrenceId ? { recurrenceId: e.recurrenceId } : {}), values: eventValues(e, { resolveAttendee: shielded ? undefined : i.resolveAttendee, attendeeLinks: i.profile.attendeeLinks, externAttendees: fmKeyFor(i.profile, "attendees_extern") !== null }), block: renderEventBlock(e) });
         }
       } else if (kind === "todo") {
         for (const td of parseTodos(obj.data)) {
@@ -158,7 +169,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         push(pl);
         const written = pl.op === "create" || pl.op === "update" ? pl.written : (pl.op === "skip" && pl.written) || (state.objects[hp]?.notes[rid]?.written ?? {});
         const hash = pl.op === "create" || pl.op === "update" ? pl.hash : (pl.op === "skip" && pl.hash) || (state.objects[hp]?.notes[rid]?.hash ?? "");
-        state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: obj.data, written, hash, notePath: pl.path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), at });
+        state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written, hash, notePath: pl.path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), at });
       }
     } catch (e) {
       errors.push({ href: obj.href, message: errorMessage(e) });

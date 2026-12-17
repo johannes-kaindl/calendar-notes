@@ -1,17 +1,21 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { CommandPlan } from "../commands/types";
 import { deleteObject, getObject, headEtag, putObject } from "../dav/client";
 import { DavError } from "../dav/types";
 import { hrefPath } from "../dav/url";
 import { applyDelta } from "../mirror/apply";
+import { protectDelta } from "../transform/protect-delta";
 import type { NotePlan } from "../mirror/plan";
 import { effectiveProfile, sourceOf, type PluginSettings } from "../settings";
 import type { SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
+import { findPlaceholders } from "../../../../code-kit/placeholder";
+import type { CollectionConfig } from "../settings";
+import { unshapeAdr } from "../../../../kit/vcard-raw-shape";
 
 /** Neutrale Fehlercodes statt deutschsprachiger Strings (`src/core/**` bleibt i18n-frei) —
  *  die Obsidian-Schicht uebersetzt ueber `execute.error.<code>` (s. `obsidian/execute-i18n.ts`). */
-export type ExecuteErrorCode = "collection-not-found" | "account-not-found" | "profile-not-found" | "no-secret" | "busy" | "transport-error";
+export type ExecuteErrorCode = "collection-not-found" | "account-not-found" | "profile-not-found" | "no-secret" | "busy" | "transport-error" | "placeholder-unresolved";
 
 export type ExecuteResult =
   | { ok: true; uid: string; etag: string | null; resynced: boolean; resyncError?: string }
@@ -95,17 +99,19 @@ export async function resyncObject(
   else if (obj) etags[hp] = obj.etag;
   const snapshot = { ...state.snapshot, etags };
 
+  const mode = col.pseudonymize ?? "off";
+  const prot = await protectDelta({
+    kind: profile.kind, mode, port: mode === "off" ? undefined : deps.protectPort?.(mode), prevEtags: state.snapshot.etags, interactive: false,
+    delta: { changed: deleted || !obj ? [] : [obj], deleted: deleted ? [href] : [], outOfWindow: [], snapshot, strategy: "etag-diff", unchanged: false },
+  });
+  // Wartet das Objekt auf den Pseudonymizer, entsteht keine Notiz und der Zustand bleibt stehen: der nächste Abgleich holt es nach.
+  if (prot.waiting.length > 0) return { plans: [], error: "pseudonymizer-waiting" };
+  if (prot.errors.length > 0) return { plans: [], error: prot.errors.map((e) => e.message).join("; ") };
   const applyResult = applyDelta({
     profile,
     source,
-    delta: {
-      changed: deleted || !obj ? [] : [obj],
-      deleted: deleted ? [href] : [],
-      outOfWindow: [],
-      snapshot,
-      strategy: "etag-diff",
-      unchanged: false,
-    },
+    delta: prot.delta,
+    ...(prot.protect.size > 0 ? { protect: prot.protect, protectRaw: prot.protectRaw } : {}),
     state,
     lookup,
     now,
@@ -184,6 +190,17 @@ export async function executeCommandPlans(deps: SyncDeps, settings: PluginSettin
   }
 }
 
+/** Text, der zum Server geht: Platzhalter aus dem Pseudonymisieren werden vorher zurückgesetzt. Bleibt einer unauflösbar, wird nichts gesendet (ein Platzhalter im Adressbuch wäre ein Datenverlust beim Anbieter).
+ *  Gilt in jeder Stellung, auch in „Aus“: eine Notiz kann aus einer früheren Stellung Platzhalter tragen (Neuaufbau übersprungen, Stellung gewechselt). Die Rücknahme läuft dann wie in „Verlangt“. */
+export function releaseForServer(deps: SyncDeps, col: CollectionConfig, text: string): { ok: true; text: string } | { ok: false } {
+  const mode = col.pseudonymize ?? "off";
+  if (mode === "off" && findPlaceholders(text).length === 0) return { ok: true, text };
+  const port = deps.restorePort?.(mode === "off" ? "required" : mode);
+  if (port === undefined) return findPlaceholders(text).length === 0 ? { ok: true, text } : { ok: false };
+  const r = port(text);
+  return r.kind === "release" ? { ok: true, text: unshapeAdr(r.text) } : { ok: false };
+}
+
 async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings, plan: CommandPlan): Promise<ExecuteResult> {
   const resolved = resolve(deps, settings, plan);
   if ("error" in resolved) return { ok: false, conflict: false, error: resolved.error };
@@ -209,9 +226,12 @@ async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings
   }
 
   const putOpts = plan.createsNew ? { ifNoneMatch: true as const } : { ifMatch: plan.etag ?? "" };
+  const col = settings.collections.find((c) => c.id === collectionId);
+  const released = col ? releaseForServer(deps, col, plan.newRaw) : { ok: true as const, text: plan.newRaw };
+  if (!released.ok) return { ok: false, conflict: false, error: "placeholder-unresolved" };
   let res;
   try {
-    res = await putObject(transport, plan.hrefForPut, plan.newRaw, putOpts, plan.contentType);
+    res = await putObject(transport, plan.hrefForPut, released.text, putOpts, plan.contentType);
   } catch {
     return { ok: false, conflict: false, error: "transport-error" };
   }

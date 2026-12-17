@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/dav/client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/dav/client.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DavError, type DavObject, type Transport } from "./types";
 import { headerValue } from "./transport";
 

@@ -16,6 +16,7 @@ const SOURCES = [
   ["src/vendor/kit-obsidian/plan-card.ts", "PLAN_CARD_CSS"],
   ["src/vendor/kit-obsidian/prompt-text.ts", "PROMPT_TEXT_CSS"],
   ["src/vendor/kit-obsidian/show-text.ts", "SHOW_TEXT_CSS"],
+  ["src/vendor/kit-obsidian/segmented-control.ts", "SEGMENTED_CONTROL_CSS"],
 ];
 
 export function buildStyles() {

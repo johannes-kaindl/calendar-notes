@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/obsidian/choice-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/obsidian/choice-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 import { applyDestructive } from "./confirm";
 

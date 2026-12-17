@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.157.0",
-  "sha": "c92940c",
-  "vendored": "frontmatter.ts, vault-path.ts, tool-provider.ts, calendar-notes-source.ts, output-target.ts, shared-settings.ts",
+  "version": "0.159.3",
+  "sha": "0a4ad14",
+  "vendored": "frontmatter.ts, vault-path.ts, tool-provider.ts, calendar-notes-source.ts, output-target.ts, shared-settings.ts, pseudonymize-mode.ts, pseudonymizer-source.ts, vcard-raw-shape.ts, describe-provider.ts, drawpad-provider.ts, image-gen-provider.ts, image-generation-api.ts, ocr-provider.ts, tasknotes-provider.ts, tasknotes-source.ts, vault-crews-source.ts",
   "license": "AGPL-3.0-or-later"
 }

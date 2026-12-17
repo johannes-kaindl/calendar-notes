@@ -1,4 +1,4 @@
-// vendored from code-kit@0.127.1, src/ts/pure/ical-lib.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.129.2, src/ts/pure/ical-lib.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The part of `ical.js` that `ical`, `ical-write` and `vcard` use, written down as types, plus the error those modules throw.
  *
  *  **The library is injected** (the kit has no npm dependency): the host passes its `ical.js` default export (`ICAL`) to the

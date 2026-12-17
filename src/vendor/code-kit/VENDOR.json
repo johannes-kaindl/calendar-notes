@@ -1,7 +1,7 @@
 {
   "source": "code-kit",
-  "version": "0.127.1",
-  "sha": "2dceed7",
-  "vendored": "timeout.ts, sha256.ts, filename-template.ts, settings.ts, i18n.ts, busy-guard.ts, slug.ts, local-stamp.ts, marker-zone.ts, validate-input.ts, string-list.ts, coded-error.ts, error-message.ts, rel-path.ts, ical-duration.ts, html-escape.ts, ensure-dir.ts, settings_schema.ts, num.ts, is-record.ts, cli-contract.ts, data-url.ts, list-summary.ts, redact.ts, regexp-escape.ts, frontmatter-field.ts, fold-case.ts, secrets.ts, split-list.ts, filename-policy.ts, text-window.ts, phone.ts, typed-emitter.ts, capabilities.ts, iso-date.ts, reasoning.ts, sampling-profiles.ts, similarity.ts, think-splitter.ts, bytes-equal.ts, folder-scope.ts, secret-value.ts, dav.ts, dav-xml.ts, loopback.ts, field-diff.ts, ical.ts, ical-write.ts, ical-lib.ts, vcard.ts, clipboard.ts",
+  "version": "0.129.2",
+  "sha": "4a23495",
+  "vendored": "timeout.ts, sha256.ts, filename-template.ts, settings.ts, i18n.ts, busy-guard.ts, slug.ts, local-stamp.ts, marker-zone.ts, validate-input.ts, string-list.ts, coded-error.ts, error-message.ts, rel-path.ts, ical-duration.ts, html-escape.ts, ensure-dir.ts, settings_schema.ts, num.ts, is-record.ts, cli-contract.ts, data-url.ts, list-summary.ts, redact.ts, regexp-escape.ts, frontmatter-field.ts, fold-case.ts, secrets.ts, split-list.ts, filename-policy.ts, text-window.ts, phone.ts, typed-emitter.ts, capabilities.ts, iso-date.ts, reasoning.ts, sampling-profiles.ts, similarity.ts, think-splitter.ts, bytes-equal.ts, folder-scope.ts, secret-value.ts, dav.ts, dav-xml.ts, loopback.ts, field-diff.ts, ical.ts, ical-write.ts, ical-lib.ts, vcard.ts, placeholder.ts, crop.ts, clipboard.ts",
   "license": "AGPL-3.0-or-later"
 }

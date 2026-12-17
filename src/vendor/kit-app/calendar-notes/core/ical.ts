@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/ical.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/ical.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** iCalendar und vCard: die Bausteine aus code-kit, hier einmal an `ical.js` gebunden. */
 import ICAL from "ical.js";
 import { createIcalReader } from "../../../code-kit/ical";

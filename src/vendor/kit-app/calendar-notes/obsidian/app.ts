@@ -1,9 +1,11 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItems, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { countInSyncWindow, planAdoption, stateAfterAdoption, type AdoptDecision, type LinkPlan } from "../core/adopt/plan";
 import { windowFor } from "../core/mirror/window";
 import { loadServerItems } from "../core/adopt/service";
+import { protectDelta } from "../core/transform/protect-delta";
+import { hrefPath } from "../core/dav/url";
 import { discover, type DiscoveryResult } from "../core/dav/discovery";
 import { discoverScheduling } from "../core/dav/scheduling";
 import type { MappingProfile, ProfileKind } from "../core/mirror/profile";
@@ -175,14 +177,15 @@ export class CalendarNotesApp {
       secrets: this.secrets,
       discover: (account) => this.discoverAccount(account),
       syncNow: (collectionId) => {
-        if (collectionId) this.fireAndForget(this.service.runCollection(collectionId).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
-        else this.fireAndForget(this.runAll(), t("notice.what.sync"));
+        if (collectionId) this.fireAndForget(this.service.runCollection(collectionId, { interactive: true }).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
+        else this.fireAndForget(this.runAll({ interactive: true }), t("notice.what.sync"));
       },
       preview: () => this.fireAndForget(this.previewSync(), t("notice.what.preview")),
       status: (collectionId) => ({ lastRun: this.lastRunCache.get(collectionId), running: this.service.isRunning() }),
       rand: () => Math.random(),
       removeState: (source) => this.fireAndForget(this.deps.stateStore.remove(source), t("notice.what.removeState")),
       adopt: (collectionId) => this.fireAndForget(this.startAdoption(collectionId), t("notice.what.adopt")),
+      rebuild: (collectionId) => this.fireAndForget(this.rebuildCollection(collectionId), t("notice.what.rebuild")),
       profileFromActiveNote: () => this.fireAndForget(this.startProfileFromNote(), t("notice.what.profileFromNote")),
     };
     // `settings` lebt im Plugin (Kommandos/Sync-Deps lesen es dort); der Tab schreibt ueber den
@@ -217,9 +220,10 @@ export class CalendarNotesApp {
 
   // ── Kommandos ────────────────────────────────────────────────────────────
   private registerCommands(): void {
-    this.plugin.addCommand({ id: "sync-all", name: t("cmd.syncAll"), callback: () => this.fireAndForget(this.runAll(), t("notice.what.sync")) });
+    this.plugin.addCommand({ id: "sync-all", name: t("cmd.syncAll"), callback: () => this.fireAndForget(this.runAll({ interactive: true }), t("notice.what.sync")) });
     this.plugin.addCommand({ id: "sync-preview", name: t("cmd.syncPreview"), callback: () => this.fireAndForget(this.previewSync(), t("notice.what.preview")) });
     this.plugin.addCommand({ id: "sync-collection", name: t("cmd.syncCollection"), callback: () => this.openCollectionSuggester() });
+    this.plugin.addCommand({ id: "rebuild-collection", name: t("cmd.rebuildCollection"), callback: () => this.openRebuildSuggester() });
     this.plugin.addCommand({ id: "adopt-collection", name: t("cmd.adoptCollection"), callback: () => this.openAdoptSuggester() });
     this.plugin.addCommand({ id: "profile-from-note", name: t("cmd.profileFromNote"), callback: () => this.fireAndForget(this.startProfileFromNote(), t("notice.what.profileFromNote")) });
     // IDs bewusst OHNE das Wort „command" (obsidianmd/commands/no-command-in-command-id, Teil
@@ -245,8 +249,8 @@ export class CalendarNotesApp {
     });
   }
 
-  async runAll(): Promise<void> {
-    const result = await this.service.runAll();
+  async runAll(opts?: { interactive?: boolean }): Promise<void> {
+    const result = await this.service.runAll(opts?.interactive ? { interactive: true } : undefined);
     this.recordRun(result.finishedAt, result.collections);
   }
 
@@ -255,7 +259,7 @@ export class CalendarNotesApp {
     openPreview(
       this.app,
       result,
-      () => this.fireAndForget(this.runAll(), t("notice.what.sync")),
+      () => this.fireAndForget(this.runAll({ interactive: true }), t("notice.what.sync")),
       (id) => this.settings.collections.find((c) => c.id === id)?.displayName ?? id,
     );
   }
@@ -267,7 +271,7 @@ export class CalendarNotesApp {
       return;
     }
     void this.pickCollection(enabled, t("cmd.syncCollection.placeholder")).then((c) => {
-      if (c) this.fireAndForget(this.service.runCollection(c.id).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
+      if (c) this.fireAndForget(this.service.runCollection(c.id, { interactive: true }).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
     });
   }
 
@@ -277,6 +281,29 @@ export class CalendarNotesApp {
   }
 
   // ── Adoption ─────────────────────────────────────────────────────────────
+  private openRebuildSuggester(): void {
+    const enabled = this.settings.collections.filter((c) => c.enabled);
+    if (enabled.length === 0) {
+      new Notice(t("notice.noEnabledCollections"));
+      return;
+    }
+    void this.pickCollection(enabled, t("cmd.rebuildCollection.placeholder")).then((c) => {
+      if (c) this.fireAndForget(this.rebuildCollection(c.id), t("notice.what.rebuild"));
+    });
+  }
+
+  /** Baut eine Sammlung vollständig neu aus dem Server auf (Probelauf mit Vorschau, dann nach Bestätigung der Lauf): der Weg, einen Bestand auf den Schalter „Pseudonymisieren“ nachzuziehen oder zurückzunehmen. */
+  async rebuildCollection(collectionId: string): Promise<void> {
+    const startedAt = new Date().toISOString();
+    const dry = await this.service.runCollection(collectionId, { dryRun: true, rebuild: true });
+    openPreview(
+      this.app,
+      { startedAt, finishedAt: new Date().toISOString(), collections: [dry] },
+      () => this.fireAndForget(this.service.runCollection(collectionId, { interactive: true, rebuild: true }).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.rebuild")),
+      (id) => this.settings.collections.find((c) => c.id === id)?.displayName ?? id,
+    );
+  }
+
   private openAdoptSuggester(): void {
     const enabled = this.settings.collections.filter((c) => c.enabled);
     if (enabled.length === 0) {
@@ -317,6 +344,23 @@ export class CalendarNotesApp {
     return candidateNotes(draft, profile);
   }
 
+  /** Pseudonymisierende Sammlung: der Zustand legt den Rohtext einer verknüpften Notiz nur in der ersetzten Form ab (Welle 48). Ein Objekt, das wartet oder scheitert, bleibt aus dem Zustand heraus
+   *  (fail closed): die Notiz ist verknüpft, der nächste Abgleich holt das Objekt und schreibt es geschützt. Aus: die Objekte bleiben, wie sie sind. */
+  private async shieldAdoptedItems(source: string, profile: MappingProfile, items: ServerItem[]): Promise<ServerItem[]> {
+    const col = this.settings.collections.find((c) => sourceOf(c) === source);
+    const mode = col?.pseudonymize ?? "off";
+    if (mode === "off" || profile.kind === "todo") return items;
+    const port = this.deps.protectPort?.(mode);
+    const out: ServerItem[] = [];
+    for (const it of items) {
+      const hp = hrefPath(it.href);
+      const prot = await protectDelta({ kind: profile.kind, mode, port, delta: { changed: [{ href: it.href, etag: it.etag, data: it.raw }], deleted: [], outOfWindow: [], snapshot: { etags: {} }, strategy: "etag-diff", unchanged: false }, prevEtags: {}, interactive: true });
+      const raw = prot.protectRaw.get(hp);
+      if (prot.delta.changed.length === 1) out.push(raw !== undefined ? { ...it, raw } : it); // `plain` („Wenn verfügbar“ ohne Plugin): bleibt Klartext wie gemeldet
+    }
+    return out;
+  }
+
   /** Verknuepft sequentiell (nicht parallel) — ein `processFrontMatter`-Fehlschlag bei
    *  Notiz N darf die uebrigen Notizen nicht verhindern, und `stateAfterAdoption` bekommt
    *  danach IMMER nur die tatsaechlich erfolgreichen Links, sonst behauptet der State-Eintrag
@@ -343,7 +387,7 @@ export class CalendarNotesApp {
     // `void ...then()` im Modal den Fehler wieder, s. adoption-modal.ts).
     try {
       const state = await this.deps.stateStore.load(source);
-      const newState = stateAfterAdoption(state, succeeded, items, profile, this.deps.now());
+      const newState = stateAfterAdoption(state, succeeded, await this.shieldAdoptedItems(source, profile, items), profile, this.deps.now());
       await this.deps.stateStore.save(newState);
     } catch (e) {
       new Notice(t("notice.unexpected", t("notice.what.adopt"), describeError(e)));

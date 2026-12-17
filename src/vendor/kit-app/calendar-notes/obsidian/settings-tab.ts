@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -37,6 +37,8 @@ import { promptText } from "../../../kit-obsidian/prompt-text";
 import { profileFromTaskNotes, readTaskNotes } from "./tasknotes";
 import type { SecretStore } from "../../../code-kit/secrets";
 import { describeError } from "./error-i18n";
+import { buildSegmentedControl } from "../../../kit-obsidian/segmented-control";
+import type { PseudonymizeMode } from "../../../kit/pseudonymize-mode";
 
 /** Was der Tab vom Plugin braucht — als Interface, damit Tests eine Attrappe geben können. */
 export interface SettingsHost {
@@ -55,6 +57,8 @@ export interface SettingsHost {
   removeState(source: string): void;
   /** Startet den Adoptions-Fluss (Server-Eintraege ↔ bestehende Notizen) fuer eine Sammlung. */
   adopt(collectionId: string): void;
+  /** Baut eine Sammlung vollständig neu aus dem Server auf (Vorschau, dann Lauf). */
+  rebuild(collectionId: string): void;
   /** Leitet aus der aktiven Notiz ein neues Zuordnungsprofil ab (Kind-Wahl passiert im Host). */
   profileFromActiveNote(): void;
 }
@@ -372,10 +376,27 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
         },
         { name: t("settings.collections.profile"), desc: t("settings.collections.profileDesc"), control: { type: "dropdown", key: `collections.${c.id}.profileId`, options: profileOptions } },
         { name: t("settings.collections.folder"), desc: t("settings.collections.folderDesc"), render: (setting: Setting) => this.renderFolderOverride(setting, c) },
+        // Aufgaben (VTODO) tragen keine Personendaten dieser Art: der Schalter gilt nur für Termine und Kontakte.
+        ...(s.profiles.find((p) => p.id === c.profileId)?.kind === "todo" ? [] : [{ name: t("settings.collections.pseudonymize"), desc: t("settings.collections.pseudonymizeDesc"), render: (setting: Setting) => this.renderPseudonymize(setting, c) }]),
         { name: t("settings.collections.syncButton"), desc: this.statusDesc(c), action: () => this.host.syncNow(c.id) },
+        ...(s.profiles.find((p) => p.id === c.profileId)?.kind === "todo" ? [] : [{ name: t("settings.collections.rebuildButton"), desc: t("settings.collections.rebuildButtonDesc"), action: () => this.host.rebuild(c.id) }]),
         { name: t("settings.collections.adoptButton"), desc: t("settings.collections.adoptButtonDesc"), action: () => this.host.adopt(c.id) },
       ],
     };
+  }
+
+  /** Der Schalter „Pseudonymisieren“ einer Sammlung: Aus / Wenn verfügbar / Verlangt als Segment-Schalter (UI-STANDARD §8). */
+  private renderPseudonymize(setting: Setting, c: CollectionConfig): void {
+    buildSegmentedControl<PseudonymizeMode>(setting.controlEl, {
+      options: [
+        { value: "off", label: t("settings.pseudonymize.off") },
+        { value: "if-available", label: t("settings.pseudonymize.ifAvailable") },
+        { value: "required", label: t("settings.pseudonymize.required") },
+      ],
+      value: c.pseudonymize ?? "off",
+      ariaLabel: t("settings.collections.pseudonymize"),
+      onChange: (v) => this.updateCollection(c.id, { pseudonymize: v === "off" ? undefined : v }),
+    });
   }
 
   private renderFolderOverride(setting: Setting, c: CollectionConfig): void {

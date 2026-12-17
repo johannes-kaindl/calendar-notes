@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/core/commands/registry.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/commands/registry.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { CONTACT_COMMANDS } from "./contact-commands";
 import { EVENT_COMMANDS } from "./event-commands";
 import type { CommandContext, CommandDescriptor } from "./types";

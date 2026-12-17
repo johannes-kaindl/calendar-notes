@@ -31,6 +31,8 @@
  * vor jeder Aenderung, Restore im `finally` — s. Skill gui-smoke-setup § Aufraeumen). `--keep`
  * laesst den erzeugten Zustand stehen (zum Nachschauen).
  */
+import { createServer } from "node:http";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Buffer } from "node:buffer";
@@ -40,6 +42,9 @@ import {
   attachTo,
   beimAbbruch,
   bereiteInstanzVor,
+  clearNotices,
+  clickReal,
+  oeffnePluginEinstellungen,
   istAbgebrochen,
   notices,
   pollUntil,
@@ -142,6 +147,22 @@ const PUNKT = {
   P27: "P27 Senden schreibt auf den Server und zieht die Notiz nach",
   P28: "P28 Im Vault entstandene Aufgabe wird angelegt UND gehoert danach dem Server",
   P29: "P29 Titel-Aenderung an einer ABGEBROCHENEN Aufgabe laesst CANCELLED stehen",
+  PS_A1: "PS-A1 Einstellungen: Zeile „Pseudonymisieren“ mit drei Stellungen je Sammlung (nicht bei Aufgaben) und Knopf „Neu aus dem Server aufbauen…“",
+  PS_A2: "PS-A2 Der gewählte Wert bleibt nach dem Neuladen erhalten (Plugin, data.json, Oberfläche)",
+  PS_B1: "PS-B1 „Verlangt“ ohne bereites Plugin: Handsync schreibt keine Notiz, meldet Wartende, ctag/syncToken und State rücken nicht vor",
+  PS_B2: "PS-B2 Kontrolle: derselbe Lauf mit Schalter Aus schreibt Klartext-Notizen, rückt ctag/syncToken vor, der Grep findet den Klartext",
+  PS_C1: "PS-C1 „Verlangt“ mit bereitem Plugin: Handsync legt Termin und Kontakt mit Platzhaltern an (Prüffenster beantwortet)",
+  PS_C2: "PS-C2 Grep über den ganzen Staging-Vault findet keinen Klartext (außerhalb des eigenen Speichers des Pseudonymizers)",
+  PS_D1: "PS-D1 Rückweg: Handänderung geht als Klartext per PUT zum Server, nie ein Platzhalter",
+  PS_D2: "PS-D2 Kontrolle: Plugin aus → kein PUT, Meldung „Nothing was sent“ (placeholder-unresolved)",
+  PS_E1: "PS-E1 Neuaufbau Aus→Verlangt macht Platzhalter-Fassung, handgeänderte Notiz bleibt und wird genannt",
+  PS_E2: "PS-E2 Rückrichtung: Aus + Neuaufbau bringt Klartext zurück",
+  PS_F1: "PS-F1 Schalter Aus, Notiz mit Platzhaltern, Plugin bereit: Handänderung geht als Klartext zum Server",
+  PS_F2: "PS-F2 Schalter Aus, Notiz mit Platzhaltern, Plugin nicht bereit: nichts gesendet, Meldung",
+  PS_F3: "PS-F3 Anschrift (ADR mit PLZ und Ort) steht in der Notiz ohne Ort, PLZ, Straße im Klartext",
+  PS_G1: "PS-G1 Normaler Abgleich gegen den DAV-Ersatzserver (Basic-Auth, Discovery, Listen, PUT) läuft grün",
+  PS_G2: "PS-G2 302 auf anderen Ursprung: der Zielserver bekommt keinen Authorization-Kopf",
+  PS_G3: "PS-G3 Kontrolle: gleicher Ursprung behält den Authorization-Kopf",
   P8: "P8 Settings-UI (Konto-Unterseite: Passwort-Feld, Discovery-Button, Sammlungs-Auswahl)",
 } as const;
 type PunktId = keyof typeof PUNKT;
@@ -151,6 +172,7 @@ const GRUND: PunktId[] = ["P0", "P1", "P2b", "P2a", "P2", "P2c"];
 const SOLL_JE_ABSCHNITT: Record<Section, readonly PunktId[]> = {
   generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15"],
   pallas: [...GRUND, "P3", "P3b"],
+  pseudonymize: ["P0", "P1", "P2b", "P2a", "P2", "P2c", "PS_A1", "PS_A2", "PS_B1", "PS_B2", "PS_C1", "PS_C2", "PS_D1", "PS_D2", "PS_E2", "PS_E1", "PS_F3", "PS_F1", "PS_F2", "PS_G1", "PS_G2", "PS_G3"],
   todo: [...GRUND, "P21", "P20", "P22", "P23", "P24", "P25", "P26", "P30", "P27", "P28", "P29"],
 };
 /** Nenner eines Laufs: die Punkte des Abschnitts, mit `--focus` zusaetzlich P8. */
@@ -216,6 +238,18 @@ async function runSetup(port: number, vault: string): Promise<void> {
   });
   for (const line of log) console.log(`  ${line}`);
   console.log(`\nVault gebaut unter ${vaultDir}.`);
+  if (arg("section", "generic") === "pseudonymize") {
+    // Das echte Plugin `pseudonymizer` (gebaut, unveraendert) neben calendar-notes legen; der Treiber schaltet es ein und aus.
+    const quelle = resolve(process.env["PSEUDONYMIZER_DIR"] ?? join(REPO_ROOT, "../pseudonymizer"));
+    const ziel = join(vaultDir, ".obsidian/plugins", PSEU_ID);
+    mkdirSync(ziel, { recursive: true });
+    for (const f of ["main.js", "manifest.json", "styles.css"]) copyFileSync(join(quelle, f), join(ziel, f));
+    const cp = join(vaultDir, ".obsidian/community-plugins.json");
+    const liste: string[] = existsSync(cp) ? (JSON.parse(readFileSync(cp, "utf8")) as string[]) : [];
+    if (!liste.includes(PSEU_ID)) liste.push(PSEU_ID);
+    writeFileSync(cp, JSON.stringify(liste));
+    console.log(`  pseudonymizer aus ${quelle} nach ${ziel} kopiert (${JSON.parse(readFileSync(join(quelle, "manifest.json"), "utf8")).version})`);
+  }
 
   const before = await attachTo("workspace", port, vault).catch(() => null);
   if (before) {
@@ -321,7 +355,7 @@ async function seedAccount(cdp: Cdp, radicale: RunningServer): Promise<void> {
   `);
 }
 
-type Section = "generic" | "pallas" | "todo";
+type Section = "generic" | "pallas" | "todo" | "pseudonymize";
 
 interface DiscoverInfo {
   collections: number;
@@ -383,7 +417,7 @@ async function checkP1(cdp: Cdp): Promise<void> {
     // seit M6b dazu `todo-sync` = 11. Die Zahl steht hier bewusst hart: sie ist der einzige
     // Punkt, an dem ein VERSEHENTLICH weggefallenes Kommando auffiele. Wer eines hinzufuegt,
     // zieht sie mit — der Baseline-Lauf vor der Erweiterung meldet das von selbst.
-    const ok = cmds.length === 11 && headingsOk;
+    const ok = cmds.length === 12 && headingsOk; // 12 seit Welle 48 (rebuild-collection)
     record("P1", ok, `${cmds.length} Kommandos, benannte Settings-Gruppen: ${JSON.stringify(named)} (erwartet DE ${JSON.stringify(SETTING_HEADINGS_DE)} oder EN ${JSON.stringify(SETTING_HEADINGS_EN)})`);
   } catch (e) {
     unmeasured("P1", e instanceof Error ? e.message : String(e));
@@ -1800,6 +1834,550 @@ async function checkP8(port: number, vault: string): Promise<void> {
   }
 }
 
+// ── PS: Pseudonymisieren (--section pseudonymize, Welle 48 Linie p-cal) ─────────────────────────────
+// Misst die Schalter-Stellungen je Sammlung gegen das ECHTE Plugin `pseudonymizer` (Plugin-API v1, Erkennung ohne Modell: Regex fuer Mail
+// und Telefon, Namen und Anschrift ueber die mitgegebenen Entitaeten), gegen Radicale und gegen den Vault. Der Staging-Vault bekommt das Plugin
+// ueber `--setup --section pseudonymize` (kopiert main.js/manifest.json/styles.css aus PSEUDONYMIZER_DIR, Standard `../pseudonymizer`).
+const PSEU_ID = "pseudonymizer";
+const PSEU_EV_UID = "ev-pseu-1@test";
+const PSEU_CO_UID = "c-pseu-1@test";
+const PSEU_EV_HREF = "test/kalender/ev-pseu-1.ics";
+const PSEU_CO_HREF = "test/kontakte/c-pseu-1.vcf";
+/** Eindeutig suchbare Klartext-Werte (Name, Familienname, Mail, Telefon, Ort, PLZ, Strasse). Die UID tragen sie bewusst nicht. */
+const PSEU_KLARTEXT = ["Zorro", "Quarkmann", "zorro.quarkmann@beispiel.test", "5550123", "Quarkstadt", "80331", "Quarkweg"];
+const PSEU_EV_ICS = [
+  "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//DE", "BEGIN:VEVENT", `UID:${PSEU_EV_UID}`, "DTSTAMP:20260801T100000Z",
+  "DTSTART;TZID=Europe/Berlin:20260910T140000", "DTEND;TZID=Europe/Berlin:20260910T150000",
+  "SUMMARY:Besprechung mit Zorro Quarkmann", "LOCATION:Quarkweg 7, 80331 Quarkstadt", "DESCRIPTION:Rueckruf unter +49 89 5550123 oder zorro.quarkmann@beispiel.test",
+  "ATTENDEE;CN=Zorro Quarkmann:mailto:zorro.quarkmann@beispiel.test", "STATUS:CONFIRMED", "SEQUENCE:0", "END:VEVENT", "END:VCALENDAR", "",
+].join("\r\n");
+const PSEU_CO_VCF = [
+  "BEGIN:VCARD", "VERSION:3.0", `UID:${PSEU_CO_UID}`, "FN:Zorro Quarkmann", "N:Quarkmann;Zorro;;;", "EMAIL;TYPE=work:zorro.quarkmann@beispiel.test",
+  "TEL;TYPE=cell:+49 89 5550123", "ADR;TYPE=home:;;Quarkweg 7;Quarkstadt;;80331;Deutschland", "END:VCARD", "",
+].join("\r\n");
+const PSEU_PLATZHALTER = /\b(?:Person|Mail|Telefon|Phone|Adresse|Address|Ort|Place)_[a-z0-9]{4,}/gi;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const PSEU_P = `app.plugins.plugins[${JSON.stringify(PSEU_ID)}]`;
+const PSEU_MODAL_BTN = (text: string): string => `(Array.from(document.querySelectorAll(".modal button")).find((b) => b.textContent.trim() === ${JSON.stringify(text)}) || null)`;
+const PSEU_LETZTER_KNOPF = `(Array.from(document.querySelectorAll(".modal.pseu-review-modal .modal-button-container button")).pop() || null)`;
+const PSEU_CTA = `(document.querySelector(".modal button.mod-cta") || null)`;
+
+let bilderDir = "";
+async function pseuBild(cdp: Cdp, name: string, sicht?: Cdp): Promise<string> {
+  if (!bilderDir) return "(kein --bilder)";
+  const ziel = sicht ?? cdp;
+  await sleep(500);
+  const png = await capture(ziel);
+  return writeShot(ziel, name, png, { outDir: bilderDir, captureWidth: 1200, thumbWidth: 400, thumb: false });
+}
+
+async function pseuSetMode(cdp: Cdp, ids: string[], mode: "off" | "if-available" | "required"): Promise<void> {
+  await cdp.evaluate(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    const ids = ${JSON.stringify(ids)}; const mode = ${JSON.stringify(mode)};
+    plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => {
+      if (!ids.includes(c.id)) return c;
+      const { pseudonymize, ...rest } = c;
+      return mode === "off" ? rest : { ...rest, pseudonymize: mode };
+    }) };
+    await plugin.saveSettings();
+    return true;
+  `);
+}
+
+/** Das Plugin `pseudonymizer` einrichten (Befehl „Set up“, Dialog, Kontrollkaestchen, „Continue“) und auf `ready` warten; vorher schon bereit: nichts tun. */
+async function pseuMachBereit(cdp: Cdp): Promise<{ ok: boolean; state: string | null; detail: string }> {
+  const lies = (): Promise<string | null> => cdp.evaluate<string | null>(`const p = ${PSEU_P}; return p ? p.api.status().state : null;`);
+  const s0 = await lies();
+  if (s0 === "ready") return { ok: true, state: s0, detail: "war bereit" };
+  if (s0 === null) return { ok: false, state: null, detail: "Plugin pseudonymizer nicht geladen" };
+  await cdp.evaluate(`app.commands.executeCommandById(${JSON.stringify(`${PSEU_ID}:set-up`)}); return true;`);
+  const d1 = await pollUntil<string>(cdp, `const t = document.querySelector(".modal .modal-title"); return t && t.textContent.trim() === "Set up the table" ? "ok" : null;`, 8000, 250);
+  if (!d1) return { ok: false, state: s0, detail: "Dialog „Set up the table“ erscheint nicht" };
+  await clickReal(cdp, PSEU_MODAL_BTN("Set up"));
+  const code = await pollUntil<string>(cdp, `return document.querySelector(".modal .pseu-code") ? "ok" : null;`, 8000, 250);
+  if (!code) return { ok: false, state: s0, detail: "Code-Dialog erscheint nicht" };
+  await clickReal(cdp, `document.querySelector(".modal .pseu-code-confirm input")`);
+  await sleep(300);
+  await clickReal(cdp, PSEU_MODAL_BTN("Continue"));
+  const bereit = await pollUntil<boolean>(cdp, `const p = ${PSEU_P}; return p && p.api.status().state === "ready" ? true : null;`, 12_000, 250);
+  return { ok: Boolean(bereit), state: await lies(), detail: bereit ? "eingerichtet (frischer Schluessel im Wegwerf-Profil)" : "nicht ready nach Einrichten" };
+}
+
+interface SyncErgebnis { done: boolean; reviews: number; json: string; waiting: number; created: number; updated: number; handEdited: string[]; notices: string }
+/** Handabgleich (`service.runAll({ interactive: true })`, derselbe Weg wie der Knopf und der Befehl „Sync all collections“); das Pruefenster des Pseudonymizers wird mit „uebernehmen“ beantwortet. */
+async function pseuHandSync(cdp: Cdp, neuAufbauen = false): Promise<SyncErgebnis> {
+  await cdp.evaluate(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    window.__psSync = { done: false };
+    (${neuAufbauen} ? Promise.all(plugin.settings.collections.filter((c) => c.enabled).map((c) => plugin.service.runCollection(c.id, { interactive: true, rebuild: true }))) : plugin.service.runAll({ interactive: true })).then((r) => { window.__psSync = { done: true, r }; }, (e) => { window.__psSync = { done: true, err: String(e) }; });
+    return true;
+  `);
+  return pseuWarteLauf(cdp, `window.__psSync && window.__psSync.done`, `window.__psSync.r`);
+}
+
+async function pseuWarteLauf(cdp: Cdp, fertigAusdruck: string, ergebnisAusdruck: string): Promise<SyncErgebnis> {
+  let reviews = 0;
+  const t0 = Date.now();
+  let done = false;
+  while (Date.now() - t0 < 120_000) {
+    done = Boolean(await cdp.evaluate<boolean>(`return Boolean(${fertigAusdruck});`));
+    if (done) break;
+    const rev = await cdp.evaluate<boolean>(`return Boolean(document.querySelector(".modal.pseu-review-modal"));`);
+    if (rev) {
+      if (bilderDir && reviews === 0) await pseuBild(cdp, "pruefenster.png").catch(() => undefined);
+      if (await clickReal(cdp, PSEU_LETZTER_KNOPF)) reviews++;
+    }
+    await sleep(400);
+  }
+  const r = await cdp.evaluate<{ json: string; waiting: number; created: number; updated: number; handEdited: string[] }>(`
+    const r = ${ergebnisAusdruck};
+    const cols = r && r.collections ? r.collections : [];
+    const slim = cols.map((c) => ({ id: c.collectionId, ok: c.ok, counts: c.counts, waiting: c.waiting, handEdited: c.handEdited, strategy: c.strategy, skipped: c.skippedReason }));
+    return {
+      json: JSON.stringify(window.__psSync && window.__psSync.err ? { err: window.__psSync.err } : slim).slice(0, 900),
+      waiting: cols.reduce((n, c) => n + (c.waiting ? c.waiting.length : 0), 0),
+      created: cols.reduce((n, c) => n + c.counts.created, 0),
+      updated: cols.reduce((n, c) => n + c.counts.updated, 0),
+      handEdited: cols.flatMap((c) => (c.handEdited || []).map((h) => h.path)),
+    };
+  `);
+  return { done, reviews, notices: await notices(cdp), ...r };
+}
+
+interface NotizInfo { path: string; text: string }
+async function pseuNotiz(cdp: Cdp, uid: string): Promise<NotizInfo | null> {
+  return cdp.evaluate<NotizInfo | null>(`
+    const f = app.vault.getMarkdownFiles().find((x) => { const fm = app.metadataCache.getFileCache(x)?.frontmatter; return fm && fm["dav_uid"] === ${JSON.stringify(uid)}; });
+    return f ? { path: f.path, text: await app.vault.adapter.read(f.path) } : null;
+  `);
+}
+
+/** Alle Notizen des Smoke-Objekts im Vault (Frontmatter dav_uid), unabhaengig vom Metadaten-Cache: Dateiinhalt durchsucht. */
+async function pseuNotizen(cdp: Cdp): Promise<NotizInfo[]> {
+  return cdp.evaluate<NotizInfo[]>(`
+    const out = [];
+    for (const f of app.vault.getMarkdownFiles()) {
+      if (!(f.path.startsWith("Events/") || f.path.startsWith("Contacts/")) || f.basename === "_index") continue;
+      out.push({ path: f.path, text: await app.vault.adapter.read(f.path) });
+    }
+    return out;
+  `);
+}
+
+function pseuWalk(dir: string, rel = ""): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...pseuWalk(dir, r));
+    else out.push(r);
+  }
+  return out;
+}
+
+interface GrepTreffer { datei: string; begriff: string; auszug?: string; bereich: "calendar-notes" | "pseudonymizer-eigen" | "sonstige" }
+/** Grep ueber den GANZEN Staging-Vault (Dateinamen und Inhalt, auch .obsidian/plugins/calendar-notes/data.json und state/): jeder Treffer mit Bereich. */
+function pseuGrep(basePath: string, begriffe: readonly string[]): { treffer: GrepTreffer[]; dateien: number } {
+  const treffer: GrepTreffer[] = [];
+  const dateien = pseuWalk(basePath);
+  for (const d of dateien) {
+    // Obsidians eigene Zuletzt-geoeffnet-Liste (Dateinamen frueherer Notizen, auch aus der Aus-Kontrolle PS_B2): kein Schreibweg des Plugins.
+    if (d === ".obsidian/workspace.json") continue;
+    const bereich = d.startsWith(".obsidian/plugins/pseudonymizer/") || d.startsWith("_pseudonymizer/") ? "pseudonymizer-eigen" : d.startsWith(".obsidian/plugins/calendar-notes/") || /^(Events|Contacts)\//.test(d) ? "calendar-notes" : "sonstige";
+    let inhalt = "";
+    try { inhalt = readFileSync(join(basePath, d)).toString("latin1").toLowerCase(); } catch { continue; }
+    const name = d.toLowerCase();
+    for (const b of begriffe) {
+      const k = b.toLowerCase();
+      if (name.includes(k) || inhalt.includes(k)) { const at = inhalt.indexOf(k); treffer.push({ datei: d, begriff: b, auszug: at >= 0 ? inhalt.slice(Math.max(0, at - 60), at + 40).replace(/\s+/g, " ") : "(Dateiname)", bereich }); }
+    }
+  }
+  return { treffer, dateien: dateien.length };
+}
+const pseuTrefferText = (ts: GrepTreffer[]): string => ts.length === 0 ? "keine" : ts.slice(0, 8).map((t) => `${t.datei}:${t.begriff} [...${t.auszug ?? ""}...]`).join("; ") + (ts.length > 8 ? ` (+${ts.length - 8})` : "");
+
+async function pseuStateInfo(cdp: Cdp): Promise<{ cols: { id: string; displayName: string; ctag: string | null; syncToken: string | null; mode: string | null }[]; stateDateien: string[]; stateMitObjekt: number }> {
+  return cdp.evaluate(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    const cols = plugin.settings.collections.map((c) => ({ id: c.id, displayName: c.displayName, ctag: c.ctag ?? null, syncToken: c.syncToken ?? null, mode: c.pseudonymize ?? null }));
+    const dir = plugin.manifest.dir + "/state";
+    let stateDateien = []; let mit = 0;
+    if (await app.vault.adapter.exists(dir)) {
+      const l = await app.vault.adapter.list(dir);
+      stateDateien = l.files;
+      for (const f of l.files) { const t = await app.vault.adapter.read(f); if (/pseu-1/.test(t)) mit++; }
+    }
+    return { cols, stateDateien, stateMitObjekt: mit };
+  `);
+}
+
+async function pseuServerGet(radicale: RunningServer, href: string): Promise<string> {
+  const g = await davGet(radicale, href);
+  return g.status === 200 ? g.body : `HTTP ${g.status}`;
+}
+
+/** Notizen und State wie vor dem Teilpunkt (der Smoke nimmt sie fuer die naechste Stufe vom Server frisch). */
+async function pseuLeereVault(cdp: Cdp): Promise<void> {
+  await cdp.evaluate(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    for (const f of app.vault.getMarkdownFiles()) if ((f.path.startsWith("Events/") || f.path.startsWith("Contacts/")) && f.basename !== "_index") await app.vault.delete(f);
+    const dir = plugin.manifest.dir + "/state";
+    if (await app.vault.adapter.exists(dir)) { const l = await app.vault.adapter.list(dir); for (const f of l.files) await app.vault.adapter.remove(f); }
+    plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => { const { ctag, syncToken, ...rest } = c; return rest; }) };
+    await plugin.saveSettings();
+    return true;
+  `);
+}
+
+/** Einstellungen oeffnen und die Zeilen „Pseudonymize“, ihre Segmente und die Knoepfe „Rebuild from the server…“ lesen. */
+const PSEU_TAB = `(() => { const t = app.setting.activeTab; if (!t || t.id !== ${JSON.stringify(PLUGIN_ID)}) return null; return t.containerEl.closest(".modal.mod-settings") || t.containerEl.ownerDocument.querySelector(".modal.mod-settings") || t.containerEl; })()`;
+/** Die Unterseite der Sammlungen („Smoke — 3 found“) per Klick oeffnen, wenn die Zeilen noch nicht zu sehen sind (Unterseite liegt im Einstellungsfenster, nicht in containerEl des Tabs). */
+const PSEU_SEITE_OEFFNEN = `
+  const c = ${PSEU_TAB}; if (!c) return null;
+  if (!Array.from(c.querySelectorAll(".setting-item-name")).some((n) => n.textContent.trim() === "Pseudonymize")) {
+    const seite = Array.from(c.querySelectorAll(".setting-item")).find((z) => / found$/.test((z.querySelector(".setting-item-name")?.textContent ?? "").trim()));
+    if (seite) { seite.click(); await new Promise((r) => setTimeout(r, 900)); }
+  }
+`;
+const PSEU_ZEILEN_LESEN = `
+  ${PSEU_SEITE_OEFFNEN}
+  const name = (z) => { const n = z.querySelector(".setting-item-name"); return n ? n.textContent.trim() : ""; };
+  const alle = Array.from(c.querySelectorAll(".setting-item"));
+  const zeilen = alle.filter((z) => name(z) === "Pseudonymize").map((z) => ({
+    segmente: Array.from(z.querySelectorAll(".okit-segmented-btn")).map((b) => ({ text: b.textContent.trim(), aktiv: b.classList.contains("is-active") || b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" })),
+  }));
+  const knoepfe = alle.filter((z) => name(z) === "Rebuild from the server…" && z.querySelector("button")).length;
+  const titel = alle.map(name).filter(Boolean);
+  return { zeilen, knoepfe, titel };
+`;
+interface PseuZeilen { zeilen: { segmente: { text: string; aktiv: boolean }[] }[]; knoepfe: number; titel: string[] }
+
+async function pseuOeffneEinstellungen(cdp: Cdp, port: number): Promise<{ sicht: Cdp; eigenesFenster: boolean }> {
+  const e = await oeffnePluginEinstellungen(cdp, PLUGIN_ID);
+  return { sicht: e.sicht as Cdp, eigenesFenster: e.eigenesFenster };
+}
+
+/** `sicht`: das Fenster, in dem die Einstellungen offen sind. Liegen sie in einem eigenen Fenster (Obsidian 1.15), oeffnet auch die Vorschau dort (activeWindow); `document` des Hauptfensters sieht sie nicht (W48 p-cal: PS-E1/PS-E2 waren dadurch rot, der Dialog stand da). */
+async function pseuRebuildPerKnopf(cdp: Cdp, index: number, sicht: Cdp = cdp): Promise<SyncErgebnis & { vorschau: boolean }> {
+  await cdp.evaluate(`window.__pseuErr = []; if (!window.__pseuHook) { window.__pseuHook = true; const oe = console.error.bind(console); console.error = (...a) => { window.__pseuErr.push(a.map(String).join(" ").slice(0, 300)); oe(...a); }; window.addEventListener("unhandledrejection", (e) => window.__pseuErr.push("unhandled: " + String(e.reason).slice(0, 300))); } return true;`);
+  const lastFinished = (): Promise<string> => cdp.evaluate<string>(`const r = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].service.lastResult(); return r ? r.finishedAt : "";`);
+  await cdp.evaluate(`
+    ${PSEU_SEITE_OEFFNEN}
+    const zl = Array.from(c.querySelectorAll(".setting-item")).filter((z) => (z.querySelector(".setting-item-name")?.textContent ?? "").trim() === "Rebuild from the server…")[${index}];
+    const b = zl && zl.querySelector("button");
+    if (b) b.click();
+    return Boolean(b);
+  `);
+  // Dialog ODER Meldung abwarten (eine Fehlermeldung ist nach ~5 s weg, der Dialog wuerde sonst als „fehlt“ gezaehlt, ohne dass man den Grund sieht).
+  const erstes = await pollUntil<string>(sicht, `return (document.querySelector(".modal button.mod-cta") || document.querySelector(".notice")) ? JSON.stringify({ cta: Boolean(document.querySelector(".modal button.mod-cta")), notices: Array.from(document.querySelectorAll(".notice")).map((n) => n.textContent), modale: Array.from(document.querySelectorAll(".modal")).map((m) => (m.textContent ?? "").slice(0, 100)) }) : null;`, 15_000, 100);
+  let vorschau = Boolean(erstes && JSON.parse(erstes).cta);
+  if (!vorschau) {
+    vorschau = Boolean(await pollUntil<boolean>(sicht, `return document.querySelector(".modal button.mod-cta") ? true : null;`, 10_000, 300));
+    if (!vorschau) console.log(`  [diag] Neuaufbau ${index}: erste Sicht ${erstes ?? "weder Dialog noch Meldung"}; Fehler in der Konsole: ${await sicht.evaluate<string>(`return JSON.stringify({ err: (window.__pseuErr ?? null), aktivesFenster: activeWindow === window, modalContainer: activeWindow.document.querySelectorAll(".modal-container").length, mod: Array.from(activeWindow.document.querySelectorAll(".modal")).map((m) => m.className + " :: " + (m.textContent ?? "").slice(0, 160) + " :: buttons=" + Array.from(m.querySelectorAll("button")).map((b) => b.className + "/" + b.textContent).join("|")) });`)}`);
+  }
+  // Erst jetzt den Stand merken: der Probelauf hat lastResult schon gesetzt, gewartet wird auf den ECHTEN Lauf nach „Run now“ (sonst liefert der naechste Aufruf den Rest des vorigen).
+  const vorher = await lastFinished();
+  if (vorschau) await clickReal(sicht, PSEU_CTA);
+  const r = await pseuWarteLauf(cdp, `(() => { const r = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].service.lastResult(); return r && r.finishedAt !== ${JSON.stringify(vorher)}; })()`,
+    `app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].service.lastResult()`);
+  return { ...r, vorschau: Boolean(vorschau) };
+}
+
+async function checkPseudonymize(cdp: Cdp, radicale: RunningServer, discovery: DiscoverInfo, port: number): Promise<void> {
+  const basePath = await cdp.evaluate<string>(`return app.vault.adapter.basePath;`);
+  const ids = [discovery.calendarId, discovery.addressbookId];
+  const sammlungen = await cdp.evaluate<{ id: string; kind: string }[]>(`return app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settings.collections.map((c) => ({ id: c.id, kind: c.kind }));`);
+  void sammlungen;
+  // Ausgangslage: nur das eigene Termin- und Kontaktobjekt auf dem Server, nur diese beiden Sammlungen aktiv (Aufgaben aus).
+  for (const h of ["test/kalender/simple-1.ics", "test/kalender/allday-1.ics", "test/kalender/rec-1.ics", "test/kontakte/c3-1.vcf", "test/kontakte/c4-1.vcf"]) await davDelete(radicale, h);
+  const s1 = await davPut(radicale, PSEU_EV_HREF, PSEU_EV_ICS, "text/calendar; charset=utf-8");
+  const s2 = await davPut(radicale, PSEU_CO_HREF, PSEU_CO_VCF, "text/vcard; charset=utf-8");
+  console.log(`  Server: PUT Termin HTTP ${s1}, PUT Kontakt HTTP ${s2}`);
+  await cdp.evaluate(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => ({ ...c, enabled: c.id === ${JSON.stringify(ids[0])} || c.id === ${JSON.stringify(ids[1])} })) };
+    await plugin.saveSettings();
+    return true;
+  `);
+
+  const diag = await cdp.evaluate<string>(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; return JSON.stringify({ accounts: p.settings.accounts.map((a) => a.id), cols: p.settings.collections.map((c) => [c.id, c.accountId, c.kind, c.displayName, c.enabled, c.profileId]), profiles: p.settings.profiles.map((x) => [x.id, x.kind]) });`);
+  console.log(`  Diagnose: ${diag}`);
+  const diag2 = await cdp.evaluate<string>(`const p = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; const r = await p.service.runAll({ dryRun: true }); return JSON.stringify({ cols: p.settings.collections.map((c) => ({ id: c.id, href: c.href, url: c.url, ctag: c.ctag, components: c.components })), pastDays: p.settings.sync.pastDays, dry: r.collections.map((c) => ({ id: c.collectionId, counts: c.counts, skipped: c.skippedReason, err: c.error, plans: c.plans.length })) }).slice(0, 1800);`);
+  console.log(`  Diagnose Trockenlauf: ${diag2}`);
+  console.log(`  Server GET Termin: ${(await pseuServerGet(radicale, PSEU_EV_HREF)).slice(0, 60).replace(/\r?\n/g, " ")}`);
+  // ── A: Einstellungen ───────────────────────────────────────────────
+  console.log("\nA · Einstellungen");
+  await cdp.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PSEU_ID)}); return true;`);
+  const e1 = await pseuOeffneEinstellungen(cdp, port);
+  await sleep(600);
+  const z1 = await cdp.evaluate<PseuZeilen | null>(PSEU_ZEILEN_LESEN);
+  const bildA = await pseuBild(cdp, "A-einstellungen.png", e1.sicht).catch((e) => `Bild fehlgeschlagen: ${String(e)}`);
+  const stellungen = z1 ? z1.zeilen.map((z) => z.segmente.map((s) => s.text).join("|")) : [];
+  const dreiStellungen = z1 !== null && z1.zeilen.length === 2 && stellungen.every((s) => s === "Off|If available|Required");
+  record("PS_A1", dreiStellungen && z1!.knoepfe === 2, `Zeilen „Pseudonymize“=${z1?.zeilen.length ?? "?"} (erwartet 2: Kalender, Kontakte; Aufgaben ohne), Stellungen=${JSON.stringify(stellungen)}, Knoepfe „Rebuild from the server…“=${z1?.knoepfe ?? "?"}; Zeilen der Seite: ${z1 ? z1.titel.join(" / ").slice(0, 400) : "-"}; ${bildA}`);
+  // Klick auf „Required“ der ersten Zeile, Wert im Plugin und auf der Platte, dann Plugin neu laden.
+  await cdp.evaluate(`
+    const c = ${PSEU_TAB};
+    const z = Array.from(c.querySelectorAll(".setting-item")).filter((z) => (z.querySelector(".setting-item-name")?.textContent ?? "").trim() === "Pseudonymize")[0];
+    const b = z && Array.from(z.querySelectorAll(".okit-segmented-btn")).find((x) => x.textContent.trim() === "Required");
+    if (b) b.click();
+    return Boolean(b);
+  `);
+  await sleep(800);
+  const gesetzt = await cdp.evaluate<string | null>(`const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]; const c = plugin.settings.collections.find((x) => x.id === ${JSON.stringify(ids[0])}); return c?.pseudonymize ?? null;`);
+  const platte = await cdp.evaluate<string | null>(`const t = await app.vault.adapter.read(app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].manifest.dir + "/data.json"); const d = JSON.parse(t); const c = (d.collections || []).find((x) => x.id === ${JSON.stringify(ids[0])}); return c?.pseudonymize ?? null;`);
+  await cdp.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)}); await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)}); return true;`);
+  await sleep(800);
+  const e2 = await pseuOeffneEinstellungen(cdp, port);
+  await sleep(600);
+  const z2 = await cdp.evaluate<PseuZeilen | null>(PSEU_ZEILEN_LESEN);
+  const nachNeuladen = await cdp.evaluate<string | null>(`const c = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].settings.collections.find((x) => x.id === ${JSON.stringify(ids[0])}); return c?.pseudonymize ?? null;`);
+  const aktivUi = z2 ? z2.zeilen.map((z) => z.segmente.filter((s) => s.aktiv).map((s) => s.text).join(",")) : [];
+  record("PS_A2", gesetzt === "required" && platte === "required" && nachNeuladen === "required" && aktivUi[0] === "Required",
+    `Klick „Required“: Plugin=${gesetzt}, data.json=${platte}; nach Plugin-Neuladen Plugin=${nachNeuladen}, Segment aktiv je Zeile=${JSON.stringify(aktivUi)} (Kontrolle: zweite Zeile bleibt „Off“: ${aktivUi[1] === "Off"})`);
+  void e2;
+  await schliesseEinstellungen(cdp);
+
+  // ── B: „Verlangt“ ohne bereites Plugin ──────────────────────────────
+  console.log("\nB · Verlangt ohne bereites Plugin");
+  await cdp.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PSEU_ID)}); return true;`);
+  await pseuSetMode(cdp, ids, "required");
+  const vorB = await pseuStateInfo(cdp);
+  await clearNotices(cdp);
+  const rB = await pseuHandSync(cdp);
+  const nachB = await pseuStateInfo(cdp);
+  const notizenB = await pseuNotizen(cdp);
+  const ctagBewegt = JSON.stringify(vorB.cols.map((c) => [c.ctag, c.syncToken])) !== JSON.stringify(nachB.cols.map((c) => [c.ctag, c.syncToken]));
+  record("PS_B1", rB.done && notizenB.length === 0 && rB.created === 0 && rB.waiting >= 2 && !ctagBewegt && nachB.stateMitObjekt === 0,
+    `Notizen=${notizenB.length}, created=${rB.created}, wartend=${rB.waiting}, ctag/syncToken vorher→nachher gleich=${!ctagBewegt} (${JSON.stringify(nachB.cols.map((c) => [c.ctag, c.syncToken]))}), State-Dateien mit dem Objekt=${nachB.stateMitObjekt}, Ergebnis=${rB.json}, Notices="${rB.notices.slice(0, 300)}"`);
+  const grepB = pseuGrep(basePath, PSEU_KLARTEXT);
+  // Kontrolle: derselbe Lauf mit Schalter Aus schreibt die Notizen im Klartext und rueckt ctag/syncToken vor.
+  await pseuSetMode(cdp, ids, "off");
+  const rBk = await pseuHandSync(cdp);
+  const nachBk = await pseuStateInfo(cdp);
+  const notizenBk = await pseuNotizen(cdp);
+  const klartextBk = notizenBk.filter((n) => /Zorro Quarkmann/.test(n.text)).length;
+  const grepBk = pseuGrep(basePath, PSEU_KLARTEXT);
+  const bewegtBk = JSON.stringify(nachBk.cols.map((c) => [c.ctag, c.syncToken])) !== JSON.stringify(nachB.cols.map((c) => [c.ctag, c.syncToken]));
+  record("PS_B2", rBk.created === 2 && notizenBk.length === 2 && klartextBk === 2 && bewegtBk && grepB.treffer.length === 0 && grepBk.treffer.length > 0,
+    `Kontrolle Aus: created=${rBk.created}, Notizen=${notizenBk.length}, mit Klartext „Zorro Quarkmann“=${klartextBk}, ctag/syncToken bewegt=${bewegtBk}, Ergebnis=${rBk.json}, State-Dateien nach B=${JSON.stringify(nachB.stateDateien)}; Grep im ganzen Vault (${grepBk.dateien} Dateien): bei „Verlangt“ ${pseuTrefferText(grepB.treffer)} / bei Aus ${grepBk.treffer.length} Treffer (${pseuTrefferText(grepBk.treffer)})`);
+
+  // ── C: „Verlangt“ mit bereitem Plugin ──────────────────────────────
+  console.log("\nC · Verlangt mit bereitem Plugin");
+  await pseuLeereVault(cdp);
+  await cdp.evaluate(`await app.plugins.enablePlugin(${JSON.stringify(PSEU_ID)}); return true;`);
+  await sleep(1500);
+  const bereit = await pseuMachBereit(cdp);
+  console.log(`  pseudonymizer: ${bereit.detail} (state=${bereit.state})`);
+  await pseuSetMode(cdp, ids, "required");
+  await clearNotices(cdp);
+  const rC = await pseuHandSync(cdp);
+  const notizenC = await pseuNotizen(cdp);
+  const ev = notizenC.find((n) => n.path.startsWith("Events/"));
+  const co = notizenC.find((n) => n.path.startsWith("Contacts/"));
+  const platzC = (t: string | undefined): string[] => (t ?? "").match(PSEU_PLATZHALTER) ?? [];
+  const grepC = pseuGrep(basePath, PSEU_KLARTEXT);
+  const ausserhalb = grepC.treffer.filter((t) => t.bereich !== "pseudonymizer-eigen");
+  record("PS_C1", bereit.ok && rC.created === 2 && notizenC.length === 2 && platzC(ev?.text).length >= 2 && platzC(co?.text).length >= 3,
+    `ready=${bereit.ok}, created=${rC.created}, Prueffenster beantwortet=${rC.reviews}, Notizen=${notizenC.map((n) => n.path).join(", ")}, Platzhalter Termin=${JSON.stringify([...new Set(platzC(ev?.text))])}, Kontakt=${JSON.stringify([...new Set(platzC(co?.text))])}, Ergebnis=${rC.json}`);
+  const bildC = await (async () => {
+    if (!ev) return "(keine Notiz)";
+    await cdp.evaluate(`const f = app.vault.getFileByPath(${JSON.stringify(ev.path)}); await app.workspace.getLeaf(false).openFile(f); return true;`);
+    await sleep(1200);
+    return pseuBild(cdp, "C-notiz-termin.png").catch((e) => `Bild fehlgeschlagen: ${String(e)}`);
+  })();
+  console.log(`  Notiz Termin:\n${(ev?.text ?? "").split("\n").map((l) => `    | ${l}`).join("\n")}\n  Notiz Kontakt:\n${(co?.text ?? "").split("\n").map((l) => `    | ${l}`).join("\n")}`);
+  record("PS_C2", ausserhalb.length === 0 && grepC.dateien > 0 && grepBk.treffer.length > 0,
+    `Grep ueber den ganzen Vault (${grepC.dateien} Dateien, inkl. data.json und state/) nach ${PSEU_KLARTEXT.length} Klartext-Werten: ausserhalb des eigenen Speichers des Pseudonymizers ${ausserhalb.length} Treffer (${pseuTrefferText(ausserhalb)}); im eigenen Speicher des Pseudonymizers ${grepC.treffer.length - ausserhalb.length} (${pseuTrefferText(grepC.treffer.filter((t) => t.bereich === "pseudonymizer-eigen"))}); Kontrolle (derselbe Grep bei Aus, PS_B2): ${grepBk.treffer.length} Treffer; ${bildC}`);
+
+  // ── D: Rueckweg ───────────────────────────────────────────────────
+  console.log("\nD · Rueckweg (Handaenderung → PUT)");
+  const platzGesamt = [...new Set([...platzC(ev?.text), ...platzC(co?.text)])];
+  const fmKey = await cdp.evaluate<string | null>(`
+    const f = app.vault.getFileByPath(${JSON.stringify(ev?.path ?? "")}); if (!f) return null;
+    const fm = app.metadataCache.getFileCache(f)?.frontmatter ?? {};
+    return ["title", "summary", "location"].find((k) => typeof fm[k] === "string" && fm[k] !== "") ?? null;
+  `);
+  console.log(`  Hand-Aenderung am Feld: ${fmKey}`);
+  const handAendern = async (suffix: string, pfad: string = ev?.path ?? ""): Promise<void> => {
+    await cdp.evaluate(`
+      const f = app.vault.getFileByPath(${JSON.stringify(pfad)});
+      if (!f) return false;
+      await app.fileManager.processFrontMatter(f, (fm) => { fm[${JSON.stringify(fmKey ?? "title")}] = String(fm[${JSON.stringify(fmKey ?? "title")}]) + ${JSON.stringify(suffix)}; });
+      await app.workspace.getLeaf(false).openFile(f);
+      return true;
+    `);
+    await sleep(1500);
+  };
+  const pushUndWarte = async (): Promise<{ vorschau: boolean; notices: string }> => {
+    await clearNotices(cdp);
+    await cdp.evaluate(`window.__pseuErr = []; if (!window.__pseuHook) { window.__pseuHook = true; const oe = console.error.bind(console); console.error = (...a) => { window.__pseuErr.push(a.map(String).join(" ").slice(0, 300)); oe(...a); }; window.addEventListener("unhandledrejection", (e) => window.__pseuErr.push("unhandled: " + String(e.reason).slice(0, 300))); } return true;`);
+    const diagP = await cdp.evaluate<string>(`const f = app.workspace.getActiveFile(); const fm = f ? app.metadataCache.getFileCache(f)?.frontmatter : null; const ok = app.commands.executeCommandById(${JSON.stringify(`${PLUGIN_ID}:push-hand-edits`)}); return JSON.stringify({ aktiv: f?.path ?? null, title: fm?.title ?? null, befehlGefunden: ok, modale: document.querySelectorAll(".modal").length });`);
+    console.log(`  [diag] push-hand-edits: ${diagP}`);
+    // Modal ODER Meldung abwarten: ohne Plan zeigt der Befehl nur eine kurze Meldung, die nach 10 s laengst weg waere.
+    await pollUntil<boolean>(cdp, `return (document.querySelector(".modal button.mod-cta") || document.querySelector(".notice")) ? true : null;`, 10_000, 100);
+    const vorschau = await cdp.evaluate<boolean>(`return Boolean(document.querySelector(".modal button.mod-cta"));`);
+    const vorab = vorschau ? "" : await notices(cdp);
+    if (!vorschau && !vorab) console.log(`  [diag] push-hand-edits: weder Dialog noch Meldung; Konsole: ${await cdp.evaluate<string>(`return JSON.stringify(window.__pseuErr);`)}`);
+    if (vorschau) { await sleep(400); await clickReal(cdp, PSEU_CTA); }
+    await sleep(2500);
+    return { vorschau: Boolean(vorschau), notices: vorab || (await notices(cdp)) };
+  };
+  await handAendern(" (neu)");
+  const putD = await pushUndWarte();
+  const serverD = await pseuServerGet(radicale, PSEU_EV_HREF);
+  const platzImServer = (serverD.match(PSEU_PLATZHALTER) ?? []);
+  const unfoldD = serverD.replace(/\r?\n[ \t]/g, "");
+  record("PS_D1", putD.vorschau && /\(neu\)/.test(unfoldD) && /Zorro Quarkmann/.test(unfoldD) && platzImServer.length === 0,
+    `Vorschau-Dialog=${putD.vorschau}, Server enthaelt „(neu)“=${/\(neu\)/.test(unfoldD)}, Klartext „Zorro Quarkmann“=${/Zorro Quarkmann/.test(unfoldD)}, Platzhalter auf dem Server=${platzImServer.length} (${platzImServer.join(",")}; gesucht: ${platzGesamt.join(",")}), Notices="${putD.notices.slice(0, 200)}", SUMMARY-Zeile: ${(unfoldD.match(/SUMMARY[^\r\n]*/) ?? [""])[0]}`);
+  // Kontrolle: Plugin aus, dieselbe Aenderung → kein PUT und die Meldung.
+  await cdp.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PSEU_ID)}); return true;`);
+  await handAendern(" (neu2)");
+  const putK = await pushUndWarte();
+  const bildD = await pseuBild(cdp, "D-notice.png").catch((e) => `Bild fehlgeschlagen: ${String(e)}`);
+  const serverK = (await pseuServerGet(radicale, PSEU_EV_HREF)).replace(/\r?\n[ \t]/g, "");
+  record("PS_D2", putK.vorschau && !/\(neu2\)/.test(serverK) && /Nothing was sent/.test(putK.notices),
+    `Plugin aus: Vorschau=${putK.vorschau}, Server enthaelt „(neu2)“=${/\(neu2\)/.test(serverK)} (erwartet false), Notice mit „Nothing was sent“=${/Nothing was sent/.test(putK.notices)}, Notices="${putK.notices.slice(0, 260)}"; ${bildD}`);
+  await cdp.evaluate(`await app.plugins.enablePlugin(${JSON.stringify(PSEU_ID)}); return true;`);
+  await sleep(1500);
+
+  // ── E: Neuaufbau ───────────────────────────────────────────────────
+  console.log("\nE · Neuaufbau");
+  const bereit2 = await pseuMachBereit(cdp);
+  console.log(`  pseudonymizer nach Wiedereinschalten: ${bereit2.detail} (state=${bereit2.state})`);
+  // Ausgangslage Klartext: Aus + Neuaufbau (Rueckrichtung), dann Verlangt + Neuaufbau (Hinrichtung) mit einer handgeaenderten Notiz.
+  const e3 = await pseuOeffneEinstellungen(cdp, port);
+  const lesen = async (): Promise<PseuZeilen | null> => cdp.evaluate<PseuZeilen | null>(PSEU_ZEILEN_LESEN);
+  const klickStellung = async (zeile: number, text: string): Promise<void> => {
+    await cdp.evaluate(`
+      ${PSEU_SEITE_OEFFNEN}
+      const z = Array.from(c.querySelectorAll(".setting-item")).filter((z) => (z.querySelector(".setting-item-name")?.textContent ?? "").trim() === "Pseudonymize")[${zeile}];
+      const b = z && Array.from(z.querySelectorAll(".okit-segmented-btn")).find((x) => x.textContent.trim() === ${JSON.stringify(text)});
+      if (b) b.click();
+      return true;
+    `);
+    await sleep(700);
+  };
+  void lesen;
+  await klickStellung(0, "Off"); await klickStellung(1, "Off");
+  const rueck0 = await pseuRebuildPerKnopf(cdp, 0, e3.sicht);
+  const rueck1 = await pseuRebuildPerKnopf(cdp, 1, e3.sicht);
+  const notizenE0 = await pseuNotizen(cdp);
+  const klartextE0 = notizenE0.filter((n) => /Zorro/.test(n.text)).length;
+  const klartextKontaktE0 = notizenE0.filter((n) => n.path.startsWith("Contacts/") && /Zorro/.test(n.text)).length;
+  const terminUebersprungenE0 = [...rueck0.handEdited, ...rueck1.handEdited].some((p) => p.startsWith("Events/"));
+  const grepE0 = pseuGrep(basePath, PSEU_KLARTEXT);
+  const diagE0 = `Stellungen=${JSON.stringify((await pseuStateInfo(cdp)).cols.map((c) => c.mode))}; Notizen=${JSON.stringify(notizenE0.map((n) => ({ pfad: n.path, kopf: n.text.replace(/\s+/g, " ").slice(0, 260) })))}; Server-Kontakt=${(await pseuServerGet(radicale, PSEU_CO_HREF)).replace(/\r?\n/g, " ").slice(0, 260)}`;
+  console.log(`  Diagnose E2: ${diagE0}`);
+  // Soll: der Kontakt kommt im Klartext zurueck; der von Hand geaenderte Termin (Titel aus D) wird uebersprungen und genannt, er bleibt unveraendert (nicht „Klartext“).
+  record("PS_E2", rueck0.vorschau && rueck1.vorschau && klartextKontaktE0 === 1 && terminUebersprungenE0 && grepE0.treffer.filter((t) => t.bereich !== "pseudonymizer-eigen").length > 0,
+    `Rueckrichtung Aus + Neuaufbau: Vorschau je Sammlung=${rueck0.vorschau}/${rueck1.vorschau}, Kontakt-Notiz im Klartext=${klartextKontaktE0} von 1 (Notizen gesamt mit Klartext=${klartextE0}/${notizenE0.length}), Termin uebersprungen und genannt=${terminUebersprungenE0}, Grep-Treffer ausserhalb des Pseudonymizers=${grepE0.treffer.filter((t) => t.bereich !== "pseudonymizer-eigen").length}, Lauf=${rueck0.json} ${rueck1.json}`);
+  // Hinrichtung mit einer handgeaenderten Notiz (der Kontakt bleibt unveraendert, der Termin wird von Hand geaendert).
+  const evE = notizenE0.find((n) => n.path.startsWith("Events/"));
+  const fmKeyE = await cdp.evaluate<string | null>(`
+    const f = app.vault.getFileByPath(${JSON.stringify(evE?.path ?? "")}); if (!f) return null;
+    const fm = app.metadataCache.getFileCache(f)?.frontmatter ?? {};
+    return ["title", "summary", "location"].find((k) => typeof fm[k] === "string" && fm[k] !== "") ?? null;
+  `);
+  await cdp.evaluate(`
+    const f = app.vault.getFileByPath(${JSON.stringify(evE?.path ?? "")});
+    if (!f) return false;
+    await app.fileManager.processFrontMatter(f, (fm) => { fm[${JSON.stringify(fmKeyE ?? "title")}] = String(fm[${JSON.stringify(fmKeyE ?? "title")}]) + " HAND"; });
+    return true;
+  `);
+  await sleep(1500);
+  await klickStellung(0, "Required"); await klickStellung(1, "Required");
+  const hin0 = await pseuRebuildPerKnopf(cdp, 0, e3.sicht);
+  const hin1 = await pseuRebuildPerKnopf(cdp, 1, e3.sicht);
+  const bildE = await pseuBild(cdp, "E-neuaufbau.png", e3.sicht).catch((e) => `Bild fehlgeschlagen: ${String(e)}`);
+  const notizenE1 = await pseuNotizen(cdp);
+  const evE1 = notizenE1.find((n) => n.path.startsWith("Events/"));
+  const coE1 = notizenE1.find((n) => n.path.startsWith("Contacts/"));
+  const uebersprungen = [...hin0.handEdited, ...hin1.handEdited];
+  const coKlartext = /Zorro|Quarkmann/.test(coE1?.text ?? "");
+  record("PS_E1", hin0.vorschau && hin1.vorschau && platzC(coE1?.text).length >= 3 && !coKlartext && /HAND/.test(evE1?.text ?? "") && uebersprungen.some((p) => p.startsWith("Events/")),
+    `Aus→Verlangt + Neuaufbau: Kontakt-Notiz mit Platzhaltern=${platzC(coE1?.text).length} Stueck, Kontakt ohne Klartext=${!coKlartext}; handgeaenderter Termin bleibt (HAND=${/HAND/.test(evE1?.text ?? "")}, Termin bleibt unveraendert, Titel aus D mit Platzhalter=${platzC(evE1?.text).length > 0}) und steht in handEdited=${JSON.stringify(uebersprungen)}; Notices="${(hin0.notices + " | " + hin1.notices).slice(0, 300)}"; ${bildE}`);
+
+  // Einstellungsfenster schliessen: solange es das aktive Fenster ist, oeffnen Befehls-Vorschau und Meldungen dort, nicht im Hauptfenster (F1/F2 sahen sie nicht).
+  await cdp.evaluate(`app.setting.close(); return true;`).catch(() => undefined);
+  if (e3.eigenesFenster) { try { e3.sicht.close(); } catch { /* schon zu */ } }
+  await sleep(800);
+
+  // ── F: Schalter „Aus“ mit Platzhalter-Notiz (Review-Fixes, kit bd407b6f) und Anschrift ───────────────
+  console.log("\nF · Aus mit Platzhalter-Notiz, Anschrift");
+  await cdp.evaluate(`const f = app.vault.getFileByPath(${JSON.stringify(evE1?.path ?? "")}); if (f) await app.vault.delete(f); return true;`);
+  await pseuSetMode(cdp, ids, "required");
+  await pseuHandSync(cdp, true); // Notiz geloescht, Server-Objekt unveraendert: nur ein Neuaufbau legt sie wieder an (der Abgleich kennt das Objekt am ETag)
+  // Hinweis: nach dem Loeschen ist der Termin nicht mehr im State als Notiz vorhanden; ein Rebuild-freier Abgleich legt ihn neu an oder meldet ihn; wir pruefen das Ergebnis.
+  const evF = (await pseuNotizen(cdp)).find((n) => n.path.startsWith("Events/"));
+  const coF = (await pseuNotizen(cdp)).find((n) => n.path.startsWith("Contacts/"));
+  const adrZeile = (coF?.text ?? "").split("\n").filter((l) => /adr|address|anschrift|street|city|postal/i.test(l));
+  record("PS_F3", Boolean(coF) && !/Quarkstadt|80331|Quarkweg/.test(coF?.text ?? "") && platzC(coF?.text).length >= 3,
+    `Kontakt-Notiz mit Anschrift: Ort/PLZ/Strasse im Klartext=${/Quarkstadt|80331|Quarkweg/.test(coF?.text ?? "")} (erwartet false); Zeilen zur Anschrift: ${JSON.stringify(adrZeile).slice(0, 300)}`);
+  const platzF = platzC(evF?.text).length;
+  await pseuSetMode(cdp, ids, "off");
+  const ersatzEv = evF;
+  if (ersatzEv) {
+    await cdp.evaluate(`const f = app.vault.getFileByPath(${JSON.stringify(ersatzEv.path)}); await app.workspace.getLeaf(false).openFile(f); return true;`);
+    await handAendern(" (aus)", ersatzEv.path);
+    const putF = await pushUndWarte();
+    const serverF = (await pseuServerGet(radicale, PSEU_EV_HREF)).replace(/\r?\n[ \t]/g, "");
+    record("PS_F1", platzF >= 2 && putF.vorschau && /\(aus\)/.test(serverF) && (serverF.match(PSEU_PLATZHALTER) ?? []).length === 0 && /Zorro Quarkmann/.test(serverF),
+      `Schalter Aus, Notiz traegt ${platzF} Platzhalter, Plugin bereit: Server enthaelt „(aus)“=${/\(aus\)/.test(serverF)}, Klartext-Name=${/Zorro Quarkmann/.test(serverF)}, Platzhalter auf dem Server=${(serverF.match(PSEU_PLATZHALTER) ?? []).length}, Notices="${putF.notices.slice(0, 160)}"`);
+    // Der Push in F1 hat die Notiz per Resync im Klartext neu geschrieben (Stellung Aus): fuer F2 mit bereitem Plugin wieder in die Platzhalter-Fassung bringen (Verlangt + Neuaufbau), dann Plugin aus und Stellung Aus.
+    await pseuSetMode(cdp, ids, "required");
+    await pseuHandSync(cdp, true);
+    await cdp.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PSEU_ID)}); return true;`);
+    await pseuSetMode(cdp, ids, "off");
+    const noch = await pseuNotiz(cdp, PSEU_EV_UID);
+    if (noch && platzC(noch.text).length >= 1) {
+      await handAendern(" (aus2)", noch.path);
+      const putF2 = await pushUndWarte();
+      const serverF2 = (await pseuServerGet(radicale, PSEU_EV_HREF)).replace(/\r?\n[ \t]/g, "");
+      record("PS_F2", putF2.vorschau && !/\(aus2\)/.test(serverF2) && /Nothing was sent/.test(putF2.notices),
+        `Schalter Aus, Platzhalter-Notiz, Plugin nicht bereit: Server enthaelt „(aus2)“=${/\(aus2\)/.test(serverF2)} (erwartet false), Meldung „Nothing was sent“=${/Nothing was sent/.test(putF2.notices)}, Notices="${putF2.notices.slice(0, 200)}"`);
+    } else record("PS_F2", false, `Notiz nach dem Push traegt keine Platzhalter mehr (Platzhalter=${noch ? platzC(noch.text).length : "keine Notiz"}): Kontrolle nicht erzeugbar`);
+  } else {
+    record("PS_F1", false, "Termin-Notiz nach Loeschen und Abgleich nicht neu entstanden");
+    record("PS_F2", false, "Vorbedingung PS_F1 fehlt");
+  }
+
+  record("PS_G1", discovery.collections === 3 && discovery.warnings === 0 && rC.created === 2 && /\(neu\)/.test(unfoldD),
+    `Discovery ${discovery.collections} Sammlungen/${discovery.warnings} Warnungen, Listen+Anlegen (C1 created=${rC.created}), PUT (D1: „(neu)“ auf dem Server=${/\(neu\)/.test(unfoldD)})`);
+  // ── G: Weiterleitung mit Authorization-Kopf (kit request.ts / safe-redirect-request.ts) ─────────────
+  console.log("\nG · 302 auf anderen Ursprung");
+  const logA: { url: string; auth: string | null }[] = [];
+  const logB: { url: string; auth: string | null }[] = [];
+  const srvB = createServer((rq, rs) => { logB.push({ url: rq.url ?? "", auth: (rq.headers["authorization"] as string | undefined) ?? null }); rs.writeHead(404); rs.end(); });
+  await new Promise<void>((ok) => srvB.listen(0, "127.0.0.1", ok));
+  const portB = (srvB.address() as { port: number }).port;
+  let ziel = `http://127.0.0.1:${portB}/ziel`;
+  const srvA = createServer((rq, rs) => {
+    logA.push({ url: rq.url ?? "", auth: (rq.headers["authorization"] as string | undefined) ?? null });
+    if ((rq.url ?? "").startsWith("/gleich")) { rs.writeHead(404); rs.end(); return; }
+    rs.writeHead(302, { Location: ziel }); rs.end();
+  });
+  await new Promise<void>((ok) => srvA.listen(0, "127.0.0.1", ok));
+  const portA = (srvA.address() as { port: number }).port;
+  const versuch = async (basis: string): Promise<string> => cdp.evaluate<string>(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    const account = { id: "acc-redir", name: "Redir", baseUrl: ${JSON.stringify(basis)}, username: "u", secretId: ${JSON.stringify(SECRET_ID)}, insecureHttp: true };
+    try { await plugin.discoverAccount(account); return "ok"; } catch (e) { return "Fehler: " + String(e && e.message || e).slice(0, 160); }
+  `);
+  const rAnders = await versuch(`http://127.0.0.1:${portA}/`);
+  const aSahAuth = logA.some((l) => l.auth !== null);
+  const bAuth = logB.filter((l) => l.auth !== null).length;
+  record("PS_G2", logB.length >= 1 && aSahAuth && bAuth === 0,
+    `302 auf anderen Port: Quelle sah Authorization=${aSahAuth} (Kontrolle: der Kopf wird gesendet), Zielserver bekam ${logB.length} Anfrage(n), davon mit Authorization=${bAuth} (erwartet 0); Discovery-Antwort: ${rAnders}`);
+  logA.length = 0;
+  ziel = `http://127.0.0.1:${portA}/gleich`;
+  const rGleich = await versuch(`http://127.0.0.1:${portA}/`);
+  const gleichMit = logA.filter((l) => l.url.startsWith("/gleich") && l.auth !== null).length;
+  record("PS_G3", gleichMit >= 1, `Kontrolle gleicher Ursprung: Anfragen an /gleich mit Authorization=${gleichMit} (erwartet >=1); Antwort: ${rGleich}`);
+  srvA.close(); srvB.close();
+  await schliesseEinstellungen(cdp);
+}
+
 // ── main ─────────────────────────────────────────────────────────────────
 async function main(): Promise<void> {
   // Der Port ist PFLICHT: ein Default 9222 traefe die reguelaere Instanz (Dach-AGENTS § Staging-Vaults).
@@ -1810,7 +2388,7 @@ async function main(): Promise<void> {
   const port = Number(portArg);
   const vault = arg("vault", "calendar-notes");
   const section = arg("section", "generic") as Section;
-  if (!(section in SOLL_JE_ABSCHNITT)) throw new Error(`Unbekannter --section "${section}" (generic | pallas | todo)`);
+  if (!(section in SOLL_JE_ABSCHNITT)) throw new Error(`Unbekannter --section "${section}" (generic | pallas | todo | pseudonymize)`);
   const keep = flag("keep");
   const focus = flag("focus");
   const setup = flag("setup");
@@ -1835,7 +2413,9 @@ async function main(): Promise<void> {
   if (focus) await requireVisible(cdp);
   // Frisches Profil: Vertrauensdialog bestaetigen, Restricted Mode aufheben, Plugin laden (nur im
   // eigenen Staging-Vault; ein fremdes Fenster bleibt unberuehrt und scheitert unten mit Ansage).
-  const instanz = await bereiteInstanzVor(cdp, { pluginIds: [PLUGIN_ID], nurVault: vault, sprache: "en" });
+  bilderDir = arg("bilder", "");
+  if (section === "pseudonymize" && bilderDir) await requireVisible(cdp);
+  const instanz = await bereiteInstanzVor(cdp, { pluginIds: section === "pseudonymize" ? [PLUGIN_ID, PSEU_ID] : [PLUGIN_ID], nurVault: vault, sprache: "en" });
   console.log(`Instanz vorbereitet: ${instanz.hinweis}`);
 
   // HERKUNFT DES BUILDS, bevor irgendetwas gemessen wird — und bevor der try-Block den ersten
@@ -1989,7 +2569,17 @@ async function main(): Promise<void> {
     await checkP2(discovery, section);
     await checkP2cUpdate(cdp, radicale);
 
-    if (section === "pallas") {
+    if (section === "pseudonymize") {
+      // Der Schluessel der Messung (erfundener Schluessel im Wegwerf-Profil) bleibt nicht stehen; das Plugin `pseudonymizer` wird danach wieder eingeschaltet.
+      anmelden("Pseudonymizer: Schluessel loeschen, Plugin wieder an", () =>
+        cdp.evaluate(`
+          try { await app.plugins.enablePlugin(${JSON.stringify(PSEU_ID)}); } catch {}
+          const p = ${PSEU_P}; if (p && p.keys) p.keys.clear();
+          return true;
+        `),
+      );
+      await checkPseudonymize(cdp, radicale, discovery, port);
+    } else if (section === "pallas") {
       const profileIds = await createPallasProfiles(cdp);
       await wirePallasCollections(cdp, profileIds);
       await checkP3(cdp, discovery);

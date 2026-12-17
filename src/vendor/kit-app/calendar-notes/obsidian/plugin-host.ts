@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.157.0, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import type { Transport } from "../core/dav/types";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -14,6 +14,7 @@ import { isMailTransport } from "../../../kit/calendar-notes-source";
 // Form-Diagnose fuer `registerMailTransport` (`api.ts`): die API oeffnet keine UI.
 export { isMailTransport };
 import { adapterStateStore } from "./state-store";
+import { pseudonymizeFor, restoreFor } from "../../../kit-obsidian/pseudonymizer-call";
 import { accountTransport } from "./transport";
 import { obsidianSecretStore } from "../../../kit-obsidian/secrets";
 import { vaultPlanExecutor, VaultNoteLookup } from "./vault-notes";
@@ -143,5 +144,11 @@ export function buildSyncDeps(app: App, pluginDir: string, host: { settings(): P
     notify,
     now: () => new Date(),
     resolveAttendee: () => buildAttendeeIndex(app, host.settings()),
+    // Der Schalter einer Sammlung entscheidet im Kit-Aufruf, was ohne bereites Plugin gilt (in „Verlangt“ nie Klartext).
+    protectPort: (mode) => (req) => pseudonymizeFor(app, mode, req),
+    restorePort: (mode) => (text) => {
+      const r = restoreFor(app, mode, text, "calendar-notes");
+      return r.kind === "release" ? { kind: "release", text: r.text } : { kind: "hold", unknown: r.unknown, message: r.message };
+    },
   };
 }
