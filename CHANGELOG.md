@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-17
+
 ### Added
 
 - Pseudonymize switch per collection (Off / If available / Required): events and contacts are pseudonymized on arrival through the Pseudonymizer plugin. In Required nothing is written while it is not ready, and no placeholder is ever sent to the server. Todo collections are not covered.
