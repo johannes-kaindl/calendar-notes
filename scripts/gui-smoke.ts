@@ -52,11 +52,11 @@ import {
   requireUntil,
   requireVisible,
   schliesseEinstellungen,
-} from "../../tools/obsidian-cdp/cdp.js";
-import { createBilanz, parseArgs, runDriver, type Bilanz } from "../../tools/obsidian-cdp/bilanz.js";
-import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../tools/obsidian-cdp/vault.js";
-import { capture, writeShot } from "../../tools/obsidian-cdp/shot.js";
-import { warteBisMitStand } from "../../tools/obsidian-cdp/warten.js";
+} from "../../../tools/obsidian-cdp/cdp.js";
+import { createBilanz, parseArgs, runDriver, type Bilanz } from "../../../tools/obsidian-cdp/bilanz.js";
+import { buildVault, requireEigenerBuild, stagingVaultDir } from "../../../tools/obsidian-cdp/vault.js";
+import { capture, writeShot } from "../../../tools/obsidian-cdp/shot.js";
+import { warteBisMitStand } from "../../../tools/obsidian-cdp/warten.js";
 import { startRadicale, type RunningServer } from "./dav-server.js";
 
 const PLUGIN_ID = "calendar-notes";
