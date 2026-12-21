@@ -2,7 +2,7 @@
 
 CalDAV-Termine, CardDAV-Kontakte und VTODO-Aufgaben als Notiz-Spiegel; der Server ist die Wahrheit, geschrieben wird nur über Kommandos.
 
-> **Workspace-Standards (maintainer-lokal):** Die verbindliche Leitkonvention steht in `_docs/CONVENTIONS.md` im Multi-Projekt-Workspace des Maintainers, `../../../workspace/_docs` relativ zu diesem Repo — nicht Teil dieses Repos, ignorieren falls im Klon nicht vorhanden. Modell comply-or-explain.
+> **Workspace-Standards (maintainer-lokal):** Die verbindliche Leitkonvention steht in `_docs/CONVENTIONS.md` im Multi-Projekt-Workspace des Maintainers, `../../workspace/_docs` relativ zu diesem Repo — nicht Teil dieses Repos, ignorieren falls im Klon nicht vorhanden. Modell comply-or-explain.
 
 ## Architecture principles
 
@@ -25,17 +25,17 @@ npm run shots                # README-Bilder (Skill readme-shots)
 npm run deploy               # build + cp nach $OBSIDIAN_PLUGIN_DIR
 ```
 
-Manuelles Deploy ins Staging-Vault: `OBSIDIAN_PLUGIN_DIR=<staging-vault>/.obsidian/plugins/calendar-notes npm run deploy` (Staging-Vault `$STAGING_VAULTS_DIR/calendar-notes`, Regeln in `../../.claude/rules/staging-vaults.md`). Der Smoke braucht ein laufendes Obsidian in einer Zweitinstanz und den CDP-Lock; Rezept in `scripts/gui-smoke.ts` (Kopf) und `../../.claude/rules/obsidian-instanz.md`.
+Manuelles Deploy ins Staging-Vault: `OBSIDIAN_PLUGIN_DIR=<staging-vault>/.obsidian/plugins/calendar-notes npm run deploy` (Staging-Vault `$STAGING_VAULTS_DIR/calendar-notes`, Regeln in `../.claude/rules/staging-vaults.md`). Der Smoke braucht ein laufendes Obsidian in einer Zweitinstanz und den CDP-Lock; Rezept in `scripts/gui-smoke.ts` (Kopf) und `../.claude/rules/obsidian-instanz.md`.
 
 ## Releasing
 
-`npm run release -- <version>` ruft das zentrale Tooling im Dach (`../../tools/release/`). Ablauf, Mirror, Store-Review und Rescan: `../../.claude/rules/release-und-store.md`; Maintainer-Handover und Scorecard-Vorschau im Cockpit (`_Intern/RELEASE.md`, `_Intern/STORE.md`). Vorher `npm run gate && npm run test:integration && npm run typecheck:scripts` und `npm run smoke:gui` (alle drei Abschnitte) grün, README-Bilder aufgenommen, `shots:check` grün. Der Tag ist nicht das Ende: Rescan im Developer Dashboard anstoßen und den Status prüfen.
+`npm run release -- <version>` ruft das zentrale Tooling im Dach (`../tools/release/`). Ablauf, Mirror, Store-Review und Rescan: `../.claude/rules/release-und-store.md`; Maintainer-Handover und Scorecard-Vorschau im Cockpit (`_Intern/RELEASE.md`, `_Intern/STORE.md`). Vorher `npm run gate && npm run test:integration && npm run typecheck:scripts` und `npm run smoke:gui` (alle drei Abschnitte) grün, README-Bilder aufgenommen, `shots:check` grün. Der Tag ist nicht das Ende: Rescan im Developer Dashboard anstoßen und den Status prüfen.
 
 ## Conventions
 
 - `eslint.config.mjs` und `scripts/check-no-inline-disables.mjs` sind Template-Kopien (Dach `tools/release-template/`).
 - Specs und Pläne liegen im Vault-Cockpit unter `_SDD/` (CORE-META-14), interne Doku (Release, Store, Erhebungen, Registry-Kandidaten) unter `_Intern/`; DAV-Befunde echter Server (`_Intern/dav-befund-mailbox-org.md`, `_Intern/erhebung-anforderungen.md`) ohne Zugangsdaten.
-- Dach-Regeln gelten: `../../AGENTS.md` (Kit-first, Release über `../../tools/release/`, Store-Flow).
+- Dach-Regeln gelten: `../AGENTS.md` (Kit-first, Release über `../tools/release/`, Store-Flow).
 
 ## Gotchas
 
@@ -51,9 +51,9 @@ Manuelles Deploy ins Staging-Vault: `OBSIDIAN_PLUGIN_DIR=<staging-vault>/.obsidi
 - Bevor du Kommandos, die Plugin-API, Einladungen oder `core/sync/execute.ts` änderst: `.claude/rules/kommandos-und-api.md`.
 - Vor Änderungen an Modul-Layout, Datenfluss oder Smoke-Abschnitten: `docs/internal/architecture.md`.
 - Bevor du eine Altentscheidung (Server ist Wahrheit, VTODO-Grenze, Schlüssel statt Texte, iMIP-Kopie) übernimmst: `docs/internal/decisions.md`.
-- Vor dem GUI-Smoke: `docs/SMOKE.md`; Treiber-Regeln des Dachs in `../../.claude/rules/gui-smoke-treiber.md`, Instanz und Lock in `../../.claude/rules/obsidian-instanz.md` und `../../.claude/rules/cdp-lock.md`.
-- Vor einem Release oder Store-Rescan: `../../.claude/rules/release-und-store.md`, Skills `plugin-release-setup` und `store-rescan`.
-- Vor UI-Arbeit: `../../UI-STANDARD.md`, `../../.claude/rules/ui-bausteine.md`; vor Änderungen an `styles.css`: `../../.claude/rules/store-css.md`; vor README-Bildern: `../../.claude/rules/readme-shots.md`.
+- Vor dem GUI-Smoke: `docs/SMOKE.md`; Treiber-Regeln des Dachs in `../.claude/rules/gui-smoke-treiber.md`, Instanz und Lock in `../.claude/rules/obsidian-instanz.md` und `../.claude/rules/cdp-lock.md`.
+- Vor einem Release oder Store-Rescan: `../.claude/rules/release-und-store.md`, Skills `plugin-release-setup` und `store-rescan`.
+- Vor UI-Arbeit: `../UI-STANDARD.md`, `../.claude/rules/ui-bausteine.md`; vor Änderungen an `styles.css`: `../.claude/rules/store-css.md`; vor README-Bildern: `../.claude/rules/readme-shots.md`.
 
 ## Memory
 

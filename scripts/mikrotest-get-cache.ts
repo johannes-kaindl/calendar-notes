@@ -15,8 +15,8 @@ import { Buffer } from "node:buffer";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { attachTo, bereiteInstanzVor } from "../../../tools/obsidian-cdp/cdp.js";
-import { parseArgs, runDriver } from "../../../tools/obsidian-cdp/bilanz.js";
+import { attachTo, bereiteInstanzVor } from "../../tools/obsidian-cdp/cdp.js";
+import { parseArgs, runDriver } from "../../tools/obsidian-cdp/bilanz.js";
 import { startRadicale } from "./dav-server.js";
 
 // esbuild schreibt die Ausgabe in den Repo-Root (wie in gui-smoke.ts): HERE ist schon die Wurzel.
