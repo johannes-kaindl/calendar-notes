@@ -52,6 +52,7 @@ import {
   boxOf,
   capture,
   setWindowSize,
+  withMetrics,
   writeShot,
   type Rect,
   type ShotOptions,
@@ -303,6 +304,13 @@ async function settingsBild(port: number, opts: ShotOptions): Promise<string> {
   // reichte bei einem bereits existierenden Demo-Konto nicht, bis die Discovery-Zeilen
   // ("Gefunden — was soll gespiegelt werden?") gerendert waren; das Bild zeigte nur den
   // Konto-Teil, ohne die drei Schalter.
+  // `seedAccount` legt das Passwort unter einer festen Treiber-Kennung an; an der Zeile stünde dann der Hinweis auf den fremden Eintrag. Ein
+  // neues Konto hat keinen: das Neuladen übernimmt den Eintrag unter die EIGENE Kennung des Kontos (wie bei jedem Start).
+  await werkspace.evaluate(`
+    await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)});
+    await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)});
+    return true;
+  `);
   await werkspace.evaluate(`
     app.setting.open();
     app.setting.openTabById(${JSON.stringify(PLUGIN_ID)});
@@ -351,10 +359,19 @@ async function settingsBild(port: number, opts: ShotOptions): Promise<string> {
       300,
     );
     if (!gerendert) return "settings.png — Discovery-Zeilen nicht gerendert (Timeout)";
-    const box = await boxOf(fenster, ".vertical-tab-content", 0)
-      ?? await boxOf(fenster, ".modal-content", 0);
-    if (!box) return "settings.png — kein Inhaltsbereich im Einstellungen-Fenster";
-    const png = await capture(fenster, box);
+    // Die Seite ist höher als der Bildschirm: die Darstellung hoch simulieren und die Konten-Gruppe (Konto-Formular samt gefundenen
+    // Sammlungen) ausschneiden, von der Gruppen-Überschrift bis zur letzten Zeile.
+    const png = await withMetrics(fenster, 1100, 3400, async () => {
+      await new Promise((r) => setTimeout(r, 800));
+      const box = await fenster.evaluate<Rect | null>(`
+        const zeile = [...document.querySelectorAll(".setting-item")].find((e) => (e.querySelector(".setting-item-name")?.textContent ?? "").trim() === "Allow unencrypted on the home network");
+        const gruppe = zeile?.closest(".setting-group");
+        if (!gruppe) return null;
+        const r = gruppe.getBoundingClientRect();
+        return { x: r.x - 24, y: r.y - 24, width: r.width + 48, height: r.height + 48 };`);
+      return box ? capture(fenster, box, 2) : null;
+    });
+    if (!png) return "settings.png — Konten-Gruppe nicht gefunden";
     return await writeShot(fenster, "settings.png", png, { ...opts, thumb: true });
   } finally {
     await releaseAlwaysOnTop(fenster).catch(() => undefined);

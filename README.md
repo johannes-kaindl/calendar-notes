@@ -103,7 +103,7 @@ The middle column is what you type in the command palette; on a German Obsidian 
 
 ### Configuration
 
-<a href="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/settings.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/thumbs/settings.png" width="380" alt="The settings tab: the “Accounts” group with “Name”, “Server address”, “Username”, “Password” and the button “Test connection and find calendars”, below it “Found — what should be mirrored?” with a toggle each for “Kalender”, “Aufgaben” and “Kontakte”"></a><br><sub>Click the preview for full size</sub>
+<a href="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/settings.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/thumbs/settings.png" width="380" alt="The settings tab: the “Connection” group with “Name”, “Server address”, “Allow unencrypted on the home network”, “Username”, “Password” and the button “Test connection and find calendars”, below it “Found — what should be mirrored?” with a toggle each for “Kalender”, “Aufgaben” and “Kontakte”"></a><br><sub>Click the preview for full size</sub>
 
 | Setting | What it does | Default |
 |---|---|---|
