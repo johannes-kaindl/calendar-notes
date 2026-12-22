@@ -1,8 +1,13 @@
-// vendored from code-kit@0.129.2, src/ts/pure/ical.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/ical.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Reading iCalendar data: events (VEVENT), tasks (VTODO) and the question whether an event occurs in a time range.
  *
  *  `createIcalReader(ICAL)` returns the readers; the library is injected (see `ical-lib`). Times come back as text:
  *  `YYYY-MM-DD` for a date, `YYYY-MM-DDTHH:MM:SS` with `tzid` for a zone time, with `Z` for UTC, without both for a floating time.
+ *
+ *  Years below 1000 come back with four digits (`0999-01-02`); `ical.js` writes them short.
+ *
+ *  `eventOccursWithin` answers `true` ("it may occur") for a rule whose ONE step is longer than 100 years, also when that rule
+ *  has ended: it is not expanded at all.
  *
  *  Origin: obsidian-kit `apps/calendar-notes/core/ical/{time,event,todo,recur}.ts` (Welle 48). Pure, no I/O. */
 import {
@@ -108,8 +113,8 @@ export function createIcalReader(lib: IcalLib) {
   }
 
   function timeToIso(t: IcalTime, tzidFromProp?: string): { iso: string; tzid?: string } {
-    if (t.isDate) return { iso: t.toString() };
-    const base = t.toString();
+    const base = t.toString().replace(/^\d{1,3}(?=-)/, (y) => y.padStart(4, "0"));
+    if (t.isDate) return { iso: base };
     const zoneTzid = (t.zone as { tzid?: string } | undefined)?.tzid;
     if (zoneTzid === "UTC" || t.zone === lib.Timezone.utcTimezone) return { iso: base.endsWith("Z") ? base : `${base}Z` };
     const tzid = tzidFromProp ?? (zoneTzid && zoneTzid !== "floating" ? zoneTzid : undefined);

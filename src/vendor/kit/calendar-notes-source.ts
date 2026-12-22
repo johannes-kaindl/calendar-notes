@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/pure/calendar-notes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/pure/calendar-notes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vertrag zwischen `calendar-notes` (Anbieter der API) und `mailstone` (Mail-Transport): EINE Quelle statt zweier Kopien, Muster
  *  `pure/endpoint-source`. Träger: calendar-notes `core/commands/imip.ts` (`ImipMessage`), `core/api/types.ts` (`MailTransport`) und
  *  `obsidian/plugin-host.ts` (`isMailTransport`); mailstone `core/api/calendar-notes-transport.ts` (Kopie) und

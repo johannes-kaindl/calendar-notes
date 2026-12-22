@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { CommandPlan } from "../commands/types";
 import { deleteObject, getObject, headEtag, putObject } from "../dav/client";
 import { DavError } from "../dav/types";
@@ -6,6 +6,7 @@ import { hrefPath } from "../dav/url";
 import { applyDelta } from "../mirror/apply";
 import { protectDelta } from "../transform/protect-delta";
 import type { NotePlan } from "../mirror/plan";
+import { keepFailed } from "./keep-failed";
 import { effectiveProfile, sourceOf, type PluginSettings } from "../settings";
 import type { SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
@@ -54,9 +55,7 @@ function resolve(deps: SyncDeps, settings: PluginSettings, plan: CommandPlan): R
  * uebersprungen — ein staler lokaler Mirror waere dauerhaft versteckt geblieben, nie repariert.
  * Der alte Snapshot-Wert bleibt also stehen: der naechste Sync erkennt die Differenz und holt
  * das Objekt gezielt nach); ein Executor-Fehler bei einzelnen Notiz-Plaenen wird gesammelt,
- * der State (etag/raw/written, aus `applyDelta` unabhaengig vom Notiz-Schreiben) wird
- * TROTZDEM gespeichert — der naechste echte Sync-Lauf soll das Objekt nicht nochmal als
- * "geaendert" sehen, nur weil der lokale Notiz-Schreibvorgang stolperte.
+ * und das betroffene Objekt bleibt aus demselben Grund auf dem alten Stand (`keepFailed`).
  */
 export async function resyncObject(
   deps: SyncDeps,
@@ -123,16 +122,19 @@ export async function resyncObject(
   // (Fix-Runde 1, Punkt 1): ein werfender Listener darf nicht als Resync-Fehler dieses
   // Plans gezaehlt werden, obwohl `executor.execute(plan)` erfolgreich war.
   const execErrors: string[] = [];
+  const failed = new Set<NotePlan>();
   for (const plan of applyResult.plans) {
     try {
       await deps.executor.execute(plan);
     } catch (e) {
       execErrors.push(errorMessage(e));
+      failed.add(plan);
       continue;
     }
     deps.events?.emit("changed", { path: plan.path, op: plan.op, uid: plan.uid });
   }
-  await deps.stateStore.save(applyResult.state);
+  // Was nicht geschrieben wurde, gilt nicht als abgeglichen: das Objekt behaelt den alten etag, der naechste Sync holt es nach.
+  await deps.stateStore.save(failed.size > 0 ? keepFailed(applyResult.state, state, state.snapshot.etags, applyResult, failed) : applyResult.state);
 
   return { plans: applyResult.plans, ...(execErrors.length > 0 ? { error: execErrors.join("; ") } : {}) };
 }

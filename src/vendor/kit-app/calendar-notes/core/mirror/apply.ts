@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
@@ -54,6 +54,8 @@ export interface ApplyInput {
 }
 export interface ApplyResult {
   plans: NotePlan[];
+  /** Das Objekt (`hrefPath`), aus dem ein Plan entstand: fuer den Fall, dass sein Schreiben scheitert (`keepFailed`). */
+  origin: Map<NotePlan, string>;
   state: CollectionState;
   errors: { href: string; message: string }[];
   counts: RunInfo["counts"];
@@ -94,8 +96,10 @@ export function applyDelta(i: ApplyInput): ApplyResult {
   const taken = new Set<string>();
   const erroredHps = new Set<string>();
   const at = i.now.toISOString();
-  const push = (pl: NotePlan): void => {
+  const origin = new Map<NotePlan, string>();
+  const push = (pl: NotePlan, hp: string): void => {
     plans.push(pl);
+    origin.set(pl, hp);
     if (pl.op === "create") counts.created++;
     else if (pl.op === "update") counts.updated++;
     else if (pl.op === "skip") counts.skipped++;
@@ -132,7 +136,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         const existing = i.lookup.byUid(it.uid, i.source, it.recurrenceId)
           ?? (i.claim && i.claim.uid === it.uid && it.recurrenceId === undefined ? i.lookup.byPath(i.claim.path) : undefined);
         if (!inWindow) {
-          if (existing) push(planArchive(i.profile, existing));
+          if (existing) push(planArchive(i.profile, existing), hp);
           continue;
         }
         const path = existing?.path ?? freePath(i.profile, noteBasename(i.profile, it.data), it.uid, i.lookup, taken);
@@ -166,7 +170,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           erroredHps.add(hp);
           continue;
         }
-        push(pl);
+        push(pl, hp);
         const written = pl.op === "create" || pl.op === "update" ? pl.written : (pl.op === "skip" && pl.written) || (state.objects[hp]?.notes[rid]?.written ?? {});
         const hash = pl.op === "create" || pl.op === "update" ? pl.hash : (pl.op === "skip" && pl.hash) || (state.objects[hp]?.notes[rid]?.hash ?? "");
         state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written, hash, notePath: pl.path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), at });
@@ -184,8 +188,9 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     const os = state.objects[hp];
     if (!os) continue;
     for (const n of Object.values(os.notes)) {
+      if (taken.has(n.path)) continue; // gleiche UID unter neuem href: die Notiz gehört schon dem geänderten Objekt
       const note = i.lookup.byPath(n.path);
-      if (note) push(planRemoval(i.profile, note, { hasBacklinks: i.lookup.hasBacklinks(n.path) }));
+      if (note) push(planRemoval(i.profile, note, { hasBacklinks: i.lookup.hasBacklinks(n.path) }), hp);
       else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
     }
     state = removeObject(state, hp);
@@ -209,16 +214,18 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     const stillInWindow = i.timeWindow !== undefined && objectInWindow(kind, os.raw, i.timeWindow);
     if (stillInWindow) {
       for (const n of Object.values(os.notes)) {
+        if (taken.has(n.path)) continue;
         const note = i.lookup.byPath(n.path);
-        if (note) push(planRemoval(i.profile, note, { hasBacklinks: i.lookup.hasBacklinks(n.path) }));
+        if (note) push(planRemoval(i.profile, note, { hasBacklinks: i.lookup.hasBacklinks(n.path) }), hp);
         else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
       }
       state = removeObject(state, hp);
       continue;
     }
     for (const n of Object.values(os.notes)) {
+      if (taken.has(n.path)) continue; // gleiche UID unter neuem href: die Notiz gehört schon dem geänderten Objekt
       const note = i.lookup.byPath(n.path);
-      if (note) push(planArchive(i.profile, note));
+      if (note) push(planArchive(i.profile, note), hp);
       else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
     }
   }
@@ -229,5 +236,5 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     else delete snapshot.etags[hp];
   }
   state = withSnapshot(state, snapshot);
-  return { plans, state, errors, counts };
+  return { plans, origin, state, errors, counts };
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/obsidian/secret-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/obsidian/secret-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/secret-link.ts
 //
 // Feste Schlüsselbund-Kennungen je Konto oder Host und der Umstieg von Obsidians `SecretComponent` auf die Geheimnis-Zeile (`secret-setting`, Welle 47; Entscheidung Johannes 2026-12-13).

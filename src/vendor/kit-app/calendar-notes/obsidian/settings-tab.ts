@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -21,7 +21,7 @@ import {
 } from "obsidian";
 import type { DiscoveryResult } from "../core/dav/discovery";
 import { defaultTodoProfile, profileTemplates, validateProfile, type MappingProfile, type ProfileTemplate, profileJson } from "../core/mirror/profile";
-import { collectionSupports, effectiveProfile, newId, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
+import { addressHosts, collectionSupports, effectiveProfile, newId, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { RunInfo } from "../core/state/collection-state";
 import { t } from "../strings";
 import { confirmAction } from "../../../kit-obsidian/confirm";
@@ -61,6 +61,17 @@ export interface SettingsHost {
   rebuild(collectionId: string): void;
   /** Leitet aus der aktiven Notiz ein neues Zuordnungsprofil ab (Kind-Wahl passiert im Host). */
   profileFromActiveNote(): void;
+}
+
+/** Gleiches Schema, gleicher Host und Port; was sich nicht lesen lässt, gleicht nur demselben Text (Regel wie `sameServer` in code-kit `endpoint_config`, dort nicht exportiert). */
+function sameServer(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.protocol === y.protocol && x.host === y.host && x.host !== "";
+  } catch {
+    return a.trim() === b.trim();
+  }
 }
 
 const COLLECTION_KEY = /^collections\.([^.]+)\.(enabled|profileId)$/;
@@ -128,8 +139,19 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
 
   private renderAccountRow(setting: Setting, account: Account): () => void {
     const host = settingBodyHost(setting);
+    // Die Adresse gilt erst beim Verlassen des Feldes (oder beim Abbau der Zeile): nie eine halb getippte.
+    let draftUrl: string | undefined;
+    const commitUrl = (): void => {
+      if (draftUrl === undefined) return;
+      const baseUrl = draftUrl;
+      draftUrl = undefined;
+      this.updateAccount(account.id, { baseUrl });
+    };
     new Setting(host).setName(t("settings.accounts.name")).setDesc(t("settings.accounts.nameDesc")).addText((c) => c.setValue(account.name).onChange((v) => this.updateAccount(account.id, { name: v })));
-    new Setting(host).setName(t("settings.accounts.baseUrl")).setDesc(t("settings.accounts.baseUrlDesc")).addText((c) => c.setValue(account.baseUrl).onChange((v) => this.updateAccount(account.id, { baseUrl: v })));
+    new Setting(host).setName(t("settings.accounts.baseUrl")).setDesc(t("settings.accounts.baseUrlDesc")).addText((c) => {
+      c.setValue(account.baseUrl).onChange((v) => { draftUrl = v; });
+      c.inputEl.addEventListener("blur", commitUrl);
+    });
     new Setting(host).setName(t("settings.accounts.insecureHttp")).setDesc(t("settings.accounts.insecureHttpDesc")).addToggle((c) => c.setValue(account.allowInsecureHttp === true).onChange((v) => this.updateAccount(account.id, { allowInsecureHttp: v })));
     new Setting(host).setName(t("settings.accounts.username")).setDesc(t("settings.accounts.usernameDesc")).addText((c) => c.setValue(account.username).onChange((v) => this.updateAccount(account.id, { username: v })));
 
@@ -138,10 +160,19 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     new Setting(host)
       .setName(t("settings.accounts.testButton"))
       .setDesc(t("settings.accounts.testButtonDesc"))
-      .addButton((b) => b.setButtonText(t("settings.accounts.testButton")).onClick(() => void this.testAccount(account)));
+      .addButton((b) => b.setButtonText(t("settings.accounts.testButton")).onClick(() => {
+        commitUrl(); // ein Tipp nimmt dem Feld nicht überall den Fokus
+        void this.testAccount(account);
+      }));
+
+    const servers = [...new Set([...addressHosts({}, [{ href: account.baseUrl }]), ...(account.hosts ?? [])])];
+    if (servers.length > 0) new Setting(host).setName(t("settings.accounts.hosts")).setDesc(t("settings.accounts.hostsDesc", servers.join(", ")));
 
     this.renderCollectionPicker(host, account);
-    return releasePassword;
+    return () => {
+      commitUrl();
+      releasePassword();
+    };
   }
 
   /** Die Passwort-Zeile (Kit `secretSettingDefinition`): geschrieben wird immer unter der eigenen Id des Kontos. Ein Konto, das auf einen
@@ -206,7 +237,9 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
   }
 
   private updateAccount(id: string, patch: Partial<Account>): void {
-    this.host.settings = { ...this.host.settings, accounts: this.host.settings.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)) };
+    // Ein anderer Server (Schema, Host, Port): die gelernten gelten nicht weiter (`[]` füllt das nächste Laden nicht neu).
+    const apply = (a: Account): Account => ({ ...a, ...patch, ...(patch.baseUrl !== undefined && !sameServer(patch.baseUrl, a.baseUrl) ? { hosts: [] } : {}) });
+    this.host.settings = { ...this.host.settings, accounts: this.host.settings.accounts.map((a) => (a.id === id ? apply(a) : a)) };
     void this.host.saveSettings();
   }
 
@@ -253,16 +286,18 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     const account = this.host.settings.accounts.find((a) => a.id === rendered.id) ?? rendered;
     try {
       const result = await this.host.discover(account);
-      this.mergeDiscoveredCollections(account, result);
-      new Notice(t("notice.discoverOk", result.collections.length, result.warnings.length));
+      if (this.mergeDiscoveredCollections(account, result)) new Notice(t("notice.discoverOk", result.collections.length, result.warnings.length));
+      else new Notice(t("notice.discoverStale"));
     } catch (e) {
       new Notice(t("notice.discoverFailed", describeError(e)));
     }
     this.update();
   }
 
-  private mergeDiscoveredCollections(account: Account, result: DiscoveryResult): void {
+  /** `false`: die Adresse wurde während der Erkennung geändert, das Ergebnis wird verworfen. */
+  private mergeDiscoveredCollections(account: Account, result: DiscoveryResult): boolean {
     const s = this.host.settings;
+    if (s.accounts.find((a) => a.id === account.id)?.baseUrl !== account.baseUrl) return false;
     const existingByHref = new Map(s.collections.filter((c) => c.accountId === account.id).map((c) => [c.href, c]));
     const merged: CollectionConfig[] = [];
     const seenHrefs = new Set<string>();
@@ -295,6 +330,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     );
     this.host.settings = { ...s, accounts, collections: [...untouched, ...merged, ...keptExisting] };
     void this.host.saveSettings();
+    return true;
   }
 
   // ── Sammlungen ───────────────────────────────────────────────────────────

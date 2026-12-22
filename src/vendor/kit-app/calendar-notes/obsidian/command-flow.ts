@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
@@ -18,7 +18,8 @@ import { describeExecuteError } from "./execute-i18n";
 import { t } from "../strings";
 import { buildCommandContext } from "./command-context";
 import { tr, trPlan, trTitle } from "./command-i18n";
-import { formEntry, SchemaFormModal } from "./command-modal";
+import { commandFormOptions, formEntry } from "./command-modal";
+import { pickSchemaForm } from "../../../kit-obsidian/schema-form-modal";
 import type { InviteRouter } from "./invite";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { previewFieldDiff } from "../../../kit-obsidian/field-diff-modal";
@@ -502,7 +503,10 @@ export class CommandFlow {
       this.applyPlan(descriptor, entry.input, ctx, file);
       return;
     }
-    new SchemaFormModal(this.app, descriptor, ctx, (input) => this.applyPlan(descriptor, input, ctx, file)).open();
+    this.fireAndForget(
+      pickSchemaForm(this.app, commandFormOptions(this.app, descriptor, ctx)).then((input) => { if (input) this.applyPlan(descriptor, input, ctx, file); }),
+      t("op.command"),
+    );
   }
 
   private applyPlan(descriptor: CommandDescriptor, input: Record<string, unknown>, ctx: CommandContext, file: TFile | undefined): void {

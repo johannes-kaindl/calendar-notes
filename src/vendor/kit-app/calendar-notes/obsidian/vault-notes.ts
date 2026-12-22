@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { TFile, getFrontMatterInfo, type App } from "obsidian";
 import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -7,6 +7,7 @@ import type { PlanExecutor } from "../core/sync/types";
 import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
 import { ensureVaultFolder } from "../../../kit-obsidian/vault-folder";
 import { locateFrontmatter } from "../../../kit/frontmatter";
+import { createExclusive } from "../../../kit-obsidian/path-reservation";
 
 export type { PlanExecutor };
 
@@ -141,10 +142,18 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
     async execute(plan: NotePlan): Promise<void> {
       switch (plan.op) {
         case "create": {
-          const file = await app.vault.create(await targetPath(app, plan.path), plan.body);
-          await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-            Object.assign(fm, plan.frontmatter);
-          });
+          const at = await targetPath(app, plan.path);
+          const file = await createExclusive(app, at, plan.body);
+          if (!file) throw new Error(`Note already exists: ${at}`);
+          try {
+            await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+              Object.assign(fm, plan.frontmatter);
+            });
+          } catch (e) {
+            // Eine Notiz ohne uid findet kein Lauf wieder, jeder naechste legte eine weitere daneben.
+            await app.fileManager.trashFile(file).catch((t: unknown) => console.warn("[calendar-notes] half-created note could not be trashed", t));
+            throw e;
+          }
           return;
         }
         case "update": {

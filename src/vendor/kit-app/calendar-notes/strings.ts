@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -127,6 +127,7 @@ export const EN: Record<string, string> = {
   "core.error.invalidValue": "The value of {0} cannot be written",
   "core.error.insecureHttp": "The password was not sent unencrypted to {0}. If this is a server in your own home network, turn on “Allow unencrypted on the home network” in the account’s settings.",
   "core.error.insecureRedirect": "The password was not sent: the account uses https, but the address {0} is unencrypted.",
+  "core.error.unknownHost": "The password was not sent to {0}: this server is not yet part of the account. If it belongs to your provider, use “Test connection and find calendars” in the account’s settings; otherwise turn the collection off.",
   "core.error.invalidIsoDate": "Invalid date: {0}",
   "core.error.noCollectionInResponse": "The server did not list the collection {0}",
   "core.error.noRaw": "{0}: the stored server data is missing — run a sync first",
@@ -178,7 +179,6 @@ export const EN: Record<string, string> = {
   "form.field.types": "Types",
   "form.field.url": "URL",
   "form.field.value": "Value",
-  "form.placeholder.date": "YYYY-MM-DD",
   "form.placeholder.dateTime": "YYYY-MM-DD HH:MM",
   "form.submit": "Save",
 
@@ -207,6 +207,7 @@ export const EN: Record<string, string> = {
   "notice.copyFailed": "Copying failed: {0}",
   "notice.discoverFailed": "Connection test failed: {0}",
   "notice.discoverOk": "{0} collection(s) found ({1} warning(s)).",
+  "notice.discoverStale": "The address changed during the test, so its result was discarded. Test the connection again.",
   "validation.aboveMax": "{0}: above the maximum {1}",
   "validation.belowMin": "{0}: below the minimum {1}",
   "validation.format.date": "{0}: not a valid date (YYYY-MM-DD)",
@@ -317,6 +318,8 @@ export const EN: Record<string, string> = {
   "settings.accounts.baseUrlDesc": "The address of the server holding your calendars — e.g. https://dav.mailbox.org/ or your Nextcloud address. The plugin finds the path to the individual calendars itself.",
   "settings.accounts.insecureHttp": "Allow unencrypted on the home network",
   "settings.accounts.insecureHttpDesc": "Warning: your password then travels unencrypted over http, and anyone on the network can read it. Only for a server in your own home network. Addresses on this computer work without it.",
+  "settings.accounts.hosts": "Servers that receive the password",
+  "settings.accounts.hostsDesc": "{0}. Some providers keep calendars on further servers; the connection test adds them.",
   "settings.accounts.collectionsEmpty": "Nothing found yet. Press “Test connection and find calendars” above — every calendar and address book on the account then appears here to tick.",
   "settings.accounts.collectionsHeading": "Found — what should be mirrored?",
   "settings.accounts.deleteConfirm": "Delete",
@@ -573,6 +576,7 @@ export const DE: Record<string, string> = {
   "core.error.invalidValue": "Der Wert für {0} lässt sich nicht schreiben",
   "core.error.insecureHttp": "Das Passwort wurde nicht unverschlüsselt an {0} geschickt. Ist das ein Server im eigenen Heimnetz, schalte in den Einstellungen beim Konto „Unverschlüsselt im Heimnetz erlauben“ ein.",
   "core.error.insecureRedirect": "Das Passwort wurde nicht geschickt: Das Konto nutzt https, die Adresse {0} ist aber unverschlüsselt.",
+  "core.error.unknownHost": "Das Passwort wurde nicht an {0} geschickt: Dieser Server gehört noch nicht zum Konto. Gehört er zu deinem Anbieter, führe in den Einstellungen beim Konto „Verbindung prüfen und Kalender suchen“ aus, sonst schalte die Sammlung aus.",
   "core.error.invalidIsoDate": "Ungültiges Datum: {0}",
   "core.error.noCollectionInResponse": "Der Server hat die Sammlung {0} nicht aufgeführt",
   "core.error.noRaw": "{0}: Die gespeicherten Serverdaten fehlen — zuerst abgleichen",
@@ -624,7 +628,6 @@ export const DE: Record<string, string> = {
   "form.field.types": "Arten",
   "form.field.url": "URL",
   "form.field.value": "Wert",
-  "form.placeholder.date": "JJJJ-MM-TT",
   "form.placeholder.dateTime": "JJJJ-MM-TT HH:MM",
   "form.submit": "Speichern",
 
@@ -653,6 +656,7 @@ export const DE: Record<string, string> = {
   "notice.copyFailed": "Kopieren fehlgeschlagen: {0}",
   "notice.discoverFailed": "Verbindungstest fehlgeschlagen: {0}",
   "notice.discoverOk": "{0} Sammlung(en) gefunden ({1} Warnung(en)).",
+  "notice.discoverStale": "Die Adresse wurde während des Tests geändert, das Ergebnis ist verworfen. Prüfe die Verbindung erneut.",
   "validation.aboveMax": "{0}: über dem Höchstwert {1}",
   "validation.belowMin": "{0}: unter dem Mindestwert {1}",
   "validation.format.date": "{0}: kein gültiges Datum (JJJJ-MM-TT)",
@@ -759,6 +763,8 @@ export const DE: Record<string, string> = {
   "settings.accounts.baseUrlDesc": "Die Adresse des Servers, auf dem deine Kalender liegen — z. B. https://dav.mailbox.org/ oder die Adresse deiner Nextcloud. Den genauen Pfad zu den einzelnen Kalendern findet das Plugin selbst.",
   "settings.accounts.insecureHttp": "Unverschlüsselt im Heimnetz erlauben",
   "settings.accounts.insecureHttpDesc": "Warnung: Dein Passwort geht dann unverschlüsselt über http, jeder im selben Netz kann es mitlesen. Nur für einen Server im eigenen Heimnetz. Adressen auf diesem Rechner gehen auch ohne.",
+  "settings.accounts.hosts": "Server, die das Passwort bekommen",
+  "settings.accounts.hostsDesc": "{0}. Manche Anbieter führen Kalender auf weiteren Servern; der Verbindungstest nimmt sie auf.",
   "settings.accounts.collectionsEmpty": "Noch nichts gefunden. Drücke oben „Verbindung prüfen und Kalender suchen“ — danach erscheinen hier alle Kalender und Adressbücher des Kontos zum Ankreuzen.",
   "settings.accounts.collectionsHeading": "Gefunden — was soll gespiegelt werden?",
   "settings.accounts.deleteConfirm": "Löschen",

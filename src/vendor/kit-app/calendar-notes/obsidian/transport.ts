@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/transport.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { requestUrl, RequestUrlParam } from "obsidian";
 import type { DavRequest, DavResponse, Transport } from "../core/dav/types";
 import { errorMessage } from "../../../code-kit/error-message";
 import { requestWithTimeout } from "../../../kit-obsidian/request";
 import { DavError, withBasicAuth } from "../../../code-kit/dav";
+import { isHttpsOrLoopbackUrl } from "../../../code-kit/loopback";
 import type { Account } from "../core/settings";
 import { describeError } from "./error-i18n";
 
@@ -29,15 +30,18 @@ export function obsidianTransport(opts: { timeoutMs: number; request?: typeof re
 }
 
 /** Der Transport eines Kontos: Basic-Auth aus dem Kit, das das Passwort nur über https, an den eigenen Rechner oder mit
- *  dem Schalter des Kontos über http schickt. Die Ablehnung bekommt hier ihren übersetzten Text, weil der Abgleich nur
+ *  dem Schalter des Kontos über http schickt, und nur an den Server der Kontoadresse und an `account.hosts`; `learnHost`
+ *  setzt allein die Erkennung. Die Ablehnung bekommt hier ihren übersetzten Text, weil der Abgleich nur
  *  `message` weiterreicht. */
-export function accountTransport(account: Account, password: string, opts: { timeoutMs: number }): Transport {
-  const inner = withBasicAuth(obsidianTransport(opts), account.username, password, account.baseUrl, {
-    allowInsecureHttp: account.allowInsecureHttp === true,
-  });
+export function accountTransport(account: Account, password: string, opts: { timeoutMs: number; learnHost?: (host: string) => void }): Transport {
+  const auth = { allowInsecureHttp: account.allowInsecureHttp === true, hosts: account.hosts ?? [] };
+  const http = obsidianTransport(opts);
+  const pinned = withBasicAuth(http, account.username, password, account.baseUrl, auth);
+  // Gelernt wird nur über https oder am eigenen Rechner: eine Antwort im Klartext darf keinen neuen Server bestimmen.
+  const learning = opts.learnHost ? withBasicAuth(http, account.username, password, account.baseUrl, { ...auth, learnHost: opts.learnHost }) : pinned;
   return async (req) => {
     try {
-      return await inner(req);
+      return await (isHttpsOrLoopbackUrl(req.url) ? learning : pinned)(req);
     } catch (err) {
       if (err instanceof DavError) err.message = describeError(err);
       throw err;

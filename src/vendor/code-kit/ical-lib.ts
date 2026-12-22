@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/ical-lib.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/ical-lib.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The part of `ical.js` that `ical`, `ical-write` and `vcard` use, written down as types, plus the error those modules throw.
  *
  *  **The library is injected** (the kit has no npm dependency): the host passes its `ical.js` default export (`ICAL`) to the
@@ -110,7 +110,7 @@ export const addValue = (c: IcalComponent, name: string, value: unknown): void =
 export const addChild = (c: IcalComponent, child: IcalComponent): void => void c.addSubcomponent(child as never);
 export const removeOne = (c: IcalComponent, p: IcalProperty): void => void c.removeProperty(p as never);
 
-/** Longest text the modules read. */
+/** Longest text the modules read, in characters (UTF-16 code units, so up to 30 MiB of UTF-8), not bytes. */
 const MAX_INPUT_CHARS = 10 * 1024 * 1024;
 /** Longest parameter part of an unfolded line (everything before the `:` that starts the value). `ical.js` searches the rest of
  *  the line anew for every parameter, so its time grows with the square of this part (6 MiB: 34 s). */
@@ -182,7 +182,7 @@ export function readable<T>(code: "notVcalendar" | "notVcard", run: () => T): T 
   }
 }
 
-/** Parses `text` into its root component. `ical.js` errors quote the broken line, so they are replaced. Refuses more than 10 MiB
+/** Parses `text` into its root component. `ical.js` errors quote the broken line, so they are replaced. Refuses more than 10 Mi characters
  *  and a line whose parameters are longer than 4 KiB. */
 export function parseRoot(lib: IcalLib, text: string, code: "notVcalendar" | "notVcard"): IcalComponent {
   const fail = (): IcalError => new IcalError(code, code === "notVcard" ? "Not a VCARD" : "Not a VCALENDAR");

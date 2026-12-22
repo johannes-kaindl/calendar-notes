@@ -1,7 +1,9 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type SyncDelta } from "../dav/sync";
+import type { NotePlan } from "../mirror/plan";
+import { keepCollectionMark, keepFailed } from "./keep-failed";
 import { applyDelta } from "../mirror/apply";
 import { protectDelta } from "../transform/protect-delta";
 import { windowFor, toDavTimeRange, type Window } from "../mirror/window";
@@ -189,14 +191,8 @@ export class SyncService {
           }
         });
       }
-      if (held) {
-        // Solange ein Objekt wartet, rückt der Stand der Sammlung (ctag, syncToken) auch im Zustand nicht vor: sonst meldete der nächste Lauf „unverändert“ und das Wartende bliebe für immer unsichtbar.
-        const { ctag, syncToken } = state.snapshot;
-        const snap = { ...applyResult.state.snapshot };
-        delete snap.ctag;
-        delete snap.syncToken;
-        applyResult.state = { ...applyResult.state, snapshot: { ...snap, ...(ctag !== undefined ? { ctag } : {}), ...(syncToken !== undefined ? { syncToken } : {}) } };
-      }
+      // Solange ein Objekt wartet, rückt der Stand der Sammlung nicht vor: sonst meldete der nächste Lauf „unverändert“ und das Wartende bliebe für immer unsichtbar.
+      if (held) applyResult.state = keepCollectionMark(applyResult.state, state);
       applyResult.errors.push(...prot.errors);
       applyResult.counts.errors += prot.errors.length;
 
@@ -211,14 +207,29 @@ export class SyncService {
       // INNERHALB dieses try haette einen werfenden Listener sonst als Exec-Fehler DIESES
       // Plans gezaehlt, obwohl `executor.execute(plan)` erfolgreich war.
       const execErrors: { path: string; message: string }[] = [];
+      const failed: NotePlan[] = [];
       for (const plan of applyResult.plans) {
         try {
           await this.deps.executor.execute(plan);
         } catch (e) {
           execErrors.push({ path: plan.path, message: errorMessage(e) });
+          failed.push(plan);
           continue;
         }
         this.deps.events?.emit("changed", { path: plan.path, op: plan.op, uid: plan.uid });
+      }
+      // Was nicht geschrieben wurde, gilt nicht als erledigt: alter Stand samt etag, ctag und syncToken rücken nicht vor, die Zähler nennen nur Geschriebenes.
+      if (failed.length > 0) {
+        let next = keepCollectionMark(applyResult.state, state);
+        next = keepFailed(next, state, prevSnapshot.etags, applyResult, new Set(failed));
+        for (const plan of failed) {
+          if (plan.op === "create") applyResult.counts.created--;
+          else if (plan.op === "update") applyResult.counts.updated--;
+          else if (plan.op === "archive") applyResult.counts.archived--;
+          else if (plan.op === "delete") applyResult.counts.deleted--;
+          applyResult.counts.errors++;
+        }
+        applyResult.state = next;
       }
       const errorStr = errorStringOf(applyResult.errors, execErrors);
       const runOk = applyResult.errors.length === 0 && execErrors.length === 0;
@@ -227,10 +238,12 @@ export class SyncService {
       const newState: CollectionState = withRun(applyResult.state, runInfo);
       await this.deps.stateStore.save(newState);
 
+      // Auf den Stand JETZT aufsetzen: während des Laufs können die Einstellungen neu gekommen sein (Sync, Einstellungs-Tab).
+      const live = this.deps.settings();
       const newSettings: PluginSettings = {
-        ...settings,
-        collections: settings.collections.map((c) =>
-          c.id === col.id && !held ? { ...c, ...(delta.snapshot.ctag ? { ctag: delta.snapshot.ctag } : {}), ...(delta.snapshot.syncToken ? { syncToken: delta.snapshot.syncToken } : {}) } : c,
+        ...live,
+        collections: live.collections.map((c) =>
+          c.id === col.id && !held && failed.length === 0 ? { ...c, ...(delta.snapshot.ctag ? { ctag: delta.snapshot.ctag } : {}), ...(delta.snapshot.syncToken ? { syncToken: delta.snapshot.syncToken } : {}) } : c,
         ),
       };
       await this.deps.saveSettings(newSettings);

@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.159.3"
+      "ref": "0.160.0"
     },
     "code-kit": {
-      "ref": "0.129.2"
+      "ref": "0.131.0"
     }
   },
   "targets": [
@@ -64,7 +64,8 @@
         "ical-lib",
         "vcard",
         "placeholder",
-        "crop"
+        "crop",
+        "command-registry"
       ]
     },
     {
@@ -102,7 +103,8 @@
         "ocr-provider",
         "tasknotes-provider",
         "tasknotes-source",
-        "vault-crews-source"
+        "vault-crews-source",
+        "schema-i18n"
       ],
       "rewrite": [
         [
@@ -148,7 +150,10 @@
         "pseudonymizer-call",
         "pseudonymizer-call-strings",
         "safe-redirect-request",
-        "segmented-control"
+        "segmented-control",
+        "external-settings",
+        "path-reservation",
+        "schema-form-modal"
       ],
       "rewrite": [
         [

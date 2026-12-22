@@ -1,16 +1,17 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { ButtonComponent, Modal, Notice, Setting, type App } from "obsidian";
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { Notice, type App } from "obsidian";
 import { parseEvents, primaryEvent } from "../core/ical";
-import type { FieldSchema, ObjectSchema } from "../core/commands/schema";
-import { emptyChoiceField, inputIssues, predeterminedInput } from "../core/commands/schema";
+import type { ObjectSchema } from "../core/commands/schema";
+import { emptyChoiceField, predeterminedInput } from "../core/commands/schema";
 import type { CommandContext, CommandDescriptor } from "../core/commands/types";
 import { parseContact } from "../core/ical";
 import { fieldLabel } from "./field-labels";
-import { describeIssue, tr, trFieldDescription } from "./command-i18n";
+import { tr } from "./command-i18n";
+import { describeIssue, trFieldDescription } from "../../../kit/schema-i18n";
 import { t } from "../strings";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { assertNever, nichtUnterstuetzt } from "../core/mirror/kind";
-import { scalarToString } from "../../../code-kit/string-list";
+import type { SchemaFormOptions } from "../../../kit-obsidian/schema-form-modal";
 
 /**
  * Vorbelegung eines Kommando-Formulars aus dem aktuellen Objektstand (`ctx.raw`) — nur fuer
@@ -20,7 +21,7 @@ import { scalarToString } from "../../../code-kit/string-list";
  * Pure — kein Obsidian-Zugriff, damit sie ohne Modal getestet werden kann.
  */
 export function initialValuesFor(descriptor: CommandDescriptor, ctx: CommandContext): Record<string, unknown> {
-  const props = descriptor.schema.properties;
+  const props = descriptor.schema.properties ?? {};
   const out: Record<string, unknown> = {};
   if (!("href" in ctx.target) || ctx.raw === undefined) return out;
 
@@ -68,43 +69,6 @@ export function formEntry(schema: ObjectSchema): FormEntry {
   return input === null ? { kind: "form" } : { kind: "decided", input };
 }
 
-/**
- * Roh-Formularwerte (aus den Setting-Komponenten — Strings fuer Text/TextArea/Dropdown,
- * `boolean` fuer Toggle) auf die vom Schema erwarteten Typen bringen: Zahl parsen, Array aus
- * Zeilen einer TextArea bilden, leere OPTIONALE Felder weglassen (sonst wuerde z. B. ein
- * leeres, nicht ausgefuelltes `end` als ungueltiges Datum durchfallen). Pure — Verdrahtung mit
- * `validateInput` passiert im Modal.
- */
-export function parseFormValues(schema: ObjectSchema, raw: Record<string, unknown>): Record<string, unknown> {
-  const required = new Set(schema.required ?? []);
-  const out: Record<string, unknown> = {};
-  for (const [key, field] of Object.entries(schema.properties)) {
-    const v = raw[key];
-    if (v === undefined) continue;
-    if (field.type === "boolean") {
-      out[key] = Boolean(v);
-      continue;
-    }
-    if (field.type === "number") {
-      const s = (scalarToString(v) ?? "").trim();
-      if (s === "" && !required.has(key)) continue;
-      out[key] = Number(s);
-      continue;
-    }
-    if (field.type === "array") {
-      const s = typeof v === "string" ? v : "";
-      const items = s.split("\n").map((x) => x.trim()).filter((x) => x.length > 0);
-      if (items.length === 0 && !required.has(key)) continue;
-      out[key] = items;
-      continue;
-    }
-    const s = scalarToString(v) ?? "";
-    if (s === "" && !required.has(key)) continue;
-    out[key] = s;
-  }
-  return out;
-}
-
 interface ContactCandidate {
   email: string;
   display: string;
@@ -125,158 +89,35 @@ function contactCandidates(app: App): ContactCandidate[] {
 }
 
 /**
- * Baut aus `descriptor.schema` ein Formular auf (eine `Setting`-Zeile je Feld) und ruft
- * `onSubmit` erst nach erfolgreicher `validateInput`-Pruefung mit dem validierten Objekt auf.
- * Formular-Layout: string→Text (multiline→TextArea, date-time/date→Text mit Platzhalter,
- * email→Text + „Kontakt waehlen"-Knopf), number→Text, boolean→Toggle, enum→Dropdown,
- * array<string>→TextArea (eine Zeile je Eintrag).
+ * Die Optionen des Kommando-Formulars fuer den Kit-Dialog (`pickSchemaForm`, `src/obsidian/schema-form-modal.ts`): uebersetzte Namen
+ * und Befunde, Vorbelegung aus dem Objektstand, Kontakt-Wahl an E-Mail-Feldern.
  */
-export class SchemaFormModal extends Modal {
-  private readonly values: Record<string, unknown>;
-  private errorsEl!: HTMLDivElement;
-
-  constructor(
-    app: App,
-    private readonly descriptor: CommandDescriptor,
-    private readonly ctx: CommandContext,
-    private readonly onSubmit: (input: Record<string, unknown>) => void,
-  ) {
-    super(app);
-    this.values = initialValuesFor(descriptor, ctx);
-  }
-
-  onOpen(): void {
-    const { title, description } = tr(this.descriptor);
-    this.titleEl.setText(title);
-    if (description) this.contentEl.createEl("p", { text: description, cls: "setting-item-description" });
-
-    for (const [key, field] of Object.entries(this.descriptor.schema.properties)) {
-      this.renderField(key, field);
-    }
-
-    this.errorsEl = this.contentEl.createDiv({ cls: "calendar-notes-form-errors" });
-
-    const btns = this.contentEl.createDiv({ cls: "modal-button-container" });
-    new ButtonComponent(btns).setButtonText(t("form.cancel")).onClick(() => this.close());
-    new ButtonComponent(btns)
-      .setButtonText(t("form.submit"))
-      .setCta()
-      .onClick(() => this.submit());
-  }
-
-  onClose(): void {
-    this.contentEl.empty();
-  }
-
-  private renderField(key: string, field: FieldSchema): void {
-    const setting = new Setting(this.contentEl).setName(fieldLabel(key));
-    const fieldDescription = trFieldDescription(field);
-    if (fieldDescription) setting.setDesc(fieldDescription);
-    const initial = this.values[key];
-
-    if (field.type === "boolean") {
-      setting.addToggle((c) => {
-        c.setValue(Boolean(initial ?? false));
-        this.values[key] = c.getValue();
-        c.onChange((v) => {
-          this.values[key] = v;
-        });
-      });
-      return;
-    }
-
-    if (field.type === "array") {
-      setting.addTextArea((c) => {
-        c.setValue(typeof initial === "string" ? initial : "");
-        this.values[key] = c.getValue();
-        c.inputEl.rows = 4;
-        c.onChange((v) => {
-          this.values[key] = v;
-        });
-      });
-      return;
-    }
-
-    if (field.type === "number") {
-      setting.addText((c) => {
-        c.setValue(scalarToString(initial) ?? "");
-        this.values[key] = c.getValue();
-        c.onChange((v) => {
-          this.values[key] = v;
-        });
-      });
-      return;
-    }
-
-    // string
-    if (field.enum) {
-      setting.addDropdown((c) => {
-        for (const opt of field.enum ?? []) c.addOption(opt, opt);
-        const start = typeof initial === "string" ? initial : (field.enum?.[0] ?? "");
-        c.setValue(start);
-        this.values[key] = c.getValue();
-        c.onChange((v) => {
-          this.values[key] = v;
-        });
-      });
-      return;
-    }
-
-    if (field.format === "multiline") {
-      setting.addTextArea((c) => {
-        c.setValue(typeof initial === "string" ? initial : "");
-        this.values[key] = c.getValue();
-        c.inputEl.rows = 6;
-        c.onChange((v) => {
-          this.values[key] = v;
-        });
-      });
-      return;
-    }
-
-    let textComponent: { setValue(v: string): unknown } | undefined;
-    setting.addText((c) => {
-      c.setValue(typeof initial === "string" ? initial : "");
-      this.values[key] = c.getValue();
-      if (field.format === "date-time") c.setPlaceholder(t("form.placeholder.dateTime"));
-      else if (field.format === "date") c.setPlaceholder(t("form.placeholder.date"));
-      c.onChange((v) => {
-        this.values[key] = v;
-      });
-      textComponent = c;
-    });
-
-    if (field.format === "email") {
+export function commandFormOptions(app: App, descriptor: CommandDescriptor, ctx: CommandContext): SchemaFormOptions {
+  const { title, description } = tr(descriptor);
+  return {
+    title,
+    description,
+    schema: descriptor.schema,
+    initial: initialValuesFor(descriptor, ctx),
+    cls: "calendar-notes",
+    strings: { cancel: t("form.cancel"), submit: t("form.submit"), dateTimePlaceholder: t("form.placeholder.dateTime") },
+    fieldName: fieldLabel,
+    fieldDescription: trFieldDescription,
+    describeIssue: (schema, issue) => describeIssue(schema, issue, t),
+    onInvalid: () => { new Notice(t("notice.formInvalid")); },
+    fieldExtra: (_key, field, setting, setValue) => {
+      if (field.type !== "string" || field.format !== "email" || field.enum) return;
       setting.addButton((b) =>
         b.setButtonText(t("form.chooseContact")).onClick(() => {
-          void pickItem(this.app, {
-            items: contactCandidates(this.app),
+          void pickItem(app, {
+            items: contactCandidates(app),
             itemText: (c) => `${c.display} <${c.email}>`,
             placeholder: t("form.chooseContact.placeholder"),
           }).then((chosen) => {
-            if (!chosen) return;
-            this.values[key] = chosen.email;
-            textComponent?.setValue(chosen.email);
+            if (chosen) setValue(chosen.email);
           });
         }),
       );
-    }
-  }
-
-  private renderErrors(errors: string[]): void {
-    this.errorsEl.empty();
-    for (const e of errors) this.errorsEl.createEl("p", { text: e });
-  }
-
-  private submit(): void {
-    const parsed = parseFormValues(this.descriptor.schema, this.values);
-    const issues = inputIssues(this.descriptor.schema, parsed);
-    if (issues.length > 0) {
-      this.renderErrors(issues.map((i) => describeIssue(this.descriptor.schema, i)));
-      new Notice(t("notice.formInvalid"));
-      return;
-    }
-    this.onSubmit(parsed);
-    this.close();
-  }
+    },
+  };
 }

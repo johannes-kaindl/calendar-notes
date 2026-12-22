@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { collectContacts, collectEvents, findByUid, type CollectionStateEntry } from "../core/api/read";
 import {
@@ -28,7 +28,8 @@ import { executeCommandPlan } from "../core/sync/execute";
 import type { SyncEvents } from "../core/sync/events";
 import type { SyncDeps } from "../core/sync/types";
 import { buildCommandContext } from "./command-context";
-import { tr, trPlan, trSchema } from "./command-i18n";
+import { tr, trPlan } from "./command-i18n";
+import { trSchema } from "../../../kit/schema-i18n";
 import { isMailTransport, type MailTransportRegistry } from "./plugin-host";
 import { imipLabels, type InviteRouter } from "./invite";
 import { errorMessage } from "../../../code-kit/error-message";

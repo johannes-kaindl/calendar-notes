@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItems, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { countInSyncWindow, planAdoption, stateAfterAdoption, type AdoptDecision, type LinkPlan } from "../core/adopt/plan";
@@ -11,7 +11,7 @@ import { discoverScheduling } from "../core/dav/scheduling";
 import type { MappingProfile, ProfileKind } from "../core/mirror/profile";
 import { suggestProfileFromNote } from "../core/mirror/profile-from-note";
 import { assertNever } from "../core/mirror/kind";
-import { effectiveProfile, normalizeSettings, repairSecretLinks, shouldSyncOnStartup, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
+import { addressHosts, effectiveProfile, normalizeSettings, repairSecretLinks, shouldSyncOnStartup, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { CalendarNotesApi } from "../core/api/types";
 import { ensureDefaultCommands } from "../core/commands/registry";
 import type { RunInfo } from "../core/state/collection-state";
@@ -29,6 +29,7 @@ import { buildSyncDeps, createMailTransportRegistry, type MailTransportRegistry 
 import { openPreview } from "./preview-modal";
 import { CalendarNotesSettingTab, type SettingsHost } from "./settings-tab";
 import { accountTransport } from "./transport";
+import { isHttpsOrLoopbackUrl } from "../../../code-kit/loopback";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { ensureVaultSalt } from "../../../kit-obsidian/secret-link";
 import { adoptAccountSecrets } from "./account-secrets";
@@ -141,6 +142,19 @@ export class CalendarNotesApp {
     if (typeof raw === "object" && raw !== null && "language" in raw) await this.plugin.saveData(this.settings);
   }
 
+  /** data.json kam von außen (Sync): derselbe Prüfweg wie beim Start, ohne zu speichern. */
+  reloadSettings(data: Record<string, unknown>): void {
+    const repaired = repairSecretLinks(normalizeSettings(data), this.secrets);
+    // Eine ältere Datei ohne Salz behält das laufende; ein neues verwaiste die Einträge im Schlüsselbund.
+    const salt = ensureVaultSalt(repaired.vaultSalt || this.settings.vaultSalt);
+    const adopted = adoptAccountSecrets({ ...repaired, vaultSalt: salt.salt }, this.secrets);
+    this.settings = adopted.settings;
+    for (const account of adopted.conflicts) new Notice(t("notice.secretConflict", account.name), 10000);
+    this.rearmInterval();
+    this.settingTab.update();
+    void this.hydrateRunCache().then(() => { this.settingTab.update(); });
+  }
+
   async saveSettings(): Promise<void> {
     await this.plugin.saveData(this.settings);
     this.rearmInterval();
@@ -202,19 +216,27 @@ export class CalendarNotesApp {
   async discoverAccount(account: Account): Promise<DiscoveryResult> {
     const password = this.secrets.get(account.secretId);
     if (password === null) throw new Error(t("notice.noSecret"));
-    const transport = accountTransport(account, password, { timeoutMs: this.settings.sync.requestTimeoutMs });
+    // Nur hier, beim Einrichten, darf ein neuer Server das Passwort bekommen und wird dabei gelernt.
+    const hosts = new Set(account.hosts ?? []);
+    const transport = accountTransport(account, password, { timeoutMs: this.settings.sync.requestTimeoutMs, learnHost: (h) => hosts.add(h) });
     const result = await discover(transport, account.baseUrl);
     // Scheduling-Discovery (RFC 6638) ist ein optionaler Zusatzschritt — scheitert sie (Server
     // ohne schedule-outbox/-inbox, Rechteproblem, Timeout), bleibt `scheduling` einfach
     // unveraendert statt die ganze Discovery scheitern zu lassen (settings-tab.ts wertet nur
     // `result` aus, `account.scheduling` wird HIER direkt in den Settings aktualisiert).
+    let scheduling: Account["scheduling"];
     try {
-      const scheduling = await discoverScheduling(transport, result.principal);
-      this.settings = { ...this.settings, accounts: this.settings.accounts.map((a) => (a.id === account.id ? { ...a, scheduling } : a)) };
-      await this.saveSettings();
+      scheduling = await discoverScheduling(transport, result.principal);
     } catch {
       /* optional — Server ohne Scheduling-Unterstuetzung ist kein Fehler */
     }
+    // Auch Adressen, die die Erkennung nur nennt (Sammlungen), braucht der Abgleich — aber keine im Klartext an fremde Rechner.
+    for (const h of addressHosts({}, [{ href: account.baseUrl }])) hosts.add(h);
+    for (const h of addressHosts({ ...result, ...(scheduling ? { scheduling } : {}) }, result.collections, isHttpsOrLoopbackUrl)) hosts.add(h);
+    // Wurde die Adresse inzwischen geändert, gehört das Ergebnis zum alten Server und wird nicht gespeichert.
+    if (this.settings.accounts.find((a) => a.id === account.id)?.baseUrl !== account.baseUrl) return result;
+    this.settings = { ...this.settings, accounts: this.settings.accounts.map((a) => (a.id === account.id ? { ...a, hosts: [...hosts], ...(scheduling ? { scheduling } : {}) } : a)) };
+    await this.saveSettings();
     return result;
   }
 

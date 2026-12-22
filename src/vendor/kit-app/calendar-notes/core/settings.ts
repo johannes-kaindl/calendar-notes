@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isPseudonymizeMode, type PseudonymizeMode } from "../../../kit/pseudonymize-mode";
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
 import type { SchedulingInfo } from "./dav/scheduling";
@@ -19,6 +19,9 @@ export interface Account {
   calendarHome?: string;
   addressbookHome?: string;
   scheduling?: SchedulingInfo;
+  /** Server (`URL.host`) neben dem der `baseUrl`, an die das Passwort gehen darf: beim Einrichten gelernt, bei Bestandskonten
+   *  einmalig aus den gespeicherten Adressen gefüllt. `[]` = keine; fehlt = noch nicht bestimmt. */
+  hosts?: string[];
 }
 
 export interface CollectionConfig {
@@ -151,6 +154,26 @@ function normalizeScheduling(raw: unknown): SchedulingInfo | undefined {
   return info;
 }
 
+/** Die Server hinter den Adressen eines Kontos und seiner Sammlungen (`URL.host`, ohne Doppelte). */
+export function addressHosts(
+  account: Pick<Account, "principal" | "calendarHome" | "addressbookHome" | "scheduling">,
+  collections: readonly { href: string }[],
+  accept: (url: string) => boolean = () => true,
+): string[] {
+  const { principal, calendarHome, addressbookHome, scheduling } = account;
+  const out = new Set<string>();
+  for (const url of [principal, calendarHome, addressbookHome, scheduling?.outbox, scheduling?.inbox, ...collections.map((c) => c.href)]) {
+    if (!url || !accept(url)) continue;
+    try {
+      const host = new URL(url).host;
+      if (host) out.add(host);
+    } catch {
+      /* keine vollständige Adresse: nennt keinen Server */
+    }
+  }
+  return [...out];
+}
+
 function normalizeAccounts(raw: unknown): Account[] {
   if (!Array.isArray(raw)) return [];
   const out: Account[] = [];
@@ -166,6 +189,8 @@ function normalizeAccounts(raw: unknown): Account[] {
     if (typeof o["addressbookHome"] === "string") acc.addressbookHome = o["addressbookHome"];
     const scheduling = normalizeScheduling(o["scheduling"]);
     if (scheduling) acc.scheduling = scheduling;
+    const hosts = o["hosts"];
+    if (Array.isArray(hosts)) acc.hosts = hosts.filter((h): h is string => typeof h === "string" && h !== "");
     out.push(acc);
   }
   return out;
@@ -213,6 +238,12 @@ export function normalizeSettings(raw: unknown): PluginSettings {
   const profileIds = new Set(profiles.map((p) => p.id));
   const collections = normalizeCollections(r["collections"], accountIds, profileIds);
   const sync = normalizeSync(r["sync"]);
+  // Bestandskonten: an diese Server ging das Passwort schon bisher; ein vorhandenes `hosts` (auch leer) bleibt.
+  for (const account of accounts) {
+    if (account.hosts) continue;
+    const hosts = addressHosts(account, collections.filter((c) => c.accountId === account.id));
+    if (hosts.length > 0) account.hosts = hosts;
+  }
   // Die Sprache folgt Obsidian (D1, Einstellungs-Angleichung Runde 2): ein gespeicherter `language`-Wert wird hier nicht übernommen und beim nächsten Speichern nicht mehr geschrieben.
   const vaultSalt = typeof r["vaultSalt"] === "string" ? r["vaultSalt"] : "";
   return { version: 1, accounts, collections, profiles, sync, vaultSalt };

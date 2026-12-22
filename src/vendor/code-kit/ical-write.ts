@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/ical-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/ical-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Changing and creating iCalendar data: VEVENT and VTODO mutations, new resources, and the iTIP `METHOD` line.
  *
  *  `createIcalWriter(ICAL, { prodId })` returns the writers; the library is injected (see `ical-lib`). A mutation keeps what it

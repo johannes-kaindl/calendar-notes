@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import { buildImip, type ImipLabels } from "../core/commands/imip";
 import type { MailTransport } from "../core/api/types";
@@ -10,6 +10,7 @@ import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { showText } from "../../../kit-obsidian/show-text";
 import { describeError } from "./error-i18n";
+import { createExclusive } from "../../../kit-obsidian/path-reservation";
 
 /** Fix-Runde 1, Punkt 4: EINE Deklaration statt zweier — vorher trug `invite.ts` eine
  *  eigenstaendige Kopie neben `src/core/api/types.ts` (dort aus `check:pure`-Gruenden noetig,
@@ -74,7 +75,8 @@ async function saveInvite(app: App, ics: string, uid: string, notePath: string |
     (candidate) => Boolean(app.vault.getAbstractFileByPath(candidate)), { style: "dash" },
   );
   try {
-    await app.vault.create(path, ics);
+    // `createExclusive`: ein zweiter Klick waehlt sonst denselben freien Namen und ueberschreibt still.
+    if (!(await createExclusive(app, path, ics))) throw new Error(`${path} already exists`);
     new Notice(t("invite.saved", path));
     return true;
   } catch (e) {

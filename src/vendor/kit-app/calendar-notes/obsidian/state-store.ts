@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/obsidian/state-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/state-store.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { emptyState, parseState, type CollectionState } from "../core/state/collection-state";
 import type { StateStore } from "../core/sync/types";
 import { readTextOrPrev, removeWithPrev, replaceTextSafely, type ReplaceFileAdapter } from "../../../kit-obsidian/replace-file-safely";

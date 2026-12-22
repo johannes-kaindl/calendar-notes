@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.159.3, src/apps/calendar-notes/core/mirror/filename.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/mirror/filename.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { buildFilename } from "../../../../code-kit/filename-template";
 import { slugify } from "../../../../code-kit/slug";
 import type { ContactData } from "../ical";
@@ -47,7 +47,9 @@ function withFrontmatterSubs(profile: MappingProfile, template: string, subs: Re
 
 export function noteBasename(profile: MappingProfile, data: ContactData | EventData | TodoData): string {
   const { template, subs } = withFrontmatterSubs(profile, profile.filename, filenameSubs(profile.kind, data));
-  return buildFilename(template, subs, { fallbacks: ["{uid}"], lastResort: "dav-object", maxLength: 120 });
+  const name = buildFilename(template, subs, { fallbacks: ["{uid}"], lastResort: "dav-object", maxLength: 120 });
+  // Ohne führenden Punkt (".NET Meetup"): versteckte Pfade indiziert Obsidian nicht, `createExclusive` wirft bei ihnen.
+  return name.replace(/^[.\s]+/, "") || "dav-object";
 }
 
 export function notePath(profile: MappingProfile, basename: string, suffix?: number): string {

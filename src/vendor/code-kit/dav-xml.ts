@@ -1,4 +1,4 @@
-// vendored from code-kit@0.129.2, src/ts/pure/dav-xml.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/dav-xml.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The XML side of CalDAV/CardDAV: parsing a `DAV:multistatus` and building the PROPFIND/REPORT request bodies.
  *
  *  **The XML libraries are injected** (the kit has no npm dependency): {@link davXmlParser} takes `fast-xml-parser`,

@@ -1,11 +1,13 @@
-// vendored from code-kit@0.129.2, src/ts/pure/dav.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.0, src/ts/pure/dav.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** A CalDAV/CardDAV client over an injected {@link DavTransport}: discovery, refresh, scheduling addresses, sync
  *  (`sync-collection` with an ETag comparison as fallback), `GET`/`PUT`/`DELETE` with `If-Match`. It opens no connection
  *  and stores nothing; XML parsing comes from `dav-xml`.
  *
  *  **Credentials** ({@link withBasicAuth}): the server names the addresses that are asked next, so a request that leaves
- *  `https` for `http` is refused. Another HOST is allowed (some providers keep the home sets on one) and gets the
- *  credentials. A transport that follows redirects decides for itself what it sends along.
+ *  `https` for `http` is refused. They go only to pinned hosts: the one of the account's address plus `hosts`. Some providers
+ *  keep the home sets on another host: at setup the caller passes `learnHost`, runs the discovery and stores what it learned;
+ *  later runs pass it as `hosts` and a newly named host throws `unknownHost`. A transport that follows redirects decides for
+ *  itself what it sends along.
  *
  *  **Sync never forgets an object:** what the server listed but did not deliver is left out of the snapshot, and the token
  *  and ctag do not advance, so the next run asks again.
@@ -17,7 +19,7 @@ import {
   addressbookMultigetBody, calendarMultigetBody, calendarQueryBody, hasChild, hrefsOf, parseMultistatus, propfindBody,
   syncCollectionBody, textOf, type MsResponse, type Multistatus, type XmlParse,
 } from "./dav-xml";
-import { mayCarryCredentials } from "./loopback";
+import { isHttpsOrLoopbackUrl, mayCarryCredentials } from "./loopback";
 import { redactUrlCredentials } from "./redact";
 
 export interface DavRequest { method: string; url: string; headers?: Record<string, string>; body?: string }
@@ -38,7 +40,7 @@ export interface DavCollection {
 export interface DavObjectRef { href: string; etag: string }
 export interface DavObject extends DavObjectRef { data: string }
 
-export type DavErrorCode = "accessDenied" | "noCollectionInResponse" | "insecureRedirect" | "insecureHttp";
+export type DavErrorCode = "accessDenied" | "noCollectionInResponse" | "insecureRedirect" | "insecureHttp" | "unknownHost";
 
 /** An HTTP status the call cannot continue with. `code` and `args` are set where a user reads the case (`coded-error`).
  *  Addresses in `message`, `url` and `args` carry no credentials. */
@@ -59,18 +61,42 @@ export function headerValue(headers: Record<string, string>, name: string): stri
 
 const isHttps = (url: string) => /^https:/i.test(url.trim());
 
+export interface DavAuthOptions {
+  allowInsecureHttp?: boolean;
+  /** Hosts pinned at setup (`URL.host`, e.g. `p05-caldav.icloud.com` or `nas.local:5232`), besides the one of `baseUrl`. */
+  hosts?: readonly string[];
+  /** Setup only: called once for each new host before the password goes there; the caller stores it. */
+  learnHost?: (host: string) => void;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
 /** Adds `Authorization: Basic` (UTF-8) to every request. `baseUrl` is the account's address: when it is `https`, a request
  *  to anything else is refused with `DavError` `insecureRedirect` and never sent. A password never goes over `http` beyond
- *  this machine (`insecureHttp`) unless the account sets `allowInsecureHttp`; the https downgrade stays refused even then. */
+ *  this machine (`insecureHttp`) unless the account sets `allowInsecureHttp`; the https downgrade stays refused even then.
+ *
+ *  A password goes only to a host (name and port, `URL.host`) that is pinned: the one of `baseUrl` and those in `hosts`.
+ *  Any other is refused with `unknownHost` (args: the host). With `learnHost` (account setup only) a new host is reported and
+ *  pinned instead, only over https or loopback (also with the opt-in). A throw from `learnHost` refuses the host.
+ *  Pinned is the host name without its scheme: an account with the opt-in that learned a host over `https` would also send the
+ *  password to it over `http` (accepted limit, review Welle 49). */
 export function withBasicAuth(
   t: DavTransport,
   user: string,
   pass: string,
   baseUrl: string,
-  options: { allowInsecureHttp?: boolean } = {},
+  options: DavAuthOptions = {},
 ): DavTransport {
   const auth = `Basic ${utf8ToBase64(`${user}:${pass}`)}`;
   const secure = isHttps(baseUrl);
+  const pinned = new Set([hostOf(baseUrl), ...(options.hosts ?? []).map((h) => h.toLowerCase())]);
+  pinned.delete("");
   return async (req) => {
     if (secure && !isHttps(req.url)) {
       const url = redactUrlCredentials(req.url);
@@ -79,6 +105,20 @@ export function withBasicAuth(
     if (!mayCarryCredentials(req.url, options.allowInsecureHttp)) {
       const url = redactUrlCredentials(req.url);
       throw new DavError(0, `Refusing to send credentials without encryption to ${url}`, url, "insecureHttp", [url]);
+    }
+    const host = hostOf(req.url);
+    if (!pinned.has(host)) {
+      if (!options.learnHost || host === "") {
+        const url = redactUrlCredentials(req.url);
+        throw new DavError(0, `Refusing to send credentials to the new host ${host}`, url, "unknownHost", [host]);
+      }
+      // The opt-in covers the address the user typed, not a host a server names: a new one needs https or loopback.
+      if (!isHttpsOrLoopbackUrl(req.url)) {
+        const url = redactUrlCredentials(req.url);
+        throw new DavError(0, `Refusing to send credentials without encryption to ${url}`, url, "insecureHttp", [url]);
+      }
+      options.learnHost(host);
+      pinned.add(host);
     }
     return t({ ...req, headers: { ...(req.headers ?? {}), Authorization: auth } });
   };

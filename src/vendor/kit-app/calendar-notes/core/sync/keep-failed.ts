@@ -1,0 +1,51 @@
+// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { NotePlan } from "../mirror/plan";
+import type { CollectionState } from "../state/collection-state";
+
+/** `next` mit ctag und syncToken von `prev`. */
+export function keepCollectionMark(next: CollectionState, prev: CollectionState): CollectionState {
+  const { ctag, syncToken } = prev.snapshot;
+  const snap = { ...next.snapshot };
+  delete snap.ctag;
+  delete snap.syncToken;
+  return { ...next, snapshot: { ...snap, ...(ctag !== undefined ? { ctag } : {}), ...(syncToken !== undefined ? { syncToken } : {}) } };
+}
+
+/** Die Objekte mit einem gescheiterten Plan bleiben auf dem Stand vor dem Lauf (etag, raw; die Eintraege der gescheiterten Notizen; ein neues Objekt ohne
+ *  geschriebene Notiz verschwindet), damit der naechste Lauf sie erneut liefert. Gelungene Geschwister-Notizen behalten ihren neuen Eintrag, in den
+ *  Papierkorb gelegte fallen heraus (sonst meldete der naechste Lauf „Notiz nicht auffindbar“). Zugeordnet wird ueber das Objekt (`origin`), nicht ueber den
+ *  Pfad: eine verschobene Notiz steht im Zustand noch unter dem alten. */
+export function keepFailed(
+  next: CollectionState,
+  prev: CollectionState,
+  prevEtags: Record<string, string>,
+  applied: { plans: NotePlan[]; origin: Map<NotePlan, string> },
+  failed: ReadonlySet<NotePlan>,
+): CollectionState {
+  const objects = { ...next.objects };
+  const etags = { ...next.snapshot.etags };
+  for (const hp of new Set([...failed].map((p) => applied.origin.get(p)))) {
+    if (hp === undefined) continue;
+    const before = prev.objects[hp];
+    const current = next.objects[hp];
+    const base = before ?? current;
+    const notes = { ...(current ?? before)?.notes };
+    for (const plan of applied.plans) {
+      if (applied.origin.get(plan) !== hp) continue;
+      const bad = failed.has(plan);
+      if (!bad && !(plan.op === "delete" && plan.mode === "trash")) continue;
+      for (const [rid, n] of Object.entries(notes)) {
+        if (n.path !== plan.path) continue;
+        const old = before?.notes[rid];
+        if (bad && old) notes[rid] = old;
+        else delete notes[rid];
+      }
+    }
+    if (base && (before || Object.keys(notes).length > 0)) objects[hp] = { ...base, notes };
+    else delete objects[hp];
+    const etag = prevEtags[hp];
+    if (etag !== undefined) etags[hp] = etag;
+    else delete etags[hp];
+  }
+  return { ...next, objects, snapshot: { ...next.snapshot, etags } };
+}
