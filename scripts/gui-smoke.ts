@@ -493,6 +493,8 @@ async function checkP2bUiAuth(cdp: Cdp, radicale: RunningServer): Promise<void> 
         if (!input) throw new Error("Kein Eingabefeld in: " + labels[0]);
         input.value = wert;
         input.dispatchEvent(new Event("input", { bubbles: true }));
+        // Die Server-Adresse gilt erst beim Verlassen des Felds (nie eine halb getippte).
+        input.dispatchEvent(new Event("blur"));
       };
       setzen(${JSON.stringify(FIELD_NAME_LABELS)}, ${JSON.stringify(UI_ACCOUNT_NAME)});
       setzen(${JSON.stringify(FIELD_BASEURL_LABELS)}, ${JSON.stringify(radicale.baseUrl)});
@@ -1895,9 +1897,9 @@ async function pseuMachBereit(cdp: Cdp): Promise<{ ok: boolean; state: string | 
   const d1 = await pollUntil<string>(cdp, `const t = document.querySelector(".modal .modal-title"); return t && t.textContent.trim() === "Set up the table" ? "ok" : null;`, 8000, 250);
   if (!d1) return { ok: false, state: s0, detail: "Dialog „Set up the table“ erscheint nicht" };
   await clickReal(cdp, PSEU_MODAL_BTN("Set up"));
-  const code = await pollUntil<string>(cdp, `return document.querySelector(".modal .pseu-code") ? "ok" : null;`, 8000, 250);
+  const code = await pollUntil<string>(cdp, `return document.querySelector(".modal .okit-code") ? "ok" : null;`, 8000, 250);
   if (!code) return { ok: false, state: s0, detail: "Code-Dialog erscheint nicht" };
-  await clickReal(cdp, `document.querySelector(".modal .pseu-code-confirm input")`);
+  await clickReal(cdp, `document.querySelector(".modal .okit-code-confirm input")`);
   await sleep(300);
   await clickReal(cdp, PSEU_MODAL_BTN("Continue"));
   const bereit = await pollUntil<boolean>(cdp, `const p = ${PSEU_P}; return p && p.api.status().state === "ready" ? true : null;`, 12_000, 250);
