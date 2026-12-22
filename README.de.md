@@ -114,6 +114,9 @@ Die mittlere Spalte ist, was in der Befehlspalette getippt wird.
 | Kalender & Adressbücher → Als Notizen spiegeln | Ob ein gefundener Kalender/Adressbuch synchronisiert wird | aus |
 | Kalender & Adressbücher → Profil | Welches Zuordnungsprofil eine Sammlung nutzt | das passende Standardprofil |
 | Kalender & Adressbücher → Abweichender Zielordner | Überschreibt den Ordner des Profils nur für diese Sammlung | Ordner des Profils |
+| Kalender → Eine Notiz je Vorkommen einer Serie | Jedes Vorkommen im Abgleich-Zeitraum bekommt eine eigene Notiz mit Link zur Serien-Notiz | aus |
+| Kalender → Serientermine auslassen | Termine einer Serie bekommen keine neue Notiz | aus |
+| Kalender → Termine nach Titel überspringen | Ein Muster je Zeile, Groß-/Kleinschreibung egal; ein bloßes Wort trifft irgendwo im Titel, mit `*` beschreibt das Muster den ganzen Titel (`Urlaub *`). Die Statuszeile zählt die übersprungenen Termine | leer |
 | Kalender & Adressbücher → Pseudonymisieren | Aus, Wenn verfügbar oder Verlangt (Termine und Kontakte, keine Aufgaben), siehe [Pseudonymisieren](#pseudonymisieren) | Aus |
 | Abstand zwischen zwei Läufen (Desktop, Minuten) | Minuten zwischen automatischen Syncs; 0 schaltet sie ab, auch den Sync beim Start | 15 |
 | Abstand zwischen zwei Läufen (Mobil, Minuten) | Minuten zwischen automatischen Syncs auf Mobilgeräten; 0 schaltet sie dort ab, auch den Sync beim Start | 60 |
@@ -137,6 +140,10 @@ Die Einstellung gilt für Objekte, die ab dann eintreffen. Bestehende Notizen zi
 - Teilnehmende werden nur dann mit Kontaktnotizen verlinkt, wenn beide pseudonymisiert sind.
 - Ein Geburtsdatum steht nicht in pseudonymisierten Notizen. Es bleibt in der gespeicherten Kopie des Plugins, damit ein Zurückschreiben es beim Anbieter nicht löscht.
 - Was die Erkennung nicht findet, bleibt stehen (etwa ein einzelner Ortsname); prüfe, was dir wichtig ist.
+
+### Ordner für neue Notizen
+
+Der Ordner eines Profils (oder **Abweichender Zielordner** einer Sammlung) nimmt Platzhalter: `{year}` (Termine und Aufgaben), `{fn}`, `{family}`, `{given}`, `{org}` (Kontakte) und die übrigen Platzhalter des Dateinamens, etwa `Contacts/{fn}` oder `Events/{year}`. Ein Termin- oder Aufgaben-Profil kann neue Notizen auch nach Status sortieren, mit `"statusFolders": { "geplant": "1_geplant", "abgesagt": "9_abgesagt" }` in seinem JSON; die Schlüssel sind die Werte des Statusfelds in deinen Notizen, ein unbekannter Status bleibt im Ordner. Beides gilt nur für neue Notizen: Vorhandene ziehen nicht um.
 
 ## Wie es denkt
 
@@ -193,7 +200,9 @@ $ obsidian calendar-notes:events collection=col-off format=json
 
 - **Kein bidirektionaler Merge.** Der Server ist die Wahrheit; das Frontmatter einer Notiz ist aus Sicht des Plugins nur lesend, außerhalb eines expliziten Kommandos (**Handänderungen auf den Server übertragen** ist die eine bewusste Ausnahme — eine geprüfte und bestätigte Diff-Vorschau, kein stiller Merge).
 - **Das Zurückschreiben von Aufgaben deckt die Felder ab, die die Zuordnung kennt** — Titel, Fälligkeit, Start, Beschreibung, Status, Priorität und Kategorien. Fortschritt und Erledigungszeit folgen aus dem Statuswechsel und lassen sich nicht von Hand schreiben, Wiederholungsregeln werden gar nicht zurückgeschrieben. Was eine Änderung darüber hinaus berührt, steht vor dem Senden im Dialog.
-- **Wiederholende Termine sind eine Notiz je Master**, nicht eine je Vorkommen. Eine serverseitige Ausnahme für ein einzelnes Vorkommen bekommt eine eigene Notiz, verlinkt mit dem Master.
+- **Wiederholende Termine sind eine Notiz je Serie**, solange **Eine Notiz je Vorkommen einer Serie** beim Kalender aus ist. Dann bekommt eine serverseitige Ausnahme für ein einzelnes Vorkommen eine eigene Notiz.
+- **Mit einer Notiz je Vorkommen:** Die Serien-Notiz trägt die Regel und keinen Beginn, jede Vorkommens-Notiz verlinkt sie in `series`. Vergangene Vorkommen werden archiviert; ein entfallenes (EXDATE, gekürzte Serie) wird entfernt, mit eigenem Text nur als gelöscht markiert. Befehle laufen an der Serien-Notiz, nicht an einem Vorkommen. Serien, die sich öfter als täglich wiederholen oder mehr als 1000 Vorkommen im Zeitraum haben, bleiben eine Notiz.
+- **Import-Filter verhindern nur neue Notizen.** Vorhandene bleiben und werden weiter abgeglichen; wegen eines Filters wird nichts gelöscht oder archiviert.
 - **Auf Mobilgeräten ist das Passwort pro Gerät** — es gibt bewusst keine geräteübergreifende Zugangsdaten-Synchronisation (siehe [Sicherheit](#sicherheit--datenschutz)).
 - **Kalender synchronisieren innerhalb eines Zeitfensters** (standardmäßig 90 Tage zurück / 365 Tage voraus); Termine außerhalb werden archiviert, nicht gelöscht, und tauchen bei einem breiteren Fenster wieder auf.
 - **Gegen mailbox.org oder Nextcloud noch nicht live verifiziert** — das Plugin folgt denselben Standards, die diese Server implementieren, und ist Ende-zu-Ende gegen Radicale getestet; eine Abweichung live gerne als Issue melden.

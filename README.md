@@ -112,6 +112,9 @@ The middle column is what you type in the command palette; on a German Obsidian 
 | Calendars & address books → Mirror as notes | Whether a discovered calendar/address book is synced | off |
 | Calendars & address books → Profile | Which mapping profile a collection uses | the matching default profile |
 | Calendars & address books → Different target folder | Overrides the profile's folder for this collection only | profile's folder |
+| Calendars → One note per occurrence of a series | Every occurrence within the sync window gets its own note, linked to a series note | off |
+| Calendars → Skip recurring events | Events of a series get no new note | off |
+| Calendars → Skip events by title | One pattern per line, ignoring case; a plain word matches anywhere in the title, with `*` the pattern describes the whole title (`Holiday *`). Skipped events are counted in the status line | empty |
 | Calendars & address books → Pseudonymize | Off, If available or Required (events and contacts, not tasks), see [Pseudonymization](#pseudonymization) | Off |
 | Gap between runs (desktop, minutes) | Minutes between automatic syncs; 0 turns them off, including the sync at startup | 15 |
 | Gap between runs (mobile, minutes) | Minutes between automatic syncs on mobile; 0 turns them off there, including the sync at startup | 60 |
@@ -135,6 +138,10 @@ The setting applies to items that arrive from then on. To bring existing notes i
 - Attendees are linked to contact notes only when both are pseudonymized.
 - A birthday is not shown in pseudonymized notes. It stays in the plugin's stored copy, so that writing back does not delete it at the provider.
 - Parts the recognition does not find stay as they are (for example a lone place name); check what matters to you.
+
+### Folders for new notes
+
+The folder of a profile (or **Different target folder** of a collection) takes placeholders: `{year}` (events and tasks), `{fn}`, `{family}`, `{given}`, `{org}` (contacts) and the other file name placeholders, for example `Contacts/{fn}` or `Events/{year}`. An event or task profile can also sort new notes by status with `"statusFolders": { "planned": "1_planned", "cancelled": "9_cancelled" }` in its JSON; the keys are the values of the status field in your notes, an unknown status stays in the folder. Both apply to new notes only: existing notes do not move.
 
 ## How it works
 
@@ -192,7 +199,9 @@ $ obsidian calendar-notes:events collection=col-off format=json
 - **No bidirectional merge.** The server is the source of truth; a note's frontmatter is read-only from the plugin's perspective outside of an explicit command (`Write hand edits to the server` is the one deliberate exception — a diff you review and confirm, not a silent merge).
 - **Deleting is never mirrored, in either direction.** Delete a task note in your vault and the note is gone — the task on the server stays. That is deliberate: an accidentally deleted mirror must not take server data with it.
 - **Writing tasks back covers the fields the mapping knows** — title, due date, start, description, status, priority and categories. Progress and completion time follow from the status change instead of being writable by hand, and recurrence rules are not written back at all. Whatever a change touches beyond that is listed in the dialog before you send.
-- **Recurring events are one note per master**, not one note per occurrence. A server-side exception to a single occurrence gets its own note, linked to the master.
+- **Recurring events are one note per series** unless **One note per occurrence of a series** is on for the calendar. Without it, a server-side exception to a single occurrence gets its own note.
+- **With one note per occurrence:** the series note keeps the rule and carries no start, each occurrence note links to it in `series`. Past occurrences are archived; an excluded one (EXDATE, shortened series) is removed, or only marked as deleted if you added text. Commands run on the series note, not on an occurrence note. Series that repeat more often than daily, or with more than 1000 occurrences in the window, stay one note.
+- **Import filters only keep new notes from being created.** Notes that already exist stay and are still synced; nothing is deleted or archived because of a filter.
 - **On mobile, the secret is per device** — there is no cross-device credential sync, by design (see [Security](#security--privacy)).
 - **Calendars sync within a time window** (90 days back / 365 days ahead by default); events outside it are archived, not deleted, and reappear if the window is widened.
 - **Not yet verified against mailbox.org or Nextcloud live** — the plugin follows the same standards those servers implement and has been tested end-to-end against Radicale; report a live mismatch as an issue.
