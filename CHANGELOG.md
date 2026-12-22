@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-22
+
 ### Added
 
 - Per calendar, skip recurring events or events by title pattern at import.
