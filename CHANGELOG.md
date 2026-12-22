@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.17.1] — 2026-12-22
+
 ### Changed
 
 - README: settings screenshot updated to the current settings page.
