@@ -21,6 +21,7 @@ Calendars, tasks and contacts usually live on a server you never see from inside
 - **Explicit commands for writing**, not free-text editing: move/resize an event, change a location or attendee, edit a contact field, undo the last change — each opens a small form, shows a diff, and writes only once you confirm.
 - **A read/write API for other plugins** (`app.plugins.plugins["calendar-notes"].api`, versioned) — events/contacts as data, commands as LLM tool definitions, a `plan()` → `execute()` step for anything that writes. See [`docs/API.md`](https://github.com/johannes-kaindl/calendar-notes/blob/main/docs/API.md).
 - **No mail sending built in.** An invitation goes out via the server's own scheduling (RFC 6638) if it has one, otherwise via a mail plugin that registers itself with `calendar-notes`, otherwise as an `.ics` file you copy or save yourself.
+- **Pseudonymize per calendar or address book** (optional, with the [pseudonymizer](https://github.com/johannes-kaindl/pseudonymizer) plugin) — notes hold placeholders instead of names, addresses and phone numbers. See [Pseudonymization](#pseudonymization).
 
 ## Requirements
 
@@ -98,6 +99,7 @@ The middle column is what you type in the command palette; on a German Obsidian 
 | Undo | `Undo last change` | Reverts the target's last recorded change |
 | Sync tasks | `Sync tasks with the server` | Shows every difference between your task notes and the server and asks per row which side wins |
 | Push hand edits | `Write hand edits to the server` | Diffs your manual frontmatter edits against the server and offers to write them |
+| Rebuild a collection | `Rebuild a collection from the server…` | Previews, then rebuilds every note of one collection from the server, so existing notes follow its **Pseudonymize** setting |
 
 ### Configuration
 
@@ -110,12 +112,29 @@ The middle column is what you type in the command palette; on a German Obsidian 
 | Calendars & address books → Mirror as notes | Whether a discovered calendar/address book is synced | off |
 | Calendars & address books → Profile | Which mapping profile a collection uses | the matching default profile |
 | Calendars & address books → Different target folder | Overrides the profile's folder for this collection only | profile's folder |
+| Calendars & address books → Pseudonymize | Off, If available or Required (events and contacts, not tasks), see [Pseudonymization](#pseudonymization) | Off |
 | Gap between runs (desktop, minutes) | Minutes between automatic syncs; 0 turns them off, including the sync at startup | 15 |
 | Gap between runs (mobile, minutes) | Minutes between automatic syncs on mobile; 0 turns them off there, including the sync at startup | 60 |
 | Days back | How far into the past events are mirrored (older ones are archived, not deleted) | 90 |
 | Days ahead | How far into the future events are mirrored | 365 |
 | Wait after startup (seconds) | Seconds after Obsidian loads before the first sync runs (only if the gap between runs of the platform is above 0) | 10 |
 | Language of the plugin's texts | UI language: Automatic (follows Obsidian), English, German | Automatic |
+
+## Pseudonymization
+
+With the pseudonymizer plugin, a calendar or address book can be written with placeholders instead of names, mail addresses, phone numbers, postal addresses and free text. It is a setting of each collection (**Pseudonymize**); tasks are not covered.
+
+- **Off:** items are written as they arrive.
+- **If available:** items are pseudonymized while the pseudonymizer plugin is ready, otherwise written as plain text.
+- **Required:** without a ready pseudonymizer plugin (missing, not set up or locked) **no note is written**. The item waits on the server and a later sync fetches it.
+
+The setting applies to items that arrive from then on. To bring existing notes in line, run **Rebuild a collection from the server…** (also a button below the setting): you get a preview, notes you edited by hand are left as they are and listed, and the undo history of the collection is dropped, because it held the earlier plain text. Switching to **Off** and rebuilding brings the plain text back.
+
+- What goes to the server gets its placeholders replaced first; if one cannot be resolved, nothing is sent.
+- Command previews show the clear text while the plugin can resolve it. The plugin API returns clear text or an error; the tools for a model and the command line actions show the placeholders.
+- Attendees are linked to contact notes only when both are pseudonymized.
+- A birthday is not shown in pseudonymized notes. It stays in the plugin's stored copy, so that writing back does not delete it at the provider.
+- Parts the recognition does not find stay as they are (for example a lone place name); check what matters to you.
 
 ## How it works
 
@@ -136,6 +155,8 @@ The plugin adds commands to Obsidian's command line interface (it has to be swit
 | `calendar-notes:status` | | Lists the commands, the sync settings and one line per collection (id, kind, enabled, profile, folder, last run) |
 | `calendar-notes:events` | `from=`, `to=`, `collection=`, `limit=` | The stored events of the enabled calendars, soonest first |
 | `calendar-notes:contacts` | `query=`, `collection=`, `limit=` | The stored contacts of the enabled address books; `query=` searches name and email |
+| `calendar-notes:get` | `uid=` (required), `source=` | One stored event or contact |
+| `calendar-notes:commands` | | The write commands of the app and the fields they take; none can be run here |
 | `calendar-notes:profile-export` | `id=` (required) | One mapping profile as the JSON that **Export** in the settings copies |
 | `calendar-notes:plan-create-event` | `collection=`, `title=`, `start=` (required), `end=`, `all-day`, `location=`, `description=` | A preview of what **Create event…** would put into that calendar; nothing is sent |
 | `calendar-notes:plan-create-contact` | `collection=`, `name=` (required), `email=`, `phone=`, `org=` | A preview of what **Create contact…** would put into that address book; nothing is sent |

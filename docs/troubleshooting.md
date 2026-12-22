@@ -130,6 +130,14 @@ The text after the colon says what the server answered. Common cases:
 
 **Fix:** install and enable TaskNotes, then press the button again.
 
+## Nothing is written although the calendar changed (Pseudonymize: Required)
+
+The collection waits for the pseudonymizer plugin: install it, set it up and unlock it, then sync again. Nothing is lost; the items stay on the server until then.
+
+## Nothing was sent: the text still contains a placeholder
+
+`Nothing was sent: the text still contains a placeholder that the pseudonymizer cannot resolve (locked, not set up, or unknown).` Unlock or set up the pseudonymizer plugin, then run the command again. A placeholder from another vault or a forgotten entry cannot be resolved; replace it in the note with the real value.
+
 ## Getting help
 
 Still stuck? [Open an issue](https://github.com/johannes-kaindl/calendar-notes/issues) with your Obsidian version, the plugin version (*Settings* → *Community plugins*), the kind of server (mailbox.org, Nextcloud, …) and what you expected to happen. Never include your password.

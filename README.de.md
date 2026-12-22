@@ -15,13 +15,15 @@ Kalender, Aufgaben und Kontakte liegen normalerweise auf einem Server, den man a
 ## Was es tut
 
 - **Lesen automatisch, schreiben nur bewusst.** Der Stand des Servers wird automatisch zu Notizen; die Notizen ändern den Server nur über ein Kommando, das man selbst ausführt und bestätigt.
-- **Auch Aufgaben — vom Kalender-Server in den Vault.** Wer seine Aufgaben in Thunderbird, der iOS-Erinnerungen-App oder einem anderen CalDAV-Client führt, findet sie als Notizen wieder — mit Fälligkeit, Status, Priorität und Kategorien im Frontmatter, in der Schreibweise, die [TaskNotes](https://github.com/callumalpass/tasknotes) erwartet. Ein Knopf in den Einstellungen liest die Statusnamen **aus der TaskNotes-Installation dieses Vaults** aus und trägt sie ins Profil ein; mitgelieferte Vorgaben wären falsch, weil die Namen frei umbenennbar sind. Aufgaben und Termine liegen bei den meisten Anbietern in getrennten Kalendern — das erkennt das Plugin selbst und weist das passende Profil zu. **Dieser Weg ist vorerst eine Einbahnstraße** (Server → Vault): Änderungen an einer Aufgaben-Notiz werden noch nicht zurückgeschrieben, und aus dem Vault heraus lässt sich keine Aufgabe anlegen. Eine offene Aufgabe wird immer gespiegelt, auch ohne Datum — anders als Termine, die nur im eingestellten Zeitfenster erscheinen.
+- **Auch Aufgaben — vom Kalender-Server in den Vault.** Wer seine Aufgaben in Thunderbird, der iOS-Erinnerungen-App oder einem anderen CalDAV-Client führt, findet sie als Notizen wieder — mit Fälligkeit, Status, Priorität und Kategorien im Frontmatter, in der Schreibweise, die [TaskNotes](https://github.com/callumalpass/tasknotes) erwartet. Ein Knopf in den Einstellungen liest die Statusnamen **aus der TaskNotes-Installation dieses Vaults** aus und trägt sie ins Profil ein; mitgelieferte Vorgaben wären falsch, weil die Namen frei umbenennbar sind. Aufgaben und Termine liegen bei den meisten Anbietern in getrennten Kalendern — das erkennt das Plugin selbst und weist das passende Profil zu. Eine offene Aufgabe wird immer gespiegelt, auch ohne Datum — anders als Termine, die nur im eingestellten Zeitfenster erscheinen.
+- **Aufgaben gehen auch zurück.** Hake eine Aufgabe im Vault ab, verschiebe ihre Fälligkeit oder benenne sie um und führe dann **Aufgaben mit dem Server abgleichen** aus; eine im Vault angelegte Aufgabe entsteht im selben Lauf auf dem Server. Der Befehl schreibt nie von selbst: er zeigt jeden Unterschied und fragt je Zeile, welche Seite gewinnt.
 - **CalDAV und CardDAV in einem Plugin**, ein gemeinsamer Transport, server-agnostische Discovery (RFC 4791/6352/6578) — getestet gegen [Radicale](https://radicale.org), entworfen nach denselben Standards wie mailbox.org und Nextcloud (gegen keinen der beiden bisher live verifiziert).
 - **Ein verwalteter Block, keine verwaltete Notiz.** Frontmatter-Felder und ein `%%dav:begin%%…%%dav:end%%`-Body-Block werden synchron gehalten; alles andere in der Notiz — eigene Notizen, Links, was auch immer ergänzt wird — überlebt jeden Sync unangetastet.
 - **Bestehende Notizen übernehmen statt duplizieren.** Zeigt das Plugin auf einen Ordner mit bereits vorhandenen Kontakt- oder Termin-Notizen — migriert aus einem anderen System, von Hand geschrieben —, schlägt es Zuordnungen vor (E-Mail/Telefon exakt, Name/Titel fuzzy) mit einer Konfidenzstufe, sodass verknüpft statt dupliziert wird.
 - **Explizite Kommandos zum Schreiben**, kein Freitext-Editieren: einen Termin verschieben/ verlängern, Ort oder Teilnehmer:in ändern, ein Kontaktfeld bearbeiten, die letzte Änderung zurücknehmen — jedes öffnet ein kleines Formular, zeigt eine Diff-Vorschau und schreibt erst nach Bestätigung.
 - **Eine Lese-/Schreib-API für andere Plugins** (`app.plugins.plugins["calendar-notes"].api`, versioniert) — Termine/Kontakte als Daten, Kommandos als LLM-Tool-Definitionen, ein `plan()`→`execute()`-Schritt für alles Schreibende. Siehe [`docs/API.md`](https://github.com/johannes-kaindl/calendar-notes/blob/main/docs/API.md).
 - **Kein eingebauter Mailversand.** Eine Einladung geht über das eigene Scheduling des Servers (RFC 6638), falls vorhanden, sonst über ein Mail-Plugin, das sich bei `calendar-notes` registriert, sonst als `.ics`-Datei zum Kopieren oder Speichern.
+- **Pseudonymisieren je Kalender oder Adressbuch** (optional, mit dem Plugin [pseudonymizer](https://github.com/johannes-kaindl/pseudonymizer)) — die Notizen tragen Platzhalter statt Namen, Anschriften und Telefonnummern. Siehe [Pseudonymisieren](#pseudonymisieren).
 
 ## Voraussetzungen
 
@@ -99,6 +101,7 @@ Die mittlere Spalte ist, was in der Befehlspalette getippt wird.
 | Rückgängig | `Letzte Änderung rückgängig machen` | Nimmt die letzte protokollierte Änderung des Ziels zurück |
 | Aufgaben abgleichen | `Aufgaben mit dem Server abgleichen` | Zeigt jeden Unterschied zwischen deinen Aufgaben-Notizen und dem Server und fragt je Zeile, welche Seite gewinnt |
 | Handänderungen übertragen | `Handänderungen auf den Server übertragen` | Vergleicht manuelle Frontmatter-Änderungen mit dem Server und bietet an, sie zu schreiben |
+| Sammlung neu aufbauen | `Sammlung neu aus dem Server aufbauen…` | Zeigt eine Vorschau und baut dann jede Notiz einer Sammlung neu aus dem Server auf, damit bestehende Notizen ihrer Einstellung **Pseudonymisieren** folgen |
 
 ### Konfiguration
 
@@ -111,12 +114,29 @@ Die mittlere Spalte ist, was in der Befehlspalette getippt wird.
 | Kalender & Adressbücher → Als Notizen spiegeln | Ob ein gefundener Kalender/Adressbuch synchronisiert wird | aus |
 | Kalender & Adressbücher → Profil | Welches Zuordnungsprofil eine Sammlung nutzt | das passende Standardprofil |
 | Kalender & Adressbücher → Abweichender Zielordner | Überschreibt den Ordner des Profils nur für diese Sammlung | Ordner des Profils |
+| Kalender & Adressbücher → Pseudonymisieren | Aus, Wenn verfügbar oder Verlangt (Termine und Kontakte, keine Aufgaben), siehe [Pseudonymisieren](#pseudonymisieren) | Aus |
 | Abstand zwischen zwei Läufen (Desktop, Minuten) | Minuten zwischen automatischen Syncs; 0 schaltet sie ab, auch den Sync beim Start | 15 |
 | Abstand zwischen zwei Läufen (Mobil, Minuten) | Minuten zwischen automatischen Syncs auf Mobilgeräten; 0 schaltet sie dort ab, auch den Sync beim Start | 60 |
 | Tage zurück | Wie weit rückwirkend Termine gespiegelt werden (ältere werden archiviert, nicht gelöscht) | 90 |
 | Tage voraus | Wie weit vorausschauend Termine gespiegelt werden | 365 |
 | Wartezeit nach dem Start (Sekunden) | Sekunden nach dem Laden von Obsidian bis zum ersten Sync (nur wenn der Abstand zwischen zwei Läufen der Plattform über 0 liegt) | 10 |
 | Sprache der Plugin-Texte | UI-Sprache: Automatisch (folgt Obsidian), Englisch, Deutsch | Automatisch |
+
+## Pseudonymisieren
+
+Mit dem Plugin pseudonymizer kann ein Kalender oder Adressbuch mit Platzhaltern statt Namen, Mailadressen, Telefonnummern, Anschriften und Freitext geschrieben werden. Es ist eine Einstellung je Sammlung (**Pseudonymisieren**); Aufgaben sind nicht abgedeckt.
+
+- **Aus:** Objekte werden geschrieben, wie sie eintreffen.
+- **Wenn verfügbar:** Objekte werden pseudonymisiert, solange pseudonymizer bereit ist, sonst als Klartext geschrieben.
+- **Verlangt:** Ohne bereites pseudonymizer (fehlt, nicht eingerichtet oder gesperrt) **entsteht keine Notiz**. Das Objekt wartet auf dem Server, ein späterer Abgleich holt es nach.
+
+Die Einstellung gilt für Objekte, die ab dann eintreffen. Bestehende Notizen ziehst du mit **Sammlung neu aus dem Server aufbauen…** nach (auch als Knopf unter der Einstellung): Du siehst vorher eine Vorschau, von Hand geänderte Notizen bleiben, wie sie sind, und werden genannt, und der Rückgängig-Verlauf der Sammlung entfällt, weil er den früheren Klartext enthielt. **Aus** plus Neuaufbau bringt den Klartext zurück.
+
+- Was zum Server geht, bekommt seine Platzhalter vorher zurück; lässt sich einer nicht auflösen, wird nichts gesendet.
+- Die Vorschau eines Befehls zeigt den Klartext, soweit das Plugin ihn auflöst. Die Plugin-API liefert Klartext oder einen Fehler; die Werkzeuge für ein Modell und die Befehle der Kommandozeile zeigen die Platzhalter.
+- Teilnehmende werden nur dann mit Kontaktnotizen verlinkt, wenn beide pseudonymisiert sind.
+- Ein Geburtsdatum steht nicht in pseudonymisierten Notizen. Es bleibt in der gespeicherten Kopie des Plugins, damit ein Zurückschreiben es beim Anbieter nicht löscht.
+- Was die Erkennung nicht findet, bleibt stehen (etwa ein einzelner Ortsname); prüfe, was dir wichtig ist.
 
 ## Wie es denkt
 
@@ -137,6 +157,8 @@ Das Plugin meldet Befehle an der Kommandozeile von Obsidian an (sie muss in den 
 | `calendar-notes:status` | | Nennt die Befehle, die Sync-Einstellungen und je Sammlung eine Zeile (Id, Sorte, aktiv, Profil, Ordner, letzter Lauf) |
 | `calendar-notes:events` | `from=`, `to=`, `collection=`, `limit=` | Die gespeicherten Termine der aktiven Kalender, früheste zuerst |
 | `calendar-notes:contacts` | `query=`, `collection=`, `limit=` | Die gespeicherten Kontakte der aktiven Adressbücher; `query=` sucht in Name und E-Mail |
+| `calendar-notes:get` | `uid=` (Pflicht), `source=` | Ein gespeicherter Termin oder Kontakt |
+| `calendar-notes:commands` | | Die Schreib-Befehle der App mit ihren Feldern; keiner läuft hier |
 | `calendar-notes:profile-export` | `id=` (Pflicht) | Ein Zuordnungsprofil als das JSON, das **Exportieren** in den Einstellungen kopiert |
 | `calendar-notes:plan-create-event` | `collection=`, `title=`, `start=` (Pflicht), `end=`, `all-day`, `location=`, `description=` | Vorschau, was **Termin anlegen…** in diesen Kalender schreiben würde; gesendet wird nichts |
 | `calendar-notes:plan-create-contact` | `collection=`, `name=` (Pflicht), `email=`, `phone=`, `org=` | Vorschau, was **Kontakt anlegen…** in dieses Adressbuch schreiben würde; gesendet wird nichts |
