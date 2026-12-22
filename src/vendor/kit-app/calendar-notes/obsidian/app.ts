@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
-import { candidateNotes, countTypeExcluded, matchItems, type CandidateNote, type ServerItem } from "../core/adopt/match";
+import { candidateNotes, countTypeExcluded, matchItemsRevealed, type CandidateNote, type ServerItem } from "../core/adopt/match";
+import { releaseForServer } from "../core/sync/execute";
 import { countInSyncWindow, planAdoption, stateAfterAdoption, type AdoptDecision, type LinkPlan } from "../core/adopt/plan";
 import { windowFor } from "../core/mirror/window";
 import { loadServerItems } from "../core/adopt/service";
@@ -61,6 +62,7 @@ export class CalendarNotesApp {
   /** Plugin-API v1 (Task 7, Spec §5b) — `app.plugins.plugins["calendar-notes"].api`.
    *  Oeffentliches Feld, absichtlich: das IST die Schnittstelle nach aussen. */
   api!: CalendarNotesApi;
+  private cliApi!: ReturnType<typeof createPluginApi>;
   commandFlow!: CommandFlow;
   deps!: SyncDeps;
   settingTab!: CalendarNotesSettingTab;
@@ -116,6 +118,7 @@ export class CalendarNotesApp {
     ensureDefaultCommands();
     this.commandFlow = new CommandFlow(this.app, this.deps, this.inviteRouter);
     this.api = createPluginApi({ app: this.app, deps: this.deps, inviteRouter: this.inviteRouter, mailTransports: this.mailTransports });
+    this.cliApi = createPluginApi({ app: this.app, deps: this.deps, inviteRouter: this.inviteRouter, mailTransports: this.mailTransports, stored: true });
     await this.hydrateRunCache();
 
     this.settingTab = new CalendarNotesSettingTab(this.app, this.plugin, this.settingsHost());
@@ -123,7 +126,7 @@ export class CalendarNotesApp {
 
     this.registerCommands();
     // The commands at the Obsidian CLI (`calendar-notes:status` and the actions of `obsidian/cli.ts`); nothing on an app without the API.
-    registerCliActions(this.plugin, calendarCliActions({ settings: () => this.settings, api: () => this.api }), {
+    registerCliActions(this.plugin, calendarCliActions({ settings: () => this.settings, api: () => this.cliApi }), {
       state: () => cliState(this.settings, { busy: this.service.isRunning(), lastRun: (id) => this.lastRunCache.get(id) }),
     });
     this.rearmInterval();
@@ -340,7 +343,9 @@ export class CalendarNotesApp {
   async startAdoption(collectionId: string): Promise<void> {
     const { items, profile, source, skipped } = await loadServerItems(this.deps, this.settings, collectionId);
     const notes = await this.loadCandidateNotes(profile);
-    const { suggestions, unmatchedItems, unmatchedNotes } = matchItems(items, notes, { profile });
+    // Pseudonymisierende Sammlung: die Notizen tragen Platzhalter, verglichen wird gegen ihren Klartext (soweit der Rückweg ihn hergibt).
+    const col = this.settings.collections.find((c) => c.id === collectionId);
+    const { suggestions, unmatchedItems, unmatchedNotes } = matchItemsRevealed(items, notes, { profile }, (text) => { const r = releaseForServer(this.deps, col, text); return r.ok ? r.text : text; });
     const typeExcludedCount = countTypeExcluded(notes, profile);
     const { pastDays, futureDays } = this.settings.sync;
     const unmatchedInWindow = countInSyncWindow(unmatchedItems, profile, windowFor(new Date(), pastDays, futureDays));

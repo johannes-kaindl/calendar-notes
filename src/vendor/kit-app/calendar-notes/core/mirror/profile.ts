@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeVaultDir } from "../../../../kit/vault-path";
 export type ProfileKind = "contact" | "event" | "todo";
 export type FmScalar = string | number | boolean;
@@ -25,6 +25,8 @@ export interface MappingProfile {
   eventStatusMap?: EventStatusMap;
   /** Die beim Ableiten gelesene TaskNotes-specVersion — macht einen API-Bruch sichtbar. */
   taskNotesSpec?: string;
+  /** Nur Termine und Aufgaben: Status der Notiz -> Unterordner von `folder` für NEUE Notizen. Ein unbekannter Status bleibt in `folder`. */
+  statusFolders?: Record<string, string>;
 }
 
 export const CONTACT_SERVER_FIELDS = ["fn", "given", "family", "nickname", "email", "email_home", "email_work", "tel_cell", "tel_home", "tel_work", "org", "title", "role", "url", "adr", "bday", "note", "categories", "photo"] as const;
@@ -170,6 +172,13 @@ export function validateProfile(p: unknown): { ok: true; profile: MappingProfile
   const eventStatusMap = strMap(o["eventStatusMap"], ["confirmed", "tentative", "cancelled"] as const, "eventStatusMap");
   if (eventStatusMap && kind !== "event") errors.push("eventStatusMap gibt es nur bei kind event");
   const priorityMap = strMap(o["priorityMap"], ["high", "normal", "low"] as const, "priorityMap");
+  const rawFolders = o["statusFolders"];
+  let statusFolders: Record<string, string> | undefined;
+  if (rawFolders !== undefined) {
+    if (!rawFolders || typeof rawFolders !== "object" || Array.isArray(rawFolders) || Object.values(rawFolders).some((v) => typeof v !== "string")) errors.push("statusFolders muss Status auf Unterordner abbilden");
+    else statusFolders = rawFolders as Record<string, string>;
+    if (kind === "contact") errors.push("statusFolders gibt es nicht bei kind contact");
+  }
   const specRaw = o["taskNotesSpec"];
   if (specRaw !== undefined && typeof specRaw !== "string") errors.push("taskNotesSpec muss ein String sein");
   if (errors.length) return { ok: false, errors };
@@ -178,7 +187,7 @@ export function validateProfile(p: unknown): { ok: true; profile: MappingProfile
     profile: {
       id, name, kind: kind as ProfileKind, folder: normalizeVaultDir(folderRaw), filename, ...ids, fields, onCreate, body, attendeeLinks,
       ...(statusMap ? { statusMap } : {}), ...(priorityMap ? { priorityMap } : {}), ...(eventStatusMap ? { eventStatusMap } : {}),
-      ...(typeof specRaw === "string" ? { taskNotesSpec: specRaw } : {}),
+      ...(typeof specRaw === "string" ? { taskNotesSpec: specRaw } : {}), ...(statusFolders ? { statusFolders } : {}),
     },
   };
 }

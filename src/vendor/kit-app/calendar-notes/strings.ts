@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -240,6 +240,7 @@ export const EN: Record<string, string> = {
   "notice.profileInUse": "This profile is still used by a collection — remove that link first.",
   "notice.profileInvalid": "Profile invalid: {0}",
   "notice.stateObjectMissing": "No synced version of this note was found — sync the collection first.",
+  "notice.occurrenceNote": "This note is one occurrence of a series. Run the command on the series note (linked in this note) or change the event in your calendar.",
   "notice.tasknotesCancelledCollides": "Profile created. Note: your setup has only one completed status, so cancelled and completed tasks will look the same in the vault.",
   "notice.tasknotesProfileCreated": "Profile \"{0}\" created from your TaskNotes settings.",
   "notice.tasknotesSpecChanged": "TaskNotes now reports version {1}; your earlier profile was built from {0}. The old profile keeps working with its stored values — check the new one before you switch.",
@@ -359,6 +360,12 @@ export const EN: Record<string, string> = {
   "settings.collections.enabledMismatch": "This collection holds {0}, which does not match the selected mapping profile. Pick a matching profile — otherwise the sync skips it.",
   "settings.collections.folder": "Different target folder",
   "settings.collections.folderDesc": "Leave empty: the folder from the profile selected above applies (which one that is appears further down under “Profiles”). Only fill this in if this particular calendar should land somewhere other than the rest.",
+  "settings.collections.expandSeries": "One note per occurrence of a series",
+  "settings.collections.expandSeriesDesc": "Every occurrence within the sync window gets its own note with a link to the series note. A weekly series over a year means about 50 notes. Commands work on the series note, not on an occurrence. Off: one note per series.",
+  "settings.collections.skipRecurring": "Skip recurring events",
+  "settings.collections.skipRecurringDesc": "Events of a series get no note. Notes that already exist stay and are still synced.",
+  "settings.collections.skipTitles": "Skip events by title",
+  "settings.collections.skipTitlesDesc": "One pattern per line, ignoring case. A plain word matches anywhere in the title; with * the pattern describes the whole title (Holiday *). No note is created; notes that already exist stay and are still synced.",
   "settings.collections.pseudonymize": "Pseudonymize",
   "settings.collections.pseudonymizeDesc": "Off: this collection is written as it arrives. If available: events or contacts are pseudonymized while the pseudonymizer plugin is ready, otherwise they are written as plain text. Required: without a ready pseudonymizer plugin no note is written; the object waits on the server and the next sync fetches it. Applies to objects that arrive from now on; existing notes do not change by themselves. Texts you send to the server get their placeholders back first; if one cannot be resolved, nothing is sent.",
   "settings.pseudonymize.off": "Off",
@@ -374,6 +381,7 @@ export const EN: Record<string, string> = {
   "settings.collections.composition": "{0} all-day, {1} with a time.",
   "settings.collections.compositionAllDayHint": "Almost all events are all-day (birthdays, holidays) — the “All-day calendar” profile template fits.",
   "settings.collections.status.ok": "Last run: {0} created, {1} updated, {2} archived, {3} deleted, {4} unchanged, {5} errors.",
+  "settings.collections.status.filtered": "{0} skipped by the import filter.",
   "settings.collections.status.running": "Sync running…",
   "settings.collections.syncButton": "Sync just this one now",
 
@@ -434,6 +442,7 @@ export const EN: Record<string, string> = {
   "preview.heading": "{0} change(s)",
   "preview.title": "Preview",
   "preview.perCollection.counts": "{0}: {1} created, {2} updated, {3} archived, {4} deleted, {5} unchanged, {6} errors",
+  "preview.perCollection.filtered": "{0}: {1} skipped by the import filter",
   "preview.perCollection.error": "{0}: failed — {1}",
   "preview.perCollection.skipped": "{0}: skipped ({1})",
 
@@ -689,6 +698,7 @@ export const DE: Record<string, string> = {
   "notice.profileInUse": "Dieses Profil wird noch von einer Sammlung verwendet — die Zuordnung zuerst entfernen.",
   "notice.profileInvalid": "Profil ungültig: {0}",
   "notice.stateObjectMissing": "Keine synchronisierte Version dieser Notiz gefunden — zuerst die Sammlung synchronisieren.",
+  "notice.occurrenceNote": "Diese Notiz ist ein einzelnes Vorkommen einer Serie. Den Befehl an der Serien-Notiz ausführen (in dieser Notiz verlinkt) oder den Termin im Kalender ändern.",
   "notice.tasknotesCancelledCollides": "Profil angelegt. Hinweis: deine Konfiguration hat nur einen abgeschlossenen Status — abgebrochene und erledigte Aufgaben sehen im Vault deshalb gleich aus.",
   "notice.tasknotesProfileCreated": "Profil „{0}“ aus deinen TaskNotes-Einstellungen angelegt.",
   "notice.tasknotesSpecChanged": "TaskNotes meldet jetzt Version {1}; dein früheres Profil entstand aus {0}. Das alte läuft mit seinen gespeicherten Werten weiter — sieh dir das neue an, bevor du umstellst.",
@@ -804,6 +814,12 @@ export const DE: Record<string, string> = {
   "settings.collections.enabledMismatch": "Hier liegen {0} — das passt nicht zum gewählten Mapping-Profil. Wähle ein passendes Profil, sonst überspringt der Abgleich diesen Eintrag.",
   "settings.collections.folder": "Abweichender Zielordner",
   "settings.collections.folderDesc": "Leer lassen: dann gilt der Ordner aus dem Profil, das oben ausgewählt ist (welcher das ist, steht weiter unten unter „Profile“). Nur ausfüllen, wenn ausgerechnet dieser Kalender woanders landen soll als die übrigen.",
+  "settings.collections.expandSeries": "Eine Notiz je Vorkommen einer Serie",
+  "settings.collections.expandSeriesDesc": "Jedes Vorkommen im Abgleich-Zeitraum bekommt eine eigene Notiz mit Link zur Serien-Notiz. Eine wöchentliche Serie über ein Jahr sind rund 50 Notizen. Befehle wirken an der Serien-Notiz, nicht an einem Vorkommen. Aus: eine Notiz je Serie.",
+  "settings.collections.skipRecurring": "Serientermine auslassen",
+  "settings.collections.skipRecurringDesc": "Termine einer Serie bekommen keine Notiz. Schon vorhandene Notizen bleiben und werden weiter abgeglichen.",
+  "settings.collections.skipTitles": "Termine nach Titel überspringen",
+  "settings.collections.skipTitlesDesc": "Ein Muster je Zeile, Groß-/Kleinschreibung egal. Ein bloßes Wort trifft irgendwo im Titel; mit * beschreibt das Muster den ganzen Titel (Urlaub *). Es entsteht keine Notiz; schon vorhandene bleiben und werden weiter abgeglichen.",
   "settings.collections.pseudonymize": "Pseudonymisieren",
   "settings.collections.pseudonymizeDesc": "Aus: Diese Sammlung wird geschrieben, wie sie eintrifft. Wenn verfügbar: Termine oder Kontakte werden pseudonymisiert, solange pseudonymizer bereit ist, sonst als Klartext geschrieben. Verlangt: Ohne bereites pseudonymizer entsteht keine Notiz; das Objekt wartet auf dem Server, der nächste Abgleich holt es nach. Gilt für Objekte, die ab jetzt eintreffen; bestehende Notizen ändern sich nicht von selbst. Texte, die du zum Server schickst, bekommen ihre Platzhalter vorher zurück; lässt sich einer nicht auflösen, wird nichts gesendet.",
   "settings.pseudonymize.off": "Aus",
@@ -819,6 +835,7 @@ export const DE: Record<string, string> = {
   "settings.collections.composition": "{0} ganztägig, {1} mit Uhrzeit.",
   "settings.collections.compositionAllDayHint": "Fast alle Termine sind ganztägig (Geburtstage, Feiertage) — die Profil-Vorlage „Ganztägiger Kalender“ passt.",
   "settings.collections.status.ok": "Letzter Lauf: {0} neu, {1} aktualisiert, {2} archiviert, {3} gelöscht, {4} unverändert, {5} Fehler.",
+  "settings.collections.status.filtered": "{0} durch den Import-Filter übersprungen.",
   "settings.collections.status.running": "Abgleich läuft…",
   "settings.collections.syncButton": "Nur diesen jetzt abgleichen",
 
@@ -879,6 +896,7 @@ export const DE: Record<string, string> = {
   "preview.heading": "{0} Änderung(en)",
   "preview.title": "Vorschau",
   "preview.perCollection.counts": "{0}: {1} neu, {2} aktualisiert, {3} archiviert, {4} gelöscht, {5} unverändert, {6} Fehler",
+  "preview.perCollection.filtered": "{0}: {1} durch den Import-Filter übersprungen",
   "preview.perCollection.error": "{0}: fehlgeschlagen — {1}",
   "preview.perCollection.skipped": "{0}: übersprungen ({1})",
 

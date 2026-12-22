@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/adopt/match.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/adopt/match.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ContactData } from "../ical";
+import { staticFolder } from "../mirror/folder";
 import type { EventData } from "../ical";
 import { fmKeyFor, type MappingProfile } from "../mirror/profile";
 import { normalizePhone } from "../../../../code-kit/phone";
@@ -66,7 +67,8 @@ function withoutHonorifics(tokens: string[]): string[] {
 export { nameSimilarity };
 
 export function candidateNotes(notes: CandidateNote[], profile: MappingProfile): CandidateNote[] {
-  const prefix = profile.folder.length > 0 ? `${profile.folder}/` : "";
+  const root = staticFolder(profile);
+  const prefix = root.length > 0 ? `${root}/` : "";
   const onCreateType = profile.onCreate["type"];
   const requiredType = typeof onCreateType === "string" && onCreateType.length > 0 ? onCreateType : undefined;
   return notes.filter((n) => {
@@ -87,7 +89,8 @@ export function candidateNotes(notes: CandidateNote[], profile: MappingProfile):
  *  Das Adoptions-Modal zeigt diese Zahl an, damit sie nicht stillschweigend uebergangen
  *  werden (Controller-Entscheidung: sichtbar machen statt automatisch pruefen). */
 export function countTypeExcluded(notes: CandidateNote[], profile: MappingProfile): number {
-  const prefix = profile.folder.length > 0 ? `${profile.folder}/` : "";
+  const root = staticFolder(profile);
+  const prefix = root.length > 0 ? `${root}/` : "";
   const onCreateType = profile.onCreate["type"];
   const requiredType = typeof onCreateType === "string" && onCreateType.length > 0 ? onCreateType : undefined;
   if (requiredType === undefined) return 0;
@@ -388,4 +391,24 @@ export function matchItems(
   const unmatchedItems = items.filter((i) => !usedItems.has(i));
   const unmatchedNotes = notes.filter((n) => !usedNotes.has(n));
   return { suggestions, unmatchedItems, unmatchedNotes };
+}
+
+/** Wie `matchItems`, aber verglichen wird gegen den Klartext der Notizen: in einer pseudonymisierenden Sammlung tragen Notizen Platzhalter, die Server-Objekte Klartext.
+ *  `reveal` setzt zurück (Rückweg des Pseudonymizers); was er nicht auflöst, bleibt wie es ist. Zurück kommen die ursprünglichen Notizen, nie die aufgelösten. */
+export function matchItemsRevealed(
+  items: ServerItem[],
+  notes: CandidateNote[],
+  opts: MatchOptions,
+  reveal: (text: string) => string,
+): ReturnType<typeof matchItems> {
+  const value = (v: unknown): unknown => (typeof v === "string" ? reveal(v) : Array.isArray(v) ? v.map(value) : v);
+  const original = new Map<CandidateNote, CandidateNote>();
+  const clear = notes.map((n) => {
+    const c: CandidateNote = { ...n, basename: reveal(n.basename), frontmatter: Object.fromEntries(Object.entries(n.frontmatter).map(([k, v]) => [k, value(v)])) };
+    original.set(c, n);
+    return c;
+  });
+  const r = matchItems(items, clear, opts);
+  const back = (c: CandidateNote): CandidateNote => original.get(c) ?? c;
+  return { suggestions: r.suggestions.map((s) => ({ ...s, note: back(s.note) })), unmatchedItems: r.unmatchedItems, unmatchedNotes: r.unmatchedNotes.map(back) };
 }

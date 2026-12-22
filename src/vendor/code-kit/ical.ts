@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/ical.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.1, src/ts/pure/ical.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Reading iCalendar data: events (VEVENT), tasks (VTODO) and the question whether an event occurs in a time range.
  *
  *  `createIcalReader(ICAL)` returns the readers; the library is injected (see `ical-lib`). Times come back as text:

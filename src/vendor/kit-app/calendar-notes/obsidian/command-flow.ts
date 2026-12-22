@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
@@ -8,22 +8,21 @@ import { hrefPath, resolveHref } from "../core/dav/url";
 import { listEtags } from "../core/dav/sync";
 import { effectiveProfile, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { ObjectState } from "../core/state/collection-state";
-import { executeCommandPlan, executeCommandPlans, releaseForServer, resyncObject, type ExecuteResult } from "../core/sync/execute";
-import { findPlaceholders } from "../../../code-kit/placeholder";
+import { executeCommandPlan, executeCommandPlans, releaseForServer, releaseInvite, resyncObject, type ExecuteResult } from "../core/sync/execute";
 import { baseCollectionOf } from "../core/sync/service";
 import { classifyTodos, type ClassifiedTodo, type TodoNoteState } from "../core/sync/todo-collect";
 import { nichtUebertragbareKeys, planTodoCreate } from "../core/commands/todo-commands";
 import type { SyncDeps } from "../core/sync/types";
 import { describeExecuteError } from "./execute-i18n";
 import { t } from "../strings";
+import { inProfileFolder } from "../core/mirror/folder";
 import { buildCommandContext } from "./command-context";
 import { tr, trPlan, trTitle } from "./command-i18n";
 import { commandFormOptions, formEntry } from "./command-modal";
 import { pickSchemaForm } from "../../../kit-obsidian/schema-form-modal";
 import type { InviteRouter } from "./invite";
 import { pickItem } from "../../../kit-obsidian/pick-note";
-import { previewFieldDiff } from "../../../kit-obsidian/field-diff-modal";
-import { planPreviewOptions } from "./plan-preview";
+import { openPlanPreview, planPreviewOptions } from "./plan-preview";
 import { TodoSyncModal, type TodoSyncAuswahl } from "./todo-sync-modal";
 import { describeError } from "./error-i18n";
 
@@ -322,10 +321,10 @@ export class CommandFlow {
     for (const col of cols) {
       const profile = effectiveProfile(settings, col);
       if (!profile) continue;
-      const praefix = `${profile.folder}/`;
       for (const file of this.app.vault.getMarkdownFiles()) {
-        if (!file.path.startsWith(praefix) || gesehen.has(file.path)) continue;
+        if (gesehen.has(file.path)) continue;
         const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+        if (!inProfileFolder(profile, file.path, frontmatter["type"])) continue;
         if (frontmatter[profile.uidField]) continue; // traegt eine dav_uid → gehoert dem State
         gesehen.add(file.path); // zwei Sammlungen duerfen sich denselben Ordner teilen
         out.push({ path: file.path, frontmatter, prevWritten: {}, collectionId: col.id });
@@ -442,6 +441,11 @@ export class CommandFlow {
       return undefined;
     }
     const [hp, obj] = entry;
+    // Befehle wirken auf den Serien-Termin: aus der Notiz eines Vorkommens verschöbe eine geänderte Zeit die ganze Serie.
+    if (obj.notes[rid]?.occurrence) {
+      new Notice(t("notice.occurrenceNote"));
+      return undefined;
+    }
     const href = resolveHref(collection.href, hp);
     // Laufzeit unerreichbar (targetFromFrontmatter sortiert Todo-Profile aus), aber der Compiler
     // verlangt die Entscheidung. Kein Wurf: hier ist "kein Kommando-Ziel" die richtige,
@@ -551,11 +555,11 @@ export class CommandFlow {
         if (plan.invite) {
           // Die Einladung geht hinaus: Platzhalter aus dem Pseudonymisieren werden vorher zurückgesetzt, sonst steht „Person_…“ in der Mail. Bleibt einer unauflösbar, geht nichts raus.
           const col = settings.collections.find((c) => sourceOf(c) === plan.target.source);
-          const released = col ? releaseForServer(this.deps, col, plan.newRaw) : (findPlaceholders(plan.newRaw).length === 0 ? { ok: true as const, text: plan.newRaw } : { ok: false as const });
-          if (!released.ok) new Notice(t("execute.error.placeholder-unresolved"));
+          const released = releaseInvite(this.deps, col, plan);
+          if (!released) new Notice(t("execute.error.placeholder-unresolved"));
           else {
             this.fireAndForget(
-              this.inviteRouter.deliver(resolved.account, { ...plan, newRaw: released.text }, { now: this.deps.now(), ...(resolved.file ? { notePath: resolved.file.path } : {}), ...(col?.pseudonymize !== undefined && col.pseudonymize !== "off" ? { noVaultFile: true } : {}) }),
+              this.inviteRouter.deliver(resolved.account, released, { now: this.deps.now(), ...(resolved.file ? { notePath: resolved.file.path } : {}), ...(col?.pseudonymize !== undefined && col.pseudonymize !== "off" ? { noVaultFile: true } : {}) }),
               t("op.invite"),
             );
           }
@@ -563,7 +567,10 @@ export class CommandFlow {
       }
       return result;
     };
-    const outcome = await previewFieldDiff(this.app, planPreviewOptions(plan, { execute: onExecute, canRetry: onRetry !== undefined, ...(hint ? { hint } : {}) }));
+    // Vorschau und Diff zeigen bei einer pseudonymisierenden Sammlung den Klartext, soweit der Rückweg ihn hergibt (sonst bleiben die Platzhalter stehen).
+    const col = this.deps.settings().collections.find((c) => sourceOf(c) === plan.target.source);
+    const reveal = (text: string): string => { const r = releaseForServer(this.deps, col, text); return r.ok ? r.text : text; };
+    const outcome = await openPlanPreview(this.app, planPreviewOptions(plan, { execute: onExecute, canRetry: onRetry !== undefined, ...(hint ? { hint } : {}) }), reveal);
     if (outcome === "retry") onRetry?.();
   }
 }

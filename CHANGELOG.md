@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Per calendar, skip recurring events or events by title pattern at import.
+- Optional one note per occurrence of a recurring event, linked to a series note.
+- `statusFolders` in event and task profiles and placeholders such as `{year}` or `{fn}` in the target folder.
+- Command line actions `get` and `commands`.
+
+### Changed
+
+- Command previews, contact links, note matching and the plugin API work with pseudonymizing collections.
+
+### Fixed
+
+- A moved note is removed or archived when its item is deleted on the server.
+- A changed filter is no longer lost after a failed sync.
+- New tasks are only collected from the whole folder pattern.
+- Notes with own content are marked instead of trashed.
+- Birthdays of pseudonymizing address books no longer reach model tools, the plugin API or the CLI.
+- Invitations carry clear names.
+
+### Changed
+
+- The plugin is built with obsidian-kit 0.161.4 and code-kit 0.131.1.
+
 ## [0.16.0] — 2026-12-17
 
 ### Added

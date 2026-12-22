@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/transform/protect-delta.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/transform/protect-delta.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Vorlauf vor `applyDelta` (Welle 48, p-cal): jedes geänderte Objekt eines Termin- oder Kontakt-Abgleichs geht durch `protectData`, bevor aus ihm Notiz, Dateiname und Prüfsumme werden.
 //
 // `applyDelta` bleibt synchron und rein; der Vorlauf ist asynchron und gibt ihm die ersetzten Daten als Tabelle mit. Wartet oder scheitert ein Objekt (in „Verlangt“ ohne bereites Plugin, gesperrt,
@@ -9,6 +9,8 @@ import { hrefPath } from "../dav/url";
 import { parseContact, parseEvents, type ContactData, type EventData } from "../ical";
 import type { PseudonymizeMode } from "../../../../kit/pseudonymize-mode";
 import { errorMessage } from "../../../../code-kit/error-message";
+import type { CollectionState } from "../state/collection-state";
+import { findPlaceholders } from "../../../../code-kit/placeholder";
 import { protectObject, type ProtectKind, type ProtectPort } from "./protect-data";
 
 /** Die ersetzten Daten je Objekt (`hrefPath`) und Notiz darin (Wiederholungs-Kennung, leer für Master und Kontakt). */
@@ -81,4 +83,30 @@ export async function protectDelta(i: ProtectDeltaInput): Promise<ProtectDeltaRe
     changed.push(obj);
   }
   return { delta: { ...i.delta, changed, snapshot: { ...i.delta.snapshot, etags } }, protect, protectRaw, waiting, errors, plain };
+}
+
+/** `protectDelta` braucht vollständige Adressen; im Zustand stehen nur Pfade. */
+const BASE = "https://stored.invalid";
+
+/** Neuaufbau unter Schalter: Objekte, die der Server nicht noch einmal geliefert hat (außerhalb des Zeitraums, wartend), tragen noch den Rohtext von vorher. Er wird hier ersetzt; geht das
+ *  nicht, ist das Objekt als `unprotected` vermerkt. `done`: in diesem Lauf schon ersetzte Rohtexte. */
+export async function protectStored(state: CollectionState, i: Pick<ProtectDeltaInput, "kind" | "mode" | "port">, done: ProtectedRaw): Promise<CollectionState> {
+  if (i.mode === "off" || i.kind === "todo") return state;
+  const open = Object.entries(state.objects).filter(([hp, o]) => done.get(hp) !== o.raw && findPlaceholders(o.raw).length === 0);
+  const prot = await protectDelta({
+    ...i, prevEtags: {}, interactive: false,
+    delta: { changed: open.map(([hp, o]) => ({ href: BASE + hp, etag: o.etag, data: o.raw })), deleted: [], outOfWindow: [], snapshot: state.snapshot, strategy: "etag-diff", unchanged: false },
+  });
+  const passed = new Set(prot.delta.changed.map((o) => hrefPath(o.href)));
+  const objects = { ...state.objects };
+  for (const [hp, o] of open) {
+    const raw = prot.protectRaw.get(hp);
+    if (!passed.has(hp)) objects[hp] = { ...o, history: [], unprotected: true };
+    else {
+      const next = raw === undefined ? { ...o } : { ...o, raw, history: [] };
+      delete next.unprotected;
+      objects[hp] = next;
+    }
+  }
+  return { ...state, objects };
 }

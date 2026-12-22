@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { askChoice } from "../../../kit-obsidian/choice-modal";
 import { renderPlanCard, type PlanCardGroup, type PlanCardModel } from "../../../kit-obsidian/plan-card";
@@ -74,6 +74,7 @@ export function previewCardModel(result: RunResult, summary: RunSummary, nameOf:
     if (c.error !== undefined) reasons.push(t("preview.perCollection.error", label, c.error));
     else if (c.skippedReason !== undefined) notes.push(t("preview.perCollection.skipped", label, c.skippedReason));
     else notes.push(t("preview.perCollection.counts", label, c.counts.created, c.counts.updated, c.counts.archived, c.counts.deleted, c.counts.skipped, c.counts.errors));
+    if (c.counts.filtered) notes.push(t("preview.perCollection.filtered", label, c.counts.filtered));
   }
 
   const groups: PlanCardGroup[] = [];

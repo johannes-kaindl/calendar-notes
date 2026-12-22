@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { collectContacts, collectEvents, findByUid, type CollectionStateEntry } from "../core/api/read";
 import {
@@ -16,7 +16,9 @@ import {
 import { createToolProvider } from "../core/api/tool-provider";
 import { TOOL_PROVIDER_API_VERSION } from "../../../kit/tool-provider";
 import { parseEvents, primaryEvent } from "../core/ical";
-import { parseContact } from "../core/ical";
+import { parseContact, type ContactData, type EventData } from "../core/ical";
+import { contactValues, eventValues } from "../core/mirror/fields";
+import { noteFolder } from "../core/mirror/folder";
 import { noteBasename, notePath } from "../core/mirror/filename";
 import { buildImip } from "../core/commands/imip";
 import { ensureDefaultCommands, commandRegistry, findCommand } from "../core/commands/registry";
@@ -24,7 +26,7 @@ import { validateInput } from "../core/commands/schema";
 import type { CommandContext, CommandPlan, CommandTarget } from "../core/commands/types";
 import { resolveHref } from "../core/dav/url";
 import { effectiveProfile, sourceOf, type Account, type PluginSettings } from "../core/settings";
-import { executeCommandPlan } from "../core/sync/execute";
+import { executeCommandPlan, releaseForServer, releaseInvite } from "../core/sync/execute";
 import type { SyncEvents } from "../core/sync/events";
 import type { SyncDeps } from "../core/sync/types";
 import { buildCommandContext } from "./command-context";
@@ -41,6 +43,8 @@ export interface PluginApiHost {
   deps: SyncDeps;
   inviteRouter: InviteRouter;
   mailTransports: MailTransportRegistry;
+  /** `events`/`contacts`/`get` liefern die gespeicherte Form (Platzhalter statt Klartext), wie die Werkzeuge für ein Modell. Für das CLI, dessen Antworten ein Agent liest. */
+  stored?: boolean;
 }
 
 function toErrorMessage(e: unknown): string {
@@ -59,6 +63,32 @@ async function loadStates(deps: SyncDeps, settings: PluginSettings): Promise<Col
     entries.push({ collection, state });
   }
   return entries;
+}
+
+/** Setzt im gespeicherten Rohtext der gesuchten Objekte die Platzhalter zurück (dieselbe Regel wie vor dem Senden an den Server). Bleibt einer unauflösbar (Plugin fehlt, gesperrt),
+ *  wird nichts geliefert: eine Liste mit Platzhaltern oder mit Lücken sähe für den Aufrufer wie der Bestand aus. */
+function revealStates(deps: SyncDeps, settings: PluginSettings, entries: CollectionStateEntry[], wants: (kind: "event" | "contact", uid: string, collectionId: string) => boolean): CollectionStateEntry[] | ApiError {
+  const out: CollectionStateEntry[] = [];
+  for (const entry of entries) {
+    const kind = effectiveProfile(settings, entry.collection)?.kind;
+    if (kind !== "event" && kind !== "contact") { out.push(entry); continue; }
+    const objects = { ...entry.state.objects };
+    for (const [hp, obj] of Object.entries(objects)) {
+      if (!wants(kind, obj.uid, entry.collection.id)) continue;
+      const released = releaseForServer(deps, entry.collection, obj.raw);
+      if (!released.ok) return { error: "placeholder-unresolved" };
+      objects[hp] = { ...obj, raw: released.text };
+    }
+    out.push({ collection: entry.collection, state: { ...entry.state, objects } });
+  }
+  return out;
+}
+
+/** Gespeicherte Form (Werkzeuge, CLI): in einer pseudonymisierenden Sammlung fehlt, was sich beim Neuaufbau nicht schützen ließ (`unprotected`). */
+function withoutUnprotected(entry: CollectionStateEntry): CollectionStateEntry {
+  if ((entry.collection.pseudonymize ?? "off") === "off") return entry;
+  const objects = Object.fromEntries(Object.entries(entry.state.objects).filter(([, o]) => !o.unprotected));
+  return { collection: entry.collection, state: { ...entry.state, objects } };
 }
 
 /**
@@ -135,14 +165,17 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
    *  genommen (kein Mensch da, der waehlen koennte); ohne Identitaet oder ohne
    *  registrierten Transport faellt die API auf den `ics`-Weg zurueck (fertiger Text statt
    *  eines Modals). */
-  async function deliverInvite(plan: CommandPlan, account: Account): Promise<ApiExecuteResult["invite"]> {
-    if (!plan.invite) return undefined;
+  async function deliverInvite(stored: CommandPlan, account: Account): Promise<ApiExecuteResult["invite"]> {
+    if (!stored.invite) return undefined;
     // M3 (Review-Runde 3): den von route() TATSAECHLICH gewaehlten Transport nutzen statt
     // `mailTransports.list()[0]` — bei mehreren registrierten Transporten waere das ein
     // anderer, falls der erste keine Identitaeten hat (den haette route() gar nicht gewaehlt).
-    const { route, transport } = await inviteRouter.route(account, plan);
+    const { route, transport } = await inviteRouter.route(account, stored);
     const now = deps.now();
     if (route === "server") return { route };
+    const collection = deps.settings().collections.find((c) => sourceOf(c) === stored.target.source);
+    const plan = releaseInvite(deps, collection, stored);
+    if (!plan?.invite) return { route, delivered: false };
     if (route === "transport") {
       if (transport) {
         const identities = await transport.accounts();
@@ -191,47 +224,46 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     const data = profile.kind === "contact" ? parseContact(plan.newRaw) : profile.kind === "event" ? primaryEvent(parseEvents(plan.newRaw)) : undefined;
     if (!data) return [];
     const base = noteBasename(profile, data);
+    // Derselbe Ordner, den der Resync wählt (Platzhalter, Status).
+    const values = profile.kind === "event" ? eventValues(data as EventData) : contactValues(data as ContactData);
+    const target = { ...profile, folder: noteFolder(profile, data, values) };
     for (let n = 1; n < 100; n++) {
-      const path = notePath(profile, base, n === 1 ? undefined : n);
+      const path = notePath(target, base, n === 1 ? undefined : n);
       if (!app.vault.getAbstractFileByPath(path)) return [path];
     }
-    return [notePath(profile, base)];
+    return [notePath(target, base)];
   }
 
   // Der Werkzeug-Vertrag sitzt AUF den Methoden dieser API (events/contacts/get/plan/execute) — er wird
   // nach dem Objekt gebaut und von `tools`/`executeTool` nur durchgereicht.
   let provider!: ReturnType<typeof createToolProvider>;
 
+  // Die öffentliche API liefert Klartext (`reveal`); die Werkzeuge für ein Modell (`executeTool`) bekommen die gespeicherte Form mit Platzhaltern, sonst
+  // ginge der Klartext an das Modell, vor dem die Sammlung schützt.
+  async function readWith<T>(reveal: boolean, wants: (kind: "event" | "contact", uid: string, collectionId: string) => boolean, collect: (s: PluginSettings, e: CollectionStateEntry[]) => T): Promise<T | ApiError> {
+    try {
+      const settings = deps.settings();
+      const entries = await loadStates(deps, settings);
+      const shown = reveal ? revealStates(deps, settings, entries, wants) : entries.map(withoutUnprotected);
+      return "error" in shown ? shown : collect(settings, shown);
+    } catch (e) {
+      return { error: toErrorMessage(e) };
+    }
+  }
+  const readEvents = (q: EventsQuery | undefined, reveal: boolean): Promise<ApiEvent[] | ApiError> =>
+    readWith(reveal, (kind, _uid, id) => kind === "event" && (!q?.collectionId || q.collectionId === id), (s, e) => collectEvents(s, e, q));
+  const readContacts = (q: ContactsQuery | undefined, reveal: boolean): Promise<ApiContact[] | ApiError> =>
+    readWith(reveal, (kind, _uid, id) => kind === "contact" && (!q?.collectionId || q.collectionId === id), (s, e) => collectContacts(s, e, q));
+  const readOne = (ref: { uid: string; source?: string }, reveal: boolean): Promise<ApiEvent | ApiContact | null | ApiError> =>
+    readWith(reveal, (_kind, uid) => uid === ref.uid, (s, e) => findByUid(s, e, ref));
+
   const api: CalendarNotesApi = {
     version: TOOL_PROVIDER_API_VERSION,
     apiVersion: CALENDAR_NOTES_API_VERSION,
 
-    async events(q?: EventsQuery): Promise<ApiEvent[] | ApiError> {
-      try {
-        const settings = deps.settings();
-        return collectEvents(settings, await loadStates(deps, settings), q);
-      } catch (e) {
-        return { error: toErrorMessage(e) };
-      }
-    },
-
-    async contacts(q?: ContactsQuery): Promise<ApiContact[] | ApiError> {
-      try {
-        const settings = deps.settings();
-        return collectContacts(settings, await loadStates(deps, settings), q);
-      } catch (e) {
-        return { error: toErrorMessage(e) };
-      }
-    },
-
-    async get(ref: { uid: string; source?: string }): Promise<ApiEvent | ApiContact | null | ApiError> {
-      try {
-        const settings = deps.settings();
-        return findByUid(settings, await loadStates(deps, settings), ref);
-      } catch (e) {
-        return { error: toErrorMessage(e) };
-      }
-    },
+    events: (q?: EventsQuery) => readEvents(q, !host.stored),
+    contacts: (q?: ContactsQuery) => readContacts(q, !host.stored),
+    get: (ref: { uid: string; source?: string }) => readOne(ref, !host.stored),
 
     commands() {
       // title/description UEBERSETZT (aktuelle UI-Sprache); titleKey/descriptionKey daneben
@@ -282,7 +314,10 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
         const inviteRoute = plan.invite ? (await inviteRouter.route(ctx.account, plan)).route : undefined;
         // summary UEBERSETZT (aktuelle UI-Sprache) — s. `CommandPlan.summaryKey` Kommentar,
         // `src/core/commands/types.ts`.
-        return { ...plan, summary: trPlan(plan), ...(inviteRoute ? { inviteRoute } : {}) };
+        // Pseudonymisierende Sammlung: die Feldliste nennt das gespeicherte Geburtsdatum nicht (`newRaw` trägt es weiter, sonst löschte `execute` es beim Anbieter).
+        const hidden = (deps.settings().collections.find((c) => sourceOf(c) === plan.target.source)?.pseudonymize ?? "off") !== "off";
+        const diff = hidden ? plan.diff.filter((d) => d.field !== "bday") : plan.diff;
+        return { ...plan, diff, summary: trPlan(plan), ...(inviteRoute ? { inviteRoute } : {}) };
       } catch (e) {
         return { error: toErrorMessage(e) };
       }
@@ -316,9 +351,9 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     on: on as CalendarNotesApi["on"],
   };
   provider = createToolProvider({
-    events: (q) => api.events(q),
-    contacts: (q) => api.contacts(q),
-    get: (ref) => api.get(ref),
+    events: (q) => readEvents(q, false),
+    contacts: (q) => readContacts(q, false),
+    get: (ref) => readOne(ref, false),
     plan: (id, input, target) => api.plan(id, input, target),
     execute: (plan) => api.execute(plan),
     previewPaths,

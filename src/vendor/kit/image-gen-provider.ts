@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/pure/image-gen-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/pure/image-gen-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Öffentlicher Vertrag des Fähigkeits-Besitzers `local-image-generator` (Bildgenerierung) —
  *  Muster `pure/endpoint-source.ts`: EINE Quelle, der Besitzer re-exportiert sie, Konsumenten
  *  vendoren. Fehler sind Werte (`ImageGenProviderError`), Methoden fangen selbst — nie werfen.

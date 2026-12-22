@@ -1,5 +1,7 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/plan-preview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import type { FieldDiffOptions, FieldDiffOutcome } from "../../../kit-obsidian/field-diff-modal";
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/plan-preview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { App } from "obsidian";
+import { previewFieldDiff, type FieldDiffOptions, type FieldDiffOutcome, type FieldDiffResult } from "../../../kit-obsidian/field-diff-modal";
+import { setPrivateText } from "../../../kit-obsidian/snapshot-private";
 import type { CommandPlan } from "../core/commands/types";
 import type { ExecuteResult } from "../core/sync/execute";
 import { t } from "../strings";
@@ -43,7 +45,27 @@ export function planPreviewOptions(plan: CommandPlan, opts: { execute: () => Pro
       }
       if (result.ok) return { kind: "done" };
       if (result.conflict) return { kind: "conflict", message: t("plan.conflict") };
+      // Die Platzhalter-Sperre ist ein bekannter Fall, kein unerwarteter Fehler: die Meldung steht für sich.
+      if (result.error === "placeholder-unresolved") return { kind: "failed", message: describeExecuteError(result.error) };
       return failed(describeExecuteError(result.error));
     },
   };
+}
+
+const PREVIEW_CLS = "calendar-notes-plan";
+
+/** Zeigt die Vorschau (Kit `previewFieldDiff`) und darin den Klartext zu den Platzhaltern einer pseudonymisierenden Sammlung. Im Licht-DOM bleibt der Platzhalter
+ *  (Obsidians Fenster-Abzug kopiert es), der Klartext steht nur im Shadow Root (`setPrivateText`). Löst `reveal` nichts auf (Plugin fehlt, gesperrt), bleibt der Platzhalter stehen.
+ *  Der Kit-Dialog füllt seine Zellen synchron beim Öffnen, darum genügt der Durchgang direkt danach. */
+export function openPlanPreview(app: App, options: FieldDiffOptions, reveal: (text: string) => string): Promise<FieldDiffResult> {
+  const done = previewFieldDiff(app, { ...options, cls: PREVIEW_CLS });
+  const modals = activeDocument.querySelectorAll<HTMLElement>(`.${PREVIEW_CLS}`);
+  modals[modals.length - 1]?.querySelectorAll<HTMLElement>(".modal-content > p:not([class]), .okit-diff-table tbody td").forEach((cell) => {
+    const light = cell.textContent ?? "";
+    const shown = reveal(light);
+    if (shown === light) return;
+    cell.empty();
+    setPrivateText(cell.createSpan(), shown, light);
+  });
+  return done;
 }

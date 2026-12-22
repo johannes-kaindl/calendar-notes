@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { CommandPlan } from "../commands/types";
 import { deleteObject, getObject, headEtag, putObject } from "../dav/client";
 import { DavError } from "../dav/types";
@@ -7,6 +7,7 @@ import { applyDelta } from "../mirror/apply";
 import { protectDelta } from "../transform/protect-delta";
 import type { NotePlan } from "../mirror/plan";
 import { keepFailed } from "./keep-failed";
+import { windowFor } from "../mirror/window";
 import { effectiveProfile, sourceOf, type PluginSettings } from "../settings";
 import type { SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
@@ -116,6 +117,7 @@ export async function resyncObject(
     now,
     ...(resolveAttendee ? { resolveAttendee } : {}),
     ...(claim ? { claim } : {}),
+    ...(profile.kind === "event" && col.expandSeries && !col.skipRecurring ? { expand: { range: windowFor(now, settings.sync.pastDays, settings.sync.futureDays) } } : {}),
   });
 
   // `emit("changed", …)` AUSSERHALB des try-Blocks — s. selber Kommentar in `service.ts`
@@ -194,13 +196,28 @@ export async function executeCommandPlans(deps: SyncDeps, settings: PluginSettin
 
 /** Text, der zum Server geht: Platzhalter aus dem Pseudonymisieren werden vorher zurückgesetzt. Bleibt einer unauflösbar, wird nichts gesendet (ein Platzhalter im Adressbuch wäre ein Datenverlust beim Anbieter).
  *  Gilt in jeder Stellung, auch in „Aus“: eine Notiz kann aus einer früheren Stellung Platzhalter tragen (Neuaufbau übersprungen, Stellung gewechselt). Die Rücknahme läuft dann wie in „Verlangt“. */
-export function releaseForServer(deps: SyncDeps, col: CollectionConfig, text: string): { ok: true; text: string } | { ok: false } {
-  const mode = col.pseudonymize ?? "off";
+export function releaseForServer(deps: SyncDeps, col: CollectionConfig | undefined, text: string): { ok: true; text: string } | { ok: false } {
+  // Ohne Sammlung (Einladung eines verwaisten Ziels) gilt „Aus“: ein Text mit Platzhaltern geht nur zurückgesetzt hinaus.
+  const mode = col?.pseudonymize ?? "off";
   if (mode === "off" && findPlaceholders(text).length === 0) return { ok: true, text };
   const port = deps.restorePort?.(mode === "off" ? "required" : mode);
   if (port === undefined) return findPlaceholders(text).length === 0 ? { ok: true, text } : { ok: false };
   const r = port(text);
   return r.kind === "release" ? { ok: true, text: unshapeAdr(r.text) } : { ok: false };
+}
+
+/** Der Plan, wie die Einladung ihn hinausschickt: Text UND Empfänger zurückgesetzt. `undefined`: etwas bleibt Platzhalter, dann geht nichts hinaus. */
+export function releaseInvite(deps: SyncDeps, col: CollectionConfig | undefined, plan: CommandPlan): CommandPlan | undefined {
+  if (!plan.invite) return undefined;
+  const raw = releaseForServer(deps, col, plan.newRaw);
+  if (!raw.ok) return undefined;
+  const attendees: string[] = [];
+  for (const address of plan.invite.attendees) {
+    const released = releaseForServer(deps, col, address);
+    if (!released.ok) return undefined;
+    attendees.push(released.text);
+  }
+  return { ...plan, newRaw: raw.text, invite: { ...plan.invite, attendees } };
 }
 
 async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings, plan: CommandPlan): Promise<ExecuteResult> {
@@ -229,7 +246,7 @@ async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings
 
   const putOpts = plan.createsNew ? { ifNoneMatch: true as const } : { ifMatch: plan.etag ?? "" };
   const col = settings.collections.find((c) => c.id === collectionId);
-  const released = col ? releaseForServer(deps, col, plan.newRaw) : { ok: true as const, text: plan.newRaw };
+  const released = releaseForServer(deps, col, plan.newRaw);
   if (!released.ok) return { ok: false, conflict: false, error: "placeholder-unresolved" };
   let res;
   try {

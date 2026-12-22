@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncSnapshot } from "../dav/sync";
 import type { FmVal } from "../mirror/profile";
 
@@ -6,6 +6,8 @@ export interface ObjectNoteState {
   path: string;
   written: Record<string, FmVal>;
   hash: string;
+  /** Notiz eines einzelnen Vorkommens einer aufgelösten Serie: aus ihr wirken keine Befehle (sie träfen die ganze Serie). */
+  occurrence?: boolean;
 }
 export interface ObjectState {
   uid: string;
@@ -13,12 +15,14 @@ export interface ObjectState {
   raw: string;
   notes: Record<string, ObjectNoteState>; // key "" = Master/Kontakt, key <recurrenceId> = Override-Notiz
   history: { etag: string; raw: string; at: string }[];
+  /** `raw` ist Klartext, obwohl die Sammlung pseudonymisiert (Neuaufbau ohne Schutz): der gespeicherte Lesepfad lässt das Objekt aus. */
+  unprotected?: true;
 }
 export interface RunInfo {
   at: string;
   ok: boolean;
   error?: string;
-  counts: { created: number; updated: number; skipped: number; archived: number; deleted: number; errors: number };
+  counts: { created: number; updated: number; skipped: number; archived: number; deleted: number; errors: number; filtered?: number };
   /** Nur bei Termin-Sammlungen: ganztaegig gegen mit Uhrzeit, nach dem Lauf ausgezaehlt (`countEventComposition`). */
   composition?: { allDay: number; timed: number };
 }
@@ -28,6 +32,11 @@ export interface CollectionState {
   snapshot: SyncSnapshot;
   objects: Record<string, ObjectState>; // hrefPath → state
   lastRun?: RunInfo;
+  /** Objekte (`hrefPath`), die der Import-Filter gerade überspringt, und die Filterwerte, unter denen das gilt. */
+  filtered?: string[];
+  filterKey?: string;
+  /** Zeitraum, für den die Serien zuletzt aufgelöst wurden (nur mit „Notiz je Vorkommen“). */
+  expandKey?: string;
 }
 export const HISTORY_MAX = 10;
 
@@ -38,11 +47,11 @@ export function emptyState(source: string): CollectionState {
 export function upsertObject(
   s: CollectionState,
   hrefPath: string,
-  o: { uid: string; etag: string; raw: string; written: Record<string, FmVal>; hash: string; notePath: string; recurrenceId?: string; at: string },
+  o: { uid: string; etag: string; raw: string; written: Record<string, FmVal>; hash: string; notePath: string; recurrenceId?: string; occurrence?: boolean; at: string },
 ): CollectionState {
   const prev = s.objects[hrefPath];
   const history = prev && prev.etag !== o.etag ? [{ etag: prev.etag, raw: prev.raw, at: o.at }, ...prev.history].slice(0, HISTORY_MAX) : (prev?.history ?? []);
-  const notes = { ...(prev?.notes ?? {}), [o.recurrenceId ?? ""]: { path: o.notePath, written: { ...o.written }, hash: o.hash } };
+  const notes = { ...(prev?.notes ?? {}), [o.recurrenceId ?? ""]: { path: o.notePath, written: { ...o.written }, hash: o.hash, ...(o.occurrence ? { occurrence: true } : {}) } };
   const next: ObjectState = { uid: o.uid, etag: o.etag, raw: o.raw, notes, history };
   return { ...s, objects: { ...s.objects, [hrefPath]: next } };
 }
@@ -65,6 +74,7 @@ interface LegacyObjectState {
   hash?: unknown;
   notes?: Record<string, ObjectNoteState>;
   history?: unknown;
+  unprotected?: unknown;
 }
 
 function migrateObject(o: LegacyObjectState): ObjectState {
@@ -72,8 +82,9 @@ function migrateObject(o: LegacyObjectState): ObjectState {
   const etag = typeof o.etag === "string" ? o.etag : "";
   const raw = typeof o.raw === "string" ? o.raw : "";
   const history = Array.isArray(o.history) ? (o.history as ObjectState["history"]) : [];
+  const unprotected = o.unprotected === true ? { unprotected: true as const } : {};
   if (o.notes && typeof o.notes === "object") {
-    return { uid, etag, raw, notes: o.notes, history };
+    return { uid, etag, raw, notes: o.notes, history, ...unprotected };
   }
   // altes Schema: notePaths + written + hash galten fuer alle Pfade gemeinsam
   const notePaths = o.notePaths && typeof o.notePaths === "object" ? o.notePaths : {};
@@ -102,5 +113,8 @@ export function parseState(json: unknown, source: string): CollectionState {
     snapshot: j["snapshot"] as SyncSnapshot,
     objects,
     ...(j["lastRun"] ? { lastRun: j["lastRun"] as RunInfo } : {}),
+    ...(Array.isArray(j["filtered"]) ? { filtered: j["filtered"].filter((h): h is string => typeof h === "string") } : {}),
+    ...(typeof j["filterKey"] === "string" ? { filterKey: j["filterKey"] } : {}),
+    ...(typeof j["expandKey"] === "string" ? { expandKey: j["expandKey"] } : {}),
   };
 }

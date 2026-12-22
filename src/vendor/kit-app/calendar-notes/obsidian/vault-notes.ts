@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { TFile, getFrontMatterInfo, type App } from "obsidian";
 import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -47,6 +47,7 @@ export function buildNoteIndex(
  *  als Fehler, das ist der gewuenschte Ausfall statt eines stillen Ueberspringens. */
 export class VaultNoteLookup implements NoteLookup {
   private index: Map<string, NoteIndexEntry> | undefined;
+  private copies = new Set<string>();
   private readonly primed = new Map<string, ExistingNote>();
 
   constructor(private readonly app: App, private readonly profile: MappingProfile) {}
@@ -58,6 +59,14 @@ export class VaultNoteLookup implements NoteLookup {
         frontmatter: this.app.metadataCache.getFileCache(f)?.frontmatter,
       }));
       this.index = buildNoteIndex(files, this.profile);
+      // Kennungen, die mehr als eine Datei trägt.
+      const seen = new Set<string>();
+      for (const f of files) {
+        for (const [key] of buildNoteIndex([f], this.profile)) {
+          if (seen.has(key)) this.copies.add(key);
+          seen.add(key);
+        }
+      }
     }
     return this.index;
   }
@@ -84,6 +93,11 @@ export class VaultNoteLookup implements NoteLookup {
   byUid(uid: string, source: string, recurrenceId?: string): ExistingNote | undefined {
     const entry = this.ensureIndex().get(indexKey(source, uid, recurrenceId));
     return entry ? this.primed.get(entry.path) : undefined;
+  }
+
+  hasCopies(uid: string, source: string, recurrenceId?: string): boolean {
+    this.ensureIndex();
+    return this.copies.has(indexKey(source, uid, recurrenceId));
   }
 
   byPath(path: string): ExistingNote | undefined {

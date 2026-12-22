@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/transform/protect-data.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/transform/protect-data.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Termin und Kontakt gehen durch den Pseudonymizer, bevor aus ihnen Werte, Block, Dateiname und Prüfsumme werden (Welle 48, p-cal; Spec `2026-12-17-pseudonymisieren-design`).
 //
 // Rein: der Port `(req) => Promise<PortOutcome>` kommt hinein, die obsidian-Schicht bindet ihn an `pseudonymizeFor(app, mode, req)` (Kit, `obsidian/pseudonymizer-call`). Der Schalter
@@ -107,6 +107,18 @@ function contactSlots(c: ContactData, slots: Slot[], entities: TransformEntity[]
   if (c.fn) entities.push(...nameVariants(c.fn));
 }
 
+/** Kennungen aus X-SOCIALPROFILE (`x-user=` oder das letzte Stück der Adresse): sie nennen die Person, die Erkennung liest sie aus der Adresse nicht. */
+function socialHandles(raw: string): string[] {
+  const out: string[] = [];
+  for (const line of unfoldLines(raw).split(/\r?\n/)) {
+    const m = /^(?:[\w-]+\.)?X-SOCIALPROFILE([^:]*):(.+)$/i.exec(line);
+    if (!m) continue;
+    const v = (/;x-user=([^;:]+)/i.exec(m[1] ?? "")?.[1] ?? /([^/?#]+)\/?$/.exec((m[2] ?? "").replace(/[?#].*$/, ""))?.[1] ?? "").replace(/^@/, "").trim();
+    if (v.length > 2 && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
 /** Das Ergebnis für ein ganzes Objekt: ersetzte Daten je Notiz (in der Reihenfolge der Eingabe) und, wenn der Rohtext mitging, dessen ersetzte Form. */
 export type ProtectObjectOutcome =
   | { kind: "data"; items: (ContactData | EventData)[]; raw?: string; plain?: true }
@@ -126,7 +138,10 @@ export async function protectObject(kind: ProtectKind, items: (ContactData | Eve
     for (const sl of mine) slots.push({ ...sl, id: `${String(k)}:${sl.id}` });
   });
   const rawText = raw === undefined ? undefined : shapeAdr(unfoldLines(raw));
-  if (kind === "contact" && raw !== undefined) for (const n of relatedNames(raw)) { entities.push({ name: n }); entities.push(...nameVariants(n)); }
+  if (kind === "contact" && raw !== undefined) {
+    for (const n of relatedNames(raw)) { entities.push({ name: n }); entities.push(...nameVariants(n)); }
+    for (const n of socialHandles(raw)) entities.push({ name: n });
+  }
   if (slots.length === 0 && (rawText === undefined || rawText === "")) return { kind: "data", items };
 
   const parts: TransformPart[] = slots.map((s) => ({ id: s.id, kind: s.kind, value: s.value }));

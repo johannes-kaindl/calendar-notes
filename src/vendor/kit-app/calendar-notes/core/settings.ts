@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isPseudonymizeMode, type PseudonymizeMode } from "../../../kit/pseudonymize-mode";
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
 import type { SchedulingInfo } from "./dav/scheduling";
@@ -33,6 +33,12 @@ export interface CollectionConfig {
   enabled: boolean;
   profileId: string;
   folderOverride?: string;
+  /** Import-Filter, nur Termine: Serientermine auslassen. Fehlt = nein. */
+  skipRecurring?: boolean;
+  /** Import-Filter, nur Termine: Titelmuster (Teiltext, mit `*` ganzer Titel). Fehlt = keine. */
+  skipTitles?: string[];
+  /** Nur Termine: jede Serie als eine Notiz je Vorkommen im Abgleich-Zeitraum. Fehlt = aus (eine Notiz je Serie). */
+  expandSeries?: boolean;
   /** Pseudonymisieren beim Eintreffen (Welle 48): fehlt der Schlüssel, gilt „off“. Nur Termine und Kontakte, nicht Aufgaben. */
   pseudonymize?: PseudonymizeMode;
   readOnly: boolean;
@@ -220,6 +226,10 @@ function normalizeCollections(raw: unknown, accountIds: Set<string>, profileIds:
     const comps = o["components"];
     if (Array.isArray(comps) && comps.length > 0 && comps.every((x) => typeof x === "string")) col.components = comps;
     if (typeof o["folderOverride"] === "string") col.folderOverride = o["folderOverride"];
+    if (o["skipRecurring"] === true) col.skipRecurring = true;
+    if (o["expandSeries"] === true) col.expandSeries = true;
+    const skip = Array.isArray(o["skipTitles"]) ? o["skipTitles"].filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+    if (skip.length > 0) col.skipTitles = skip;
     if (isPseudonymizeMode(o["pseudonymize"]) && o["pseudonymize"] !== "off") col.pseudonymize = o["pseudonymize"];
     if (typeof o["ctag"] === "string") col.ctag = o["ctag"];
     if (typeof o["syncToken"] === "string") col.syncToken = o["syncToken"];

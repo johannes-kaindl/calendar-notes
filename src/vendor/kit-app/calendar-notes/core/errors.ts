@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/errors.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/errors.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Fehler des Kerns mit maschinenlesbarem Code. `src/core/**` bleibt i18n-frei: `message` ist
  * der englische Rückfall (Log, Tests, alles, was keinen Übersetzer hat), `code` + `args` sind

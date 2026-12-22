@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`calendar-notes:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the plugin API or the settings tab makes and the result into an answer.
 // All of them read: what the last sync stored, or (the `plan-` actions) what creating an item would send. No action talks to a
@@ -7,7 +7,7 @@
 // Never in an answer: server addresses, account and user names, keychain ids, passwords, the error text of a sync run
 // (it carries server paths). The answers are English and do not go through the plugin's i18n.
 import { contactLine, eventLine, LIST_LIMIT } from "../core/api/tool-provider";
-import type { ApiError, CalendarNotesApi } from "../core/api/types";
+import type { ApiContact, ApiError, ApiEvent, CalendarNotesApi } from "../core/api/types";
 import { profileJson, type MappingProfile, type ProfileKind } from "../core/mirror/profile";
 import { effectiveProfile, type PluginSettings } from "../core/settings";
 import type { RunInfo } from "../core/state/collection-state";
@@ -19,7 +19,7 @@ const LIMIT_MAX = 500;
 
 export interface CliHost {
   settings(): PluginSettings;
-  api(): Pick<CalendarNotesApi, "events" | "contacts" | "plan">;
+  api(): Pick<CalendarNotesApi, "events" | "contacts" | "get" | "commands" | "plan">;
 }
 
 export interface CliRunState {
@@ -98,6 +98,41 @@ const limitOf = (call: CliCall): number => cliNumberParam(call.values, "limit", 
 
 const scopeOf = (collection: string | undefined): string => (collection ? `the collection ${collection}` : "the enabled collections");
 
+const eventRow = (e: ApiEvent): Record<string, unknown> => ({
+  uid: e.uid, source: e.source, collection_id: e.collectionId, path: e.path ?? null,
+  summary: e.data.summary, start: e.data.start, end: e.data.end ?? null, all_day: e.data.allDay, location: e.data.location ?? null,
+});
+const contactRow = (c: ApiContact): Record<string, unknown> => ({
+  uid: c.uid, source: c.source, collection_id: c.collectionId, path: c.path ?? null,
+  name: c.data.fn, organization: c.data.org ?? [], emails: c.data.emails.map((e) => e.value),
+});
+
+async function getItem(host: CliHost, call: CliCall): Promise<CliOutcome> {
+  const uid = cliRequiredParam(call.values, "uid");
+  const source = cliTextParam(call.values, "source");
+  const found = await host.api().get({ uid, ...(source ? { source } : {}) });
+  if (found === null) throw new CliActionError("not-found", `no stored event or contact with the uid "${uid}"`, `${call.command.split(":")[0]}:events and :contacts list the uids.`);
+  if ("error" in found) throw new CliActionError("failed", found.error);
+  const event = "start" in found.data;
+  return {
+    summary: `The ${event ? "event" : "contact"} ${uid}, as of the last sync.`,
+    details: [event ? eventLine(found as ApiEvent) : contactLine(found as ApiContact)],
+    effect: "none",
+    data: { kind: event ? "event" : "contact", item: event ? eventRow(found as ApiEvent) : contactRow(found as ApiContact) },
+  };
+}
+
+/** The write commands the app offers, with the fields their forms take. Ids and field names only, no translated text. */
+function listCommands(host: CliHost): CliOutcome {
+  const rows = host.api().commands().map((c) => ({ id: c.id, kind: c.kind, fields: Object.keys(c.schema.properties ?? {}), required: c.schema.required ?? [] }));
+  return {
+    summary: `${rows.length} commands. They run in the app, after a preview; none runs here.`,
+    details: rows.map((r) => cliStateText(`${r.id} (${r.kind}): ${r.fields.join(", ")}`)),
+    effect: "none",
+    data: { total: rows.length, commands: rows },
+  };
+}
+
 async function listEvents(host: CliHost, call: CliCall): Promise<CliOutcome> {
   const from = optionalDate(call, "from");
   const to = optionalDate(call, "to");
@@ -110,10 +145,7 @@ async function listEvents(host: CliHost, call: CliCall): Promise<CliOutcome> {
     items: [...events].sort((a, b) => a.data.start.localeCompare(b.data.start)),
     limit, noun: "event", scope: scopeOf(collectionId), narrow: "from=, to= or collection=",
     line: eventLine,
-    row: (e) => ({
-      uid: e.uid, source: e.source, collection_id: e.collectionId, path: e.path ?? null,
-      summary: e.data.summary, start: e.data.start, end: e.data.end ?? null, all_day: e.data.allDay, location: e.data.location ?? null,
-    }),
+    row: eventRow,
   });
 }
 
@@ -126,10 +158,7 @@ async function listContacts(host: CliHost, call: CliCall): Promise<CliOutcome> {
     items: contacts,
     limit, noun: "contact", scope: scopeOf(collectionId), narrow: "query= or collection=",
     line: contactLine,
-    row: (c) => ({
-      uid: c.uid, source: c.source, collection_id: c.collectionId, path: c.path ?? null,
-      name: c.data.fn, organization: c.data.org ?? [], emails: c.data.emails.map((e) => e.value),
-    }),
+    row: contactRow,
   });
 }
 
@@ -205,6 +234,23 @@ export function calendarCliActions(host: CliHost): CliAction[] {
         LIMIT_PARAM,
       ],
       run: (call) => listContacts(host, call),
+    },
+    {
+      name: "get",
+      description: "Show one stored event or contact by its uid. Reads only; does not talk to the server.",
+      writes: false,
+      params: [
+        { name: "uid", value: "<uid>", description: "The uid (from the events or contacts actions).", required: true },
+        { name: "source", value: "<source>", description: "Only in this source (the source field of an answer)." },
+      ],
+      run: (call) => getItem(host, call),
+    },
+    {
+      name: "commands",
+      description: "List the write commands of the app and the fields each takes. Reads only; none of them can be run here.",
+      writes: false,
+      params: [],
+      run: () => Promise.resolve(listCommands(host)),
     },
     {
       name: "profile-export",

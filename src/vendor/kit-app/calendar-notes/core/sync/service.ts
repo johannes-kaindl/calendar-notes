@@ -1,11 +1,12 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type SyncDelta } from "../dav/sync";
 import type { NotePlan } from "../mirror/plan";
 import { keepCollectionMark, keepFailed } from "./keep-failed";
 import { applyDelta } from "../mirror/apply";
-import { protectDelta } from "../transform/protect-delta";
+import { expandKeyOf, filterDelta, filterKeyOf, reexpandSnapshot, refilterSnapshot } from "./filter";
+import { protectDelta, protectStored } from "../transform/protect-delta";
 import { windowFor, toDavTimeRange, type Window } from "../mirror/window";
 import { effectiveProfile, collectionSupports, sourceOf, type CollectionConfig, type PluginSettings } from "../settings";
 import { countEventComposition } from "../state/composition";
@@ -130,12 +131,20 @@ export class SyncService {
     if (secret === null || secret === "") return skipped(col.id, dryRun, "no-secret");
 
     const source = sourceOf(col);
-    const state = await this.deps.stateStore.load(source);
+    const stored = await this.deps.stateStore.load(source);
+    // Der Filter gilt nur für Termine; ein Neuaufbau beginnt ohne die alte Merkliste.
+    const filter = profile.kind === "event" ? col : { ...col, skipRecurring: false, skipTitles: [] };
+    const refiltered = refilterSnapshot(stored, filterKeyOf(filter));
+    let state = refiltered.state;
+    if (rebuild) { const { filtered: _f, ...rest } = state; state = rest; }
+    const expandWindow = windowFor(this.deps.now(), settings.sync.pastDays, settings.sync.futureDays);
+    const reexpanded = reexpandSnapshot(state, refiltered.snapshot, profile.kind === "event" ? expandKeyOf(col, expandWindow) : undefined);
+    state = reexpanded.state;
     try {
       const transport: Transport = this.deps.transportFor(account, secret);
       const fresh = await refreshCollection(transport, baseCollectionOf(col));
       // Neu aufbauen: ohne Token und ohne bekannte ETags, damit der Server jedes Objekt liefert.
-      const prevSnapshot = rebuild ? { etags: {} } : state.snapshot;
+      const prevSnapshot = rebuild ? { etags: {} } : reexpanded.snapshot;
 
       const now = this.deps.now();
       let timeWindow: Window | undefined;
@@ -165,14 +174,22 @@ export class SyncService {
 
       const lookup = await this.deps.lookupFor(profile);
       const resolveAttendee = this.deps.resolveAttendee?.();
+      let noCreate = new Set<string>();
+      if (profile.kind === "event") {
+        const f = filterDelta(delta, state, filter, lookup, source);
+        delta = f.delta;
+        state = f.state;
+        noCreate = f.noCreate;
+      }
       // Pseudonymisieren vor Plan und Prüfsumme (Welle 48). Wartende Objekte kommen nicht in den Delta; solange eines wartet, rücken ctag und syncToken nicht vor,
       // sonst meldete der Server es nie wieder.
       const mode = col.pseudonymize ?? "off";
-      const prot = await protectDelta({ kind: profile.kind, mode, port: mode === "off" ? undefined : this.deps.protectPort?.(mode), delta, prevEtags: rebuild ? {} : state.snapshot.etags, interactive });
+      const prot = await protectDelta({ kind: profile.kind, mode, port: mode === "off" ? undefined : this.deps.protectPort?.(mode), delta, prevEtags: rebuild ? {} : reexpanded.snapshot.etags, interactive });
       const held = prot.waiting.length + prot.errors.length > 0;
       const applyResult = applyDelta({
         profile, source, delta: prot.delta, state, lookup, now,
         ...(timeWindow ? { timeWindow } : {}),
+        ...(state.expandKey !== undefined ? { expand: { range: expandWindow, noCreate, windowOnly: new Set(Object.entries(prevSnapshot.etags).filter(([, e]) => e === "").map(([hp]) => hp)) } } : {}),
         ...(resolveAttendee ? { resolveAttendee } : {}),
         ...(prot.protect.size > 0 ? { protect: prot.protect, protectRaw: prot.protectRaw } : {}),
       });
@@ -183,11 +200,14 @@ export class SyncService {
         // Eine von Hand geänderte Notiz bleibt, wie sie ist (der Abgleich im Alltag überschreibt sie, ein Neuaufbau über den ganzen Bestand tut es nicht); sie steht in `handEdited` und wird gemeldet.
         applyResult.plans.forEach((pl, k) => {
           if (pl.op === "update" && pl.handEdited.length > 0) {
+            const hp = applyResult.origin.get(pl);
             applyResult.plans[k] = { op: "skip", path: pl.path, uid: pl.uid, reason: "unchanged" }; applyResult.counts.updated--; applyResult.counts.skipped++;
-            // Die Notiz bleibt alt, also bleibt auch ihr Zustand (written, hash) alt: sonst hielte der Zustand den neuen Stand und jedes Feld sähe beim Zurückschreiben wie eine Handänderung aus.
-            const hp = Object.keys(applyResult.state.objects).find((h) => Object.values(applyResult.state.objects[h]?.notes ?? {}).some((n) => n.path === pl.path));
-            const before = hp === undefined ? undefined : state.objects[hp];
-            if (hp !== undefined && before !== undefined) applyResult.state = { ...applyResult.state, objects: { ...applyResult.state.objects, [hp]: before } };
+            // Die Notiz bleibt alt, also bleibt auch IHR Stand (written, hash) alt: sonst hielte der Zustand den neuen Stand und jedes Feld sähe beim Zurückschreiben wie eine Handänderung aus.
+            // Nur diese Notiz: Rohtext und etag des Objekts und die Geschwister-Notizen einer Serie sind neu. Über `origin`, nicht über den Pfad: eine verschobene Notiz hat im Zustand noch den alten.
+            const rid = pl.recurrenceId ?? "";
+            const before = hp === undefined ? undefined : state.objects[hp]?.notes[rid];
+            const current = hp === undefined ? undefined : applyResult.state.objects[hp];
+            if (hp !== undefined && before !== undefined && current !== undefined) applyResult.state = { ...applyResult.state, objects: { ...applyResult.state.objects, [hp]: { ...current, notes: { ...current.notes, [rid]: before } } } };
           }
         });
       }
@@ -195,6 +215,7 @@ export class SyncService {
       if (held) applyResult.state = keepCollectionMark(applyResult.state, state);
       applyResult.errors.push(...prot.errors);
       applyResult.counts.errors += prot.errors.length;
+      if (state.filtered?.length) applyResult.counts.filtered = state.filtered.length;
 
       if (dryRun) {
         const errorStr = errorStringOf(applyResult.errors, []);
@@ -235,7 +256,12 @@ export class SyncService {
       const runOk = applyResult.errors.length === 0 && execErrors.length === 0;
       const composition = profile.kind === "event" ? countEventComposition(applyResult.state) : undefined;
       const runInfo: RunInfo = { at: now.toISOString(), ok: runOk, counts: applyResult.counts, ...(composition ? { composition } : {}), ...(errorStr ? { error: errorStr } : {}) };
-      const newState: CollectionState = withRun(applyResult.state, runInfo);
+      // Neuaufbau unter Schalter: der Verlauf trägt Rohtext aus der Zeit davor, also Klartext; er entfällt (Rückgängig beginnt neu).
+      const kept = rebuild && mode !== "off"
+        ? { ...applyResult.state, objects: Object.fromEntries(Object.entries(applyResult.state.objects).map(([h, o]) => [h, { ...o, history: [] }])) }
+        : applyResult.state;
+      const shielded = rebuild ? await protectStored(kept, { kind: profile.kind, mode, port: mode === "off" ? undefined : this.deps.protectPort?.(mode) }, prot.protectRaw) : kept;
+      const newState: CollectionState = withRun(shielded, runInfo);
       await this.deps.stateStore.save(newState);
 
       // Auf den Stand JETZT aufsetzen: während des Laufs können die Einstellungen neu gekommen sein (Sync, Einstellungs-Tab).
@@ -257,7 +283,8 @@ export class SyncService {
       const isNew = message !== state.lastRun?.error;
       if (!dryRun) {
         const runInfo: RunInfo = { at: this.deps.now().toISOString(), ok: false, error: message, counts: zeroCounts() };
-        await this.deps.stateStore.save(withRun(state, runInfo));
+        // `stored`, nicht `state`: die neuen Marken (Filter, Serien-Zeitraum) gelten erst, wenn ein Lauf die Objekte dazu geholt hat.
+        await this.deps.stateStore.save(withRun(stored, runInfo));
       }
       if (isNew) this.deps.notify.warn(`${col.displayName}: ${message}`);
       this.deps.events?.emit("synced", { collectionId: col.id, counts: zeroCounts() });

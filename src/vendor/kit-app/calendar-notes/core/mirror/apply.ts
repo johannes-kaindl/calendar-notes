@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
@@ -14,8 +14,11 @@ import { planUpsert, planRemoval, planArchive, type ExistingNote, type NotePlan 
 import { fmKeyFor, type MappingProfile, type ProfileKind } from "./profile";
 import type { Window } from "./window";
 import { upsertObject, removeObject, withSnapshot, type CollectionState, type RunInfo } from "../state/collection-state";
+import { findPlaceholders } from "../../../../code-kit/placeholder";
 import { sha256HexUtf8 } from "../../../../code-kit/sha256";
 import { assertNever } from "./kind";
+import { noteFolder } from "./folder";
+import { expandSeries, type Series } from "./occurrences";
 import { errorMessage } from "../../../../code-kit/error-message";
 import type { ProtectedItems, ProtectedRaw } from "../transform/protect-delta";
 
@@ -24,6 +27,8 @@ export interface NoteLookup {
   byPath(path: string): ExistingNote | undefined;
   exists(path: string): boolean;
   hasBacklinks(path: string): boolean;
+  /** Mehr als eine Notiz im Vault trägt diese Kennung (kopierte Notiz). */
+  hasCopies?(uid: string, source: string, recurrenceId?: string): boolean;
 }
 export interface ApplyInput {
   profile: MappingProfile;
@@ -36,8 +41,8 @@ export interface ApplyInput {
   resolveAttendee?: AttendeeResolver;
   /**
    * Die pseudonymisierten Daten je Notiz (Vorlauf `protectDelta`, Welle 48): Werte, Block und Dateiname leiten sich aus ihnen ab, nicht aus dem Original.
-   * Ein Eintrag fehlt nur, wenn der Schalter aus ist; dann gilt das Original wie bisher. Im geschützten Fall werden Teilnehmer nicht zu Kontakt-Links aufgelöst
-   * (die Kontaktnotizen tragen dort die ersetzte Form, der Abgleich über die Mailadresse fände sie nicht).
+   * Ein Eintrag fehlt nur, wenn der Schalter aus ist; dann gilt das Original wie bisher. Im geschützten Fall werden Teilnehmer nur über Platzhalter-Gleichheit auf
+   * ersetzte Kontaktnotizen verlinkt.
    */
   protect?: ProtectedItems;
   /** Der ersetzte Rohtext je Objekt (`hrefPath`): der Zustand legt ihn statt des Klartexts ab (`raw` und Verlauf). */
@@ -51,6 +56,9 @@ export interface ApplyInput {
    * genau eine UID; alles andere laeuft weiter ueber `byUid`.
    */
   claim?: { path: string; uid: string };
+  /** Serien als Notiz je Vorkommen in diesem Zeitraum. `noCreate`: Objekte, zu denen der Import-Filter nichts Neues entstehen lässt. `windowOnly`: Objekte, die nur
+   *  wegen des gewanderten Zeitraums neu geholt wurden; bei unverändertem ETag bleiben ihre vorhandenen (und von Hand gelöschten) Notizen, wie sie sind. */
+  expand?: { range: Window; noCreate?: ReadonlySet<string>; windowOnly?: ReadonlySet<string> };
 }
 export interface ApplyResult {
   plans: NotePlan[];
@@ -76,6 +84,22 @@ interface Item {
   recurrenceId?: string;
   values: ReturnType<typeof contactValues>;
   block: string;
+}
+
+/** Zeitpunkt einer Wiederholungs-Kennung, auf den Tag genau genug für die Frage „im Zeitraum?“ (eine Zonenzeit wird wie UTC gelesen). */
+const instant = (iso: string): number => Date.parse(iso.length === 10 ? `${iso}T00:00:00Z` : iso.endsWith("Z") ? iso : `${iso}Z`);
+
+/** Das Profil einer aufgelösten Serie: ohne eigene Angabe steht der Link zur Serie im Feld `series` (`series: null` schaltet ihn ab). */
+function seriesProfile(p: MappingProfile): MappingProfile {
+  return Object.hasOwn(p.fields, "series") || Object.values(p.fields).includes("series") ? p : { ...p, fields: { ...p.fields, series: "series" } };
+}
+
+function withoutNote(state: CollectionState, hp: string, rid: string): CollectionState {
+  const obj = state.objects[hp];
+  if (!obj) return state;
+  const notes = { ...obj.notes };
+  delete notes[rid];
+  return { ...state, objects: { ...state.objects, [hp]: { ...obj, notes } } };
 }
 
 /** Boolescher Ausdruck, deshalb vom Compiler NICHT als Fallunterscheidung erkannt — die
@@ -108,10 +132,42 @@ export function applyDelta(i: ApplyInput): ApplyResult {
   };
 
   const kind = i.profile.kind;
+  /** Archivierte Vorkommen (vergangen, oder Schalter aus) überstehen das Löschen der Serie. */
+  const pastOccurrence = (os: CollectionState["objects"][string], rid: string, note: ExistingNote): boolean => os.notes[rid]?.occurrence === true && note.frontmatter[i.profile.stateField] === "archived";
+  const removal = (profile: MappingProfile, os: CollectionState["objects"][string], rid: string, note: ExistingNote): NotePlan => planRemoval(profile, note, {
+    hasBacklinks: i.lookup.hasBacklinks(note.path),
+    hasCopies: i.lookup.hasCopies?.(os.uid, i.source, rid === "" ? undefined : rid) === true,
+    written: os.notes[rid]?.written ?? {},
+  });
+  // Geschützter Termin: verlinkt wird nur über Platzhalter-Gleichheit (die Teilnehmer-Adresse ist schon ersetzt), und nur auf eine Kontaktnotiz, deren Name selbst ersetzt ist:
+  // eine Notiz aus der Zeit vor dem Schalter trägt den Klarnamen im Dateinamen, der Link schriebe ihn in den Termin.
+  const resolve = i.resolveAttendee;
+  const shieldedResolver: AttendeeResolver | undefined = resolve && ((email) => {
+    const hit = resolve(email);
+    return hit && findPlaceholders(hit.display ?? hit.path).length > 0 && findPlaceholders(hit.path).length > 0 ? hit : undefined;
+  });
+  // Die Notiz eines Zustandseintrags: am gespeicherten Pfad, wenn dort die Kennung passt; sonst vaultweit über die UID (verschoben oder umbenannt); eine Notiz ohne Kennung am
+  // Pfad gilt weiter als gemeint. Eine fremde Notiz, die inzwischen am alten Pfad liegt, wird nie angefasst.
+  const noteOf = (os: CollectionState["objects"][string], rid: string, path: string): ExistingNote | undefined => {
+    const atPath = i.lookup.byPath(path);
+    const uid = atPath?.frontmatter[i.profile.uidField];
+    const src = atPath?.frontmatter[i.profile.sourceField];
+    const unmarked = uid === undefined || uid === null || uid === "";
+    // Auch die Wiederholungs-Kennung muss passen: am alten Pfad kann inzwischen ein anderes Vorkommen derselben Serie liegen.
+    const marked = atPath?.frontmatter[i.profile.recurrenceIdField];
+    const sameRid = (typeof marked === "string" ? marked : "") === rid;
+    if (atPath && uid === os.uid && sameRid && (src === undefined || src === i.source)) return atPath;
+    return i.lookup.byUid(os.uid, i.source, rid === "" ? undefined : rid) ?? (unmarked ? atPath : undefined);
+  };
+  const eventValuesOf = (e: EventData, shielded: boolean): ReturnType<typeof eventValues> =>
+    eventValues(e, { resolveAttendee: shielded ? shieldedResolver : i.resolveAttendee, attendeeLinks: i.profile.attendeeLinks, externAttendees: fmKeyFor(i.profile, "attendees_extern") !== null });
   for (const obj of i.delta.changed) {
     const hp = hrefPath(obj.href);
     try {
       const items: Item[] = [];
+      let series: Series | undefined;
+      let tooMany = false;
+      let profile = i.profile;
       if (kind === "contact") {
         const c = (i.protect?.get(hp)?.get("") as ContactData | undefined) ?? parseContact(obj.data);
         items.push({ data: c, uid: c.uid, values: contactValues(c), block: renderContactBlock(c) });
@@ -119,7 +175,27 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         for (const e0 of parseEvents(obj.data)) {
           const shielded = i.protect?.get(hp)?.get(e0.recurrenceId ?? "") as EventData | undefined;
           const e = shielded ?? e0;
-          items.push({ data: e, uid: e.uid, ...(e.recurrenceId ? { recurrenceId: e.recurrenceId } : {}), values: eventValues(e, { resolveAttendee: shielded ? undefined : i.resolveAttendee, attendeeLinks: i.profile.attendeeLinks, externAttendees: fmKeyFor(i.profile, "attendees_extern") !== null }), block: renderEventBlock(e) });
+          items.push({ data: e, uid: e.uid, ...(e.recurrenceId ? { recurrenceId: e.recurrenceId } : {}), values: eventValuesOf(e, shielded !== undefined), block: renderEventBlock(e) });
+        }
+        const expanded = i.expand ? expandSeries(obj.data, i.expand.range) : undefined;
+        if (expanded === "too-many") {
+          tooMany = true;
+          errors.push({ href: obj.href, message: "too many occurrences in the synced time range; the series stays one note" });
+          counts.errors++;
+        } else if (expanded) {
+          series = expanded;
+          profile = seriesProfile(i.profile);
+          const at0 = items.findIndex((it) => it.recurrenceId === undefined);
+          const masterItem = items[at0]!;
+          const data = masterItem.data as EventData;
+          const shielded = i.protect?.get(hp)?.get("") !== undefined;
+          for (const o of series.inWindow) {
+            const one: EventData = { ...data, start: o.start, end: o.end, recurrenceId: o.rid, rrule: undefined, exdates: [] };
+            items.push({ data: one, uid: one.uid, recurrenceId: o.rid, values: eventValuesOf(one, shielded), block: renderEventBlock(one) });
+          }
+          // Die Serien-Notiz trägt die Regel, keinen Termin: ohne Beginn steht sie an keinem Tag doppelt neben dem ersten Vorkommen. Sie kommt zuerst (Ziel der Links).
+          items.splice(at0, 1);
+          items.unshift({ ...masterItem, data: { ...data, start: "", end: undefined }, values: { ...masterItem.values, start: null, end: null, allday: null, tzid: null } });
         }
       } else if (kind === "todo") {
         for (const td of parseTodos(obj.data)) {
@@ -128,32 +204,83 @@ export function applyDelta(i: ApplyInput): ApplyResult {
       } else {
         assertNever(kind, "Notiz-Plan");
       }
+      // Eine Ausnahme in anderer Schreibweise (UTC bei einer Serie mit TZID) meint dasselbe Vorkommen: die Kennung der Serie gilt.
+      const aliases = new Map<string, string>();
+      for (const it of items) {
+        const canonical = it.recurrenceId === undefined ? undefined : series?.rids.get(it.recurrenceId);
+        if (canonical === undefined) continue;
+        aliases.set(canonical, it.recurrenceId!);
+        it.recurrenceId = canonical;
+      }
+      // Vorkommen, deren Zeit sich verschoben hat (Serie später, Ausnahme anders geschrieben): die Notiz zieht zur neuen Kennung um, statt weggelegt zu werden. Neue Kennung → alte.
+      const moved = new Map<string, string>();
+      const stored = state.objects[hp];
+      if (series && stored) {
+        const present = new Set(items.map((it) => it.recurrenceId ?? ""));
+        const free = (rid: string): boolean => rid !== "" && !stored.notes[rid] && !moved.has(rid) && i.lookup.byUid(stored.uid, i.source, rid) === undefined;
+        for (const [to, from] of aliases) if (stored.notes[from] && free(to)) moved.set(to, from);
+        for (const old of Object.keys(stored.notes)) {
+          // Schon über die Schreibweise vergeben: eine Notiz zieht nur einmal um.
+          if (old === "" || !stored.notes[old]!.occurrence || present.has(old) || series.all.has(old) || [...moved.values()].includes(old)) continue;
+          const sameDay = [...present].filter((rid) => rid.slice(0, 10) === old.slice(0, 10) && free(rid));
+          if (sameDay.length === 1) moved.set(sameDay[0]!, old);
+        }
+      }
       const inWindow = objectInWindow(kind, obj.data, i.timeWindow);
+      let seriesLink: string | undefined;
+      const keep = i.expand?.windowOnly?.has(hp) === true && i.state.objects[hp]?.etag === obj.etag;
       for (const it of items) {
         const rid = it.recurrenceId ?? "";
         // Der Anspruch greift nur fuer die genannte UID und nur, wenn `byUid` nichts findet:
         // eine bereits gespiegelte Notiz gewinnt immer gegen ihn.
+        const from = moved.get(rid);
         const existing = i.lookup.byUid(it.uid, i.source, it.recurrenceId)
+          ?? (from !== undefined ? noteOf(stored!, from, stored!.notes[from]!.path) : undefined)
           ?? (i.claim && i.claim.uid === it.uid && it.recurrenceId === undefined ? i.lookup.byPath(i.claim.path) : undefined);
         if (!inWindow) {
           if (existing) push(planArchive(i.profile, existing), hp);
           continue;
         }
-        const path = existing?.path ?? freePath(i.profile, noteBasename(i.profile, it.data), it.uid, i.lookup, taken);
+        const prevNote = state.objects[hp]?.notes[from ?? rid];
+        const occurrence = series !== undefined && rid !== "";
+        // Ausnahme vor dem Zeitraum: wie ein vergangenes Vorkommen behandeln (unten archivieren), nichts neu anlegen.
+        if (occurrence && instant((it.data as EventData).start) < i.expand!.range.start.getTime()) {
+          // Mit neuer Kennung wird auch eine schon archivierte Notiz geschrieben, sonst behielte sie die alte und bekäme später eine zweite neben sich.
+          const archive = !existing ? undefined
+            : existing.frontmatter[profile.stateField] !== "archived" ? planArchive(profile, existing)
+            : from !== undefined ? { op: "archive" as const, path: existing.path, uid: it.uid, set: { [profile.stateField]: "archived" } } : undefined;
+          // Die Notiz zieht zur neuen Kennung um (Notiz und Zustand), sonst gälte der alte Eintrag unten als entfallen.
+          if (prevNote) {
+            if (archive?.op === "archive" && from !== undefined) archive.set[profile.recurrenceIdField] = rid;
+            const os = state.objects[hp]!;
+            state = { ...state, objects: { ...state.objects, [hp]: { ...os, notes: { ...os.notes, [rid]: { ...prevNote, occurrence: true } } } } };
+            if (from !== undefined) state = withoutNote(state, hp, from);
+          }
+          if (archive) push(archive, hp);
+          continue;
+        }
+        if (series && !existing && i.expand?.noCreate?.has(hp) && !prevNote) continue;
+        const path = existing?.path ?? (keep ? prevNote?.path : undefined) ?? freePath({ ...profile, folder: noteFolder(profile, it.data, it.values) }, noteBasename(profile, it.data), it.uid, i.lookup, taken);
         taken.add(path);
-        const prevNote = state.objects[hp]?.notes[rid];
+        if (series && rid === "") seriesLink = `[[${path}|${(it.data as EventData).summary.replace(/[[\]|]/g, " ") || path}]]`;
+        if (keep && prevNote) {
+          // Nichts schreiben, aber den Pfad einer verschobenen Notiz nachführen.
+          const os = state.objects[hp]!;
+          if (existing && existing.path !== prevNote.path) state = { ...state, objects: { ...state.objects, [hp]: { ...os, notes: { ...os.notes, [rid]: { ...prevNote, path: existing.path } } } } };
+          continue;
+        }
         const prevWritten = prevNote?.written;
         // Eine Adoption legt den State mit `hash: ""` an; solange der erste Abgleich noch aussteht, gewinnt die Notiz.
         const firstAfterAdoption = existing !== undefined && prevNote !== undefined && prevNote.hash === "";
         let pl: NotePlan;
         try {
           pl = planUpsert({
-            profile: i.profile,
+            profile,
             source: i.source,
             uid: it.uid,
             ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}),
             etag: obj.etag,
-            values: it.values,
+            values: occurrence && seriesLink ? { ...it.values, series: seriesLink } : it.values,
             block: it.block,
             path,
             ...(existing ? { existing } : {}),
@@ -171,9 +298,36 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           continue;
         }
         push(pl, hp);
-        const written = pl.op === "create" || pl.op === "update" ? pl.written : (pl.op === "skip" && pl.written) || (state.objects[hp]?.notes[rid]?.written ?? {});
-        const hash = pl.op === "create" || pl.op === "update" ? pl.hash : (pl.op === "skip" && pl.hash) || (state.objects[hp]?.notes[rid]?.hash ?? "");
-        state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written, hash, notePath: pl.path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), at });
+        const written = pl.op === "create" || pl.op === "update" ? pl.written : (pl.op === "skip" && pl.written) || (prevNote?.written ?? {});
+        const hash = pl.op === "create" || pl.op === "update" ? pl.hash : (pl.op === "skip" && pl.hash) || (prevNote?.hash ?? "");
+        state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written, hash, notePath: pl.path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), ...(occurrence ? { occurrence: true } : {}), at });
+        if (from !== undefined) state = withoutNote(state, hp, from);
+      }
+      // Keine Serie mehr aufgelöst (Schalter aus, Regel entfernt): die Notizen der Vorkommen werden archiviert, sonst blieben sie als „live“ stehen und kein EXDATE erreichte sie.
+      if (kind === "event" && !series && !tooMany && items.length > 0) {
+        const present = new Set(items.map((it) => it.recurrenceId ?? ""));
+        const os = state.objects[hp];
+        for (const [rid, n] of Object.entries(os?.notes ?? {})) {
+          if (!n.occurrence || present.has(rid)) continue;
+          const note = noteOf(os!, rid, n.path);
+          if (note && note.frontmatter[i.profile.stateField] !== "archived") push(planArchive(i.profile, note), hp);
+        }
+      }
+      // Gespeicherte Vorkommen, die nicht mehr unter den Terminen dieses Laufs sind: vergangene archivieren, im Zeitraum entfallene (EXDATE, gekürzte oder verschobene Serie) entfernen.
+      if (series) {
+        const present = new Set(items.map((it) => it.recurrenceId ?? ""));
+        const os = state.objects[hp];
+        for (const [rid, n] of Object.entries(os?.notes ?? {})) {
+          if (rid === "" || present.has(rid)) continue;
+          const note = noteOf(os!, rid, n.path);
+          if (series.all.has(rid)) {
+            if (note && note.frontmatter[profile.stateField] !== "archived") push(planArchive(profile, note), hp);
+          } else if (instant(rid) >= i.expand!.range.start.getTime() && instant(rid) <= i.expand!.range.end.getTime()) {
+            if (note) push(removal(profile, os!, rid, note), hp);
+            state = withoutNote(state, hp, rid);
+          }
+        }
+        if (keep) state = { ...state, objects: { ...state.objects, ...(state.objects[hp] ? { [hp]: { ...state.objects[hp], etag: obj.etag } } : {}) } };
       }
     } catch (e) {
       errors.push({ href: obj.href, message: errorMessage(e) });
@@ -187,10 +341,11 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     const hp = hrefPath(href);
     const os = state.objects[hp];
     if (!os) continue;
-    for (const n of Object.values(os.notes)) {
+    for (const [rid, n] of Object.entries(os.notes)) {
       if (taken.has(n.path)) continue; // gleiche UID unter neuem href: die Notiz gehört schon dem geänderten Objekt
-      const note = i.lookup.byPath(n.path);
-      if (note) push(planRemoval(i.profile, note, { hasBacklinks: i.lookup.hasBacklinks(n.path) }), hp);
+      const note = noteOf(os, rid, n.path);
+      if (note && (taken.has(note.path) || pastOccurrence(os, rid, note))) continue;
+      if (note) push(removal(i.profile, os, rid, note), hp);
       else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
     }
     state = removeObject(state, hp);
@@ -213,18 +368,20 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     if (!os) continue;
     const stillInWindow = i.timeWindow !== undefined && objectInWindow(kind, os.raw, i.timeWindow);
     if (stillInWindow) {
-      for (const n of Object.values(os.notes)) {
+      for (const [rid, n] of Object.entries(os.notes)) {
         if (taken.has(n.path)) continue;
-        const note = i.lookup.byPath(n.path);
-        if (note) push(planRemoval(i.profile, note, { hasBacklinks: i.lookup.hasBacklinks(n.path) }), hp);
+        const note = noteOf(os, rid, n.path);
+        if (note && (taken.has(note.path) || pastOccurrence(os, rid, note))) continue;
+        if (note) push(removal(i.profile, os, rid, note), hp);
         else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
       }
       state = removeObject(state, hp);
       continue;
     }
-    for (const n of Object.values(os.notes)) {
+    for (const [rid, n] of Object.entries(os.notes)) {
       if (taken.has(n.path)) continue; // gleiche UID unter neuem href: die Notiz gehört schon dem geänderten Objekt
-      const note = i.lookup.byPath(n.path);
+      const note = noteOf(os, rid, n.path);
+      if (note && (taken.has(note.path) || pastOccurrence(os, rid, note))) continue;
       if (note) push(planArchive(i.profile, note), hp);
       else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
     }

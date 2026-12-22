@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.160.0"
+      "ref": "0.161.4"
     },
     "code-kit": {
-      "ref": "0.131.0"
+      "ref": "0.131.1"
     }
   },
   "targets": [
@@ -65,7 +65,8 @@
         "vcard",
         "placeholder",
         "crop",
-        "command-registry"
+        "command-registry",
+        "time-text"
       ]
     },
     {
@@ -153,7 +154,9 @@
         "segmented-control",
         "external-settings",
         "path-reservation",
-        "schema-form-modal"
+        "schema-form-modal",
+        "line-list-setting",
+        "snapshot-private"
       ],
       "rewrite": [
         [

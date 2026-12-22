@@ -1,8 +1,9 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/api/read.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/api/read.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseEvents, primaryEvent } from "../ical";
 import { effectiveProfile, sourceOf, type CollectionConfig, type PluginSettings } from "../settings";
 import type { CollectionState } from "../state/collection-state";
 import { parseContact } from "../ical";
+import type { ContactData } from "../ical";
 import type { ApiContact, ApiEvent, ContactsQuery, EventsQuery } from "./types";
 import { assertNever } from "../mirror/kind";
 
@@ -17,6 +18,14 @@ export interface CollectionStateEntry {
 
 function masterPath(state: CollectionState, hp: string): string | undefined {
   return state.objects[hp]?.notes[""]?.path;
+}
+
+/** Ausgabeform eines Kontakts. In einer pseudonymisierenden Sammlung geht das Geburtsdatum auf keinem Weg hinaus: kein Platzhalter bildet ein Datum ab. Im gespeicherten
+ *  Rohtext bleibt es (ein Zurückschreiben löschte es sonst beim Anbieter). `ContactData` kennt kein weiteres Datumsfeld (ANNIVERSARY, X-ABDATE, DEATHDATE liest der Parser nicht). */
+function contactOut(collection: CollectionConfig, raw: string): ContactData {
+  const data = parseContact(raw);
+  if ((collection.pseudonymize ?? "off") !== "off") delete data.bday;
+  return data;
 }
 
 export function collectEvents(settings: PluginSettings, entries: CollectionStateEntry[], q?: EventsQuery): ApiEvent[] {
@@ -53,7 +62,7 @@ export function collectContacts(settings: PluginSettings, entries: CollectionSta
     for (const [hp, obj] of Object.entries(state.objects)) {
       let data;
       try {
-        data = parseContact(obj.raw);
+        data = contactOut(collection, obj.raw);
       } catch {
         continue;
       }
@@ -88,7 +97,7 @@ export function findByUid(settings: PluginSettings, entries: CollectionStateEntr
       }
     } else if (profile.kind === "contact") {
       try {
-        const data = parseContact(obj.raw);
+        const data = contactOut(collection, obj.raw);
         return { uid: obj.uid, source, collectionId: collection.id, ...(path ? { path } : {}), data };
       } catch {
         continue;

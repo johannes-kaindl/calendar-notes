@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.0, src/ts/pure/command-registry.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.131.1, src/ts/pure/command-registry.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** A registry of command descriptors: register arrays of commands, fill in the built-in set on demand, look them up by id or
  *  by what they apply to. One registry per call, no import side effects — the composing code decides what goes in.
  *

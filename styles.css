@@ -188,3 +188,13 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
   }
   body:not(.is-mobile) .setting-item .setting-item-control .okit-segmented[role="radiogroup"] button.okit-segmented-btn { min-height: var(--input-height); }
 }
+
+/* ── LINE_LIST_CSS (src/vendor/kit-obsidian/line-list-setting.ts) ── */
+.okit-line-list { flex-wrap: wrap; }
+.okit-line-list > .setting-item-info { flex: 1 1 100%; }
+.okit-line-list > .setting-item-control { flex: 1 1 100%; justify-content: flex-start; margin-top: var(--size-4-2); }
+.okit-line-list-textarea { width: 100%; min-height: 6em; resize: vertical; font-family: var(--font-monospace); }
+
+/* ── SNAPSHOT_PRIVATE_CSS (src/vendor/kit-obsidian/snapshot-private.ts) ── */
+.okit-private-field::part(field) { box-sizing: border-box; width: 100%; height: var(--input-height); margin: 0; padding: var(--size-4-1) var(--size-4-2); font-family: inherit; font-size: var(--font-ui-small); color: var(--text-normal); background: var(--background-modifier-form-field); border: var(--input-border-width) solid var(--background-modifier-border); border-radius: var(--input-radius); }
+.okit-private-field::part(field):focus-visible { outline: none; box-shadow: 0 0 0 2px var(--background-modifier-border-focus); }

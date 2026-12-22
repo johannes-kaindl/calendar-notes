@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { NotePlan } from "../mirror/plan";
 import type { CollectionState } from "../state/collection-state";
 
@@ -34,6 +34,8 @@ export function keepFailed(
       if (applied.origin.get(plan) !== hp) continue;
       const bad = failed.has(plan);
       if (!bad && !(plan.op === "delete" && plan.mode === "trash")) continue;
+      // Ein gescheitertes Entfernen eines Vorkommens: sein Eintrag ist schon gestrichen und kommt aus dem alten Stand zurück.
+      if (bad) for (const [rid, n] of Object.entries(before?.notes ?? {})) if (n.path === plan.path) notes[rid] = n;
       for (const [rid, n] of Object.entries(notes)) {
         if (n.path !== plan.path) continue;
         const old = before?.notes[rid];

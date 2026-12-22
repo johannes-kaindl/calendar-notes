@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmVal, MappingProfile } from "./profile";
 import { toFrontmatter, type ManagedValues } from "./fields";
 import { mergeBody, userContent } from "./body";
@@ -123,10 +123,29 @@ function uidOf(p: MappingProfile, n: ExistingNote): string {
   return typeof v === "string" ? v : "";
 }
 
-export function planRemoval(profile: MappingProfile, existing: ExistingNote, opts: { hasBacklinks: boolean }): NotePlan {
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+const isTimestamp = (v: unknown): boolean => v instanceof Date || (typeof v === "string" && TIMESTAMP.test(v));
+
+/** Frontmatter, das nicht vom Abgleich stammt: eigene Felder und von Hand geänderte Werte. */
+function ownFields(p: MappingProfile, fm: Record<string, unknown>, written: Record<string, FmVal>): boolean {
+  const system = new Set([p.uidField, p.sourceField, p.etagField, p.stateField, p.recurrenceIdField]);
+  const statusKey = p.kind === "event" && p.eventStatusMap ? fmKeyFor(p, "status") : null;
+  return Object.entries(fm).some(([k, v]) => {
+    if (system.has(k) || !isFilled(v)) return false;
+    // Zeitstempel setzen Linter: solange der Abgleich sie nicht selbst schreibt, sind sie kein eigener Inhalt.
+    if ((k === "created" || k === "updated") && !Object.hasOwn(written, k) && isTimestamp(v)) return false;
+    if (k === statusKey && Object.values(p.eventStatusMap ?? {}).some((s) => s === v)) return false;
+    if (Object.hasOwn(written, k) && fmEquals(v, written[k], { linkAware: true })) return false;
+    const template = Object.hasOwn(p.onCreate, k) ? p.onCreate[k] : undefined;
+    return !(template !== undefined && (fmEquals(v, template) || (typeof template === "string" && template.includes("{"))));
+  });
+}
+
+/** `written`: der zuletzt geschriebene Stand dieser Notiz. Eine Notiz mit eigenem Inhalt (Text, Felder) oder mit Kopien gleicher Kennung wird nur markiert, nie weggelegt. */
+export function planRemoval(profile: MappingProfile, existing: ExistingNote, opts: { hasBacklinks: boolean; hasCopies?: boolean; written?: Record<string, FmVal> }): NotePlan {
   const uid = uidOf(profile, existing);
   if (existing.frontmatter[profile.stateField] === "deleted") return { op: "skip", path: existing.path, uid, reason: "already-deleted" };
-  if (opts.hasBacklinks || userContent(existing.body) !== "") {
+  if (opts.hasBacklinks || opts.hasCopies || userContent(existing.body) !== "" || (opts.written !== undefined && ownFields(profile, existing.frontmatter, opts.written))) {
     return { op: "delete", path: existing.path, uid, mode: "mark", set: { [profile.stateField]: "deleted" } };
   }
   return { op: "delete", path: existing.path, uid, mode: "trash" };

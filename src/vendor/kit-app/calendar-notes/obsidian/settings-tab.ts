@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.160.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -28,6 +28,7 @@ import { confirmAction } from "../../../kit-obsidian/confirm";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { accountSecretId } from "./account-secrets";
 import { secretSettingDefinition } from "../../../kit-obsidian/secret-setting";
+import { lineListSettingDefinition } from "../../../kit-obsidian/line-list-setting";
 import { FolderSuggest } from "../../../kit-obsidian/folder-suggest";
 import { githubHelpUrls } from "../../../kit-obsidian/help-setting";
 import { installSettingsOverviewRefresh, settingsOverviewDefinitions, type SettingsArea } from "../../../kit-obsidian/settings-overview";
@@ -74,7 +75,7 @@ function sameServer(a: string, b: string): boolean {
   }
 }
 
-const COLLECTION_KEY = /^collections\.([^.]+)\.(enabled|profileId)$/;
+const COLLECTION_KEY = /^collections\.([^.]+)\.(enabled|profileId|skipRecurring|expandSeries)$/;
 
 export class CalendarNotesSettingTab extends PluginSettingTab {
   constructor(
@@ -412,6 +413,8 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
         },
         { name: t("settings.collections.profile"), desc: t("settings.collections.profileDesc"), control: { type: "dropdown", key: `collections.${c.id}.profileId`, options: profileOptions } },
         { name: t("settings.collections.folder"), desc: t("settings.collections.folderDesc"), render: (setting: Setting) => this.renderFolderOverride(setting, c) },
+        // Import-Filter: nur Termine.
+        ...(s.profiles.find((p) => p.id === c.profileId)?.kind === "event" ? this.eventImportItems(c) : []),
         // Aufgaben (VTODO) tragen keine Personendaten dieser Art: der Schalter gilt nur für Termine und Kontakte.
         ...(s.profiles.find((p) => p.id === c.profileId)?.kind === "todo" ? [] : [{ name: t("settings.collections.pseudonymize"), desc: t("settings.collections.pseudonymizeDesc"), render: (setting: Setting) => this.renderPseudonymize(setting, c) }]),
         { name: t("settings.collections.syncButton"), desc: this.statusDesc(c), action: () => this.host.syncNow(c.id) },
@@ -419,6 +422,21 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
         { name: t("settings.collections.adoptButton"), desc: t("settings.collections.adoptButtonDesc"), action: () => this.host.adopt(c.id) },
       ],
     };
+  }
+
+  private eventImportItems(c: CollectionConfig): SettingGroupItem[] {
+    return [
+      { name: t("settings.collections.expandSeries"), desc: t("settings.collections.expandSeriesDesc"), control: { type: "toggle", key: `collections.${c.id}.expandSeries` } },
+      { name: t("settings.collections.skipRecurring"), desc: t("settings.collections.skipRecurringDesc"), control: { type: "toggle", key: `collections.${c.id}.skipRecurring` } },
+      lineListSettingDefinition({
+        id: `skipTitles:${c.id}`,
+        name: t("settings.collections.skipTitles"),
+        desc: t("settings.collections.skipTitlesDesc"),
+        lang: getLang() === "de" ? "de" : "en",
+        value: () => (this.host.settings.collections.find((x) => x.id === c.id)?.skipTitles ?? []).join("\n"),
+        onChange: (_text, entries) => this.updateCollection(c.id, { skipTitles: entries.length > 0 ? entries : undefined }),
+      }),
+    ];
   }
 
   /** Der Schalter „Pseudonymisieren“ einer Sammlung: Aus / Wenn verfügbar / Verlangt als Segment-Schalter (UI-STANDARD §8). */
@@ -450,11 +468,12 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     if (!run.ok || run.error) return t("settings.collections.status.error", run.error ?? "?");
     const n = run.counts;
     const base = t("settings.collections.status.ok", n.created, n.updated, n.archived, n.deleted, n.skipped, n.errors);
+    const skippedNote = n.filtered ? ` ${t("settings.collections.status.filtered", n.filtered)}` : "";
     const comp = run.composition;
-    if (!comp || comp.allDay + comp.timed === 0) return base;
+    if (!comp || comp.allDay + comp.timed === 0) return `${base}${skippedNote}`;
     // Mehr als neun von zehn Terminen ganztaegig (Geburtstage, Feiertage): die Ganztags-Vorlage passt besser.
     const hint = comp.allDay * 10 >= (comp.allDay + comp.timed) * 9 ? ` ${t("settings.collections.compositionAllDayHint")}` : "";
-    return `${base} ${t("settings.collections.composition", comp.allDay, comp.timed)}${hint}`;
+    return `${base}${skippedNote} ${t("settings.collections.composition", comp.allDay, comp.timed)}${hint}`;
   }
 
   private updateCollection(id: string, patch: Partial<CollectionConfig>): void {
@@ -655,7 +674,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     if (key.startsWith("sync.")) return (this.host.settings.sync as unknown as Record<string, unknown>)[key.slice("sync.".length)];
     const m = COLLECTION_KEY.exec(key);
     if (m) {
-      const [, id, field] = m as unknown as [string, string, "enabled" | "profileId"];
+      const [, id, field] = m as unknown as [string, string, "enabled" | "profileId" | "skipRecurring" | "expandSeries"];
       const c = this.host.settings.collections.find((x) => x.id === id);
       return c ? c[field] : undefined;
     }
@@ -669,7 +688,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     } else {
       const m = COLLECTION_KEY.exec(key);
       if (!m) return;
-      const [, id, field] = m as unknown as [string, string, "enabled" | "profileId"];
+      const [, id, field] = m as unknown as [string, string, "enabled" | "profileId" | "skipRecurring" | "expandSeries"];
       this.host.settings = { ...this.host.settings, collections: this.host.settings.collections.map((c) => (c.id === id ? { ...c, [field]: value } : c)) };
     }
     // Kein this.refresh() hier: keine Zeile wird abhängig von sync/collections-Feldern
