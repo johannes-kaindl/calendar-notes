@@ -102,7 +102,7 @@ Die mittlere Spalte ist, was in der Befehlspalette getippt wird.
 
 ### Konfiguration
 
-<a href="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/settings.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/thumbs/settings.png" width="380" alt="Der Einstellungen-Tab: die Gruppe „Accounts“ mit „Name“, „Server address“, „Username“, „Password“ und dem Knopf „Test connection and find calendars“, darunter „Found — what should be mirrored?“ mit je einem Schalter für „Kalender“, „Aufgaben“ und „Kontakte“"></a><br><sub>Vorschau anklicken für volle Größe</sub>
+<a href="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/settings.png"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/thumbs/settings.png" width="380" alt="Der Einstellungen-Tab: die Gruppe „Connection“ mit „Name“, „Server address“, „Allow unencrypted on the home network“, „Username“, „Password“ und dem Knopf „Test connection and find calendars“, darunter „Found — what should be mirrored?“ mit je einem Schalter für „Kalender“, „Aufgaben“ und „Kontakte“"></a><br><sub>Vorschau anklicken für volle Größe</sub>
 
 | Einstellung | Was sie tut | Standard |
 |---|---|---|
