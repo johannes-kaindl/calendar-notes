@@ -65,3 +65,26 @@ Aufnahme bei 1200 px Breite, Thumbs 380 px unter `thumbs/`. Einbettung ausschlie
 ## Fixture
 
 `fixtures/vault/` (s. `fixtures/vault/README.md`) — dasselbe Fixture wie beim GUI-Smoke, bewusst nicht dupliziert: eine gewachsene Beispielstruktur (Kontakte/Termine) plus generische `Events/`/`Contacts/`-Ordner für die Standard-Profile. Server-Gegenstück: `fixtures/radicale/` (drei Termine — `simple-1`, `allday-1`, `rec-1` — samt Kontakten), gestartet über `scripts/dav-server.ts::startRadicale`. **Nichts Privates:** Namen und Adressen im Fixture sind generisch (s. `fixtures/vault/notes/Pallas/…/Alex Aguado.md`, `ADAC.md` — Platzhalter, keine echten Kontakte).
+
+## Store listing
+
+The pictures for the Obsidian store and the README clip are composed in clipwerk (`plugins/calendar-notes`) from recordings made by `scripts/listing.ts` (`npm run listing`). The output (`out/listing/`) is not tracked; next to each picture lies a JSON file with size, font size of the main spot, commit, versions and date. The README images above stay with `npm run shots`.
+
+State: default theme in dark, no ribbon, no status bar, sync interval 0 (only the runs the driver starts). Phone pictures use Obsidian's mobile emulation, 440 × 956; the emulation is not the device.
+
+Data is invented (`fixture/listing/`, domain `example.org`). The server is a throwaway Radicale on `127.0.0.1:5297`, started by the driver with its data in `.radicale-run/` and removed afterwards. No recording may show that address. Events carry no attendees or organizer, contacts no note and no photo: the plugin writes German labels for these.
+
+| Recording | Must show | The run fails unless |
+|---|---|---|
+| `ergebnis` | The event note "Seed swap" with its properties and text. | location and text are in the note and the sync left the server unchanged |
+| `vorher`, `nachher` | The same note with an own line, before and after the location changed on the server and was synced. | the new location arrived and the own line is still there |
+| `diff` | The command **Change location** at its preview dialog, the note behind it. | the dialog names both locations, the server is unchanged before **Run** and changed after it (picture removed otherwise) |
+| `termin`, `aufgabe`, `kontakt` | An event, a task and a contact note. | the named properties are shown in full |
+| `liste` | The three folders with their notes (stand-in for the tiles). | all seven notes are listed and not cut off |
+| `<name>-mobil` | The same on the phone. | the same checks |
+| `sync/` | Preview with 5 changes, click **Run now**, the five notes appear in the explorer, click "Seed swap", scroll to `title`. The vault name line lies below the frame. | no note exists before the click, all five appear after it, the server is unchanged; the time between click and notes is in `sequenz.json` (`herkunft.wartezeit_ms`) |
+
+```bash
+npm run build && npm run shots -- --setup --port <port>
+npm run listing -- --port <port>                    # everything; --only sync,kontakt for a selection
+```

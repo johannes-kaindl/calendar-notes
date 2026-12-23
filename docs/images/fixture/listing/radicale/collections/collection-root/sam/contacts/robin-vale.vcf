@@ -1,0 +1,9 @@
+BEGIN:VCARD
+VERSION:3.0
+UID:robin@example.org
+FN:Robin Vale
+N:Vale;Robin;;;
+ORG:Seed library
+EMAIL;TYPE=HOME:robin@example.org
+TEL;TYPE=CELL:+1 555 0100
+END:VCARD

@@ -15,3 +15,6 @@ docs/dav/befunde/roh/
 scripts/.dav-server.mjs
 docs/smoke/shots/
 .mikrotest.mjs
+.listing.mjs
+# Store-Aufnahmen (npm run listing), Rohmaterial fuer clipwerk
+out/listing/

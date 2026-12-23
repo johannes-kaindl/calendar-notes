@@ -1,0 +1,9 @@
+BEGIN:VCARD
+VERSION:3.0
+UID:sam@example.org
+FN:Sam Field
+N:Field;Sam;;;
+ORG:Bike barn
+EMAIL;TYPE=HOME:sam@example.org
+TEL;TYPE=CELL:+1 555 0101
+END:VCARD
