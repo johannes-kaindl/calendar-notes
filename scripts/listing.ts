@@ -288,7 +288,8 @@ async function terminBild(cdp: Cdp, server: RunningServer, mobil: boolean, stand
   await zuruecksetzen(cdp, server);
   await abgleichen(cdp, server);
   if (stand !== "frisch") {
-    await cdp.evaluate(`const f = app.vault.getAbstractFileByPath(${q(TERMIN)}); await app.vault.process(f, (t) => t.trimEnd() + "\\n\\n" + ${q(EIGENE_ZEILE)} + "\\n"); return true;`);
+    // Vor den verwalteten Block: so steht die eigene Zeile direkt unter den Eigenschaften und passt neben `location` ins Bild.
+    await cdp.evaluate(`const f = app.vault.getAbstractFileByPath(${q(TERMIN)}); await app.vault.process(f, (t) => t.replace(/^---\\n[\\s\\S]*?\\n---\\n/, (kopf) => kopf + ${q(EIGENE_ZEILE)} + "\\n\\n")); return true;`);
     if (stand === "nachher") {
       await ortAufServerAendern(server);
       await abgleichen(cdp, server, []);
@@ -296,12 +297,14 @@ async function terminBild(cdp: Cdp, server: RunningServer, mobil: boolean, stand
     }
   }
   await bereit(cdp);
-  const box = await blatt(cdp, mobil, TERMIN, 380, 620);
+  const box = await blatt(cdp, mobil, TERMIN, 380, stand === "frisch" ? 620 : 700);
   const ort = stand === "nachher" ? ORT_NEU : ORT_ALT;
   await warte(cdp, `${angezeigt("location")}.includes(${q(ort)})`, `die Notiz zeigt den Ort ${ort} nicht`);
   await warte(cdp, `${blattText}.includes("Bring labelled seeds.")`, "der Text des Termins fehlt");
   if (stand !== "frisch") await warte(cdp, `${blattText}.includes(${q(EIGENE_ZEILE)})`, "die eigene Zeile fehlt nach dem Abgleich");
   await ganz(cdp, box, `${wertStelle("title")}, ${wertStelle("location")}`);
+  // Sichtbar, nicht nur vorhanden: die eigene Zeile ist die Aussage von vorher und nachher.
+  if (stand !== "frisch") await ganz(cdp, box, `${LEAF} .markdown-preview-view p`);
   return box;
 }
 
