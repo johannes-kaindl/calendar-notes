@@ -278,6 +278,8 @@ async function explorerAuf(cdp: Cdp, breite: number, ordner: string[]): Promise<
 
 interface Vorlage {
   name: string;
+  /** Nur in der Mobil-Emulation aufnehmen. */
+  nurMobil?: boolean;
   hauptstelle: string;
   lauf: (cdp: Cdp, server: RunningServer, mobil: boolean) => Promise<Rect>;
   /** Nach der Aufnahme: was das Bild behauptet, muss eintreten; wirft, dann wird das Bild wieder geloescht. */
@@ -355,7 +357,8 @@ const VORLAGEN: Vorlage[] = [
   { name: "diff", hauptstelle: ".calendar-notes-plan td", lauf: diffBild, nachher: diffBestaetigen },
   { name: "termin", hauptstelle: wertStelle("location"), lauf: (c, s, m) => notizBild(c, s, m, TERMIN, ["start", "location"]) },
   { name: "aufgabe", hauptstelle: wertStelle("status"), lauf: (c, s, m) => notizBild(c, s, m, AUFGABE, ["due", "status"]) },
-  { name: "kontakt", hauptstelle: wertStelle("title"), lauf: (c, s, m) => notizBild(c, s, m, KONTAKT, ["email", "phone_mobile"]) },
+  // Nur mobil: am Desktop ist die Wertspalte des Blatts fuer die Adresse zu schmal, und kein Stueck braucht das Motiv.
+  { name: "kontakt", nurMobil: true, hauptstelle: wertStelle("title"), lauf: (c, s, m) => notizBild(c, s, m, KONTAKT, ["email", "phone_mobile"]) },
   {
     // Ersatz fuer die Kacheln, falls die Eigenschaften dort bei lesbarer Schrift nicht passen.
     name: "liste", hauptstelle: ".nav-file-title-content",
@@ -489,7 +492,7 @@ async function serverAntwortetSchon(): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
-  const namen = [SEQUENZ.name, ...VORLAGEN.map((v) => v.name), ...VORLAGEN.map((v) => `${v.name}-mobil`)];
+  const namen = [SEQUENZ.name, ...VORLAGEN.filter((v) => !v.nurMobil).map((v) => v.name), ...VORLAGEN.map((v) => `${v.name}-mobil`)];
   if (argv.includes("--list")) { console.log(namen.join("\n")); return; }
   const port = Number(flag("--port"));
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 9222) throw new Error("--port <1024-65535> ist Pflicht (Port der eigenen Zweitinstanz, nie 9222).");
