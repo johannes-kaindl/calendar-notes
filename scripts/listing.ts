@@ -43,13 +43,15 @@ const ORDNER = ["Contacts", "Events", "Tasks"];
 const TELEFON: Rect = { x: 0, y: 0, width: 440, height: 956 };
 const SEQUENZ = { name: "sync", breite: 800, hoehe: 316, dichte: 3, links: 190 };
 
-const TERMIN = "Events/2027-04-04 Seed swap.md";
-const AUFGABE = "Tasks/Order seeds.md";
+const TERMIN = "Events/2027-04-04 Robin's birthday.md";
+const AUFGABE = "Tasks/Buy present for Robin.md";
 const KONTAKT = "Contacts/Robin Vale.md";
 const NOTIZEN_CLIP = [TERMIN, "Events/2027-05-05 Choir night.md", "Events/2027-06-06 Repair café.md", KONTAKT, "Contacts/Sam Field.md"];
 const EIGENE_ZEILE = "Take the big table.";
-const ORT_ALT = "Garden shed";
+const ORT_ALT = "Garden café";
 const ORT_NEU = "Town hall";
+const BESCHREIBUNG = "Robin likes carrot cake.";
+const TERMIN_ICS = "calendar/robins-birthday.ics";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const q = (wert: unknown): string => JSON.stringify(wert);
@@ -101,11 +103,11 @@ function serverZuruecksetzen(server: RunningServer): void {
   cpSync(join(cwd(), FIXTURE, "radicale/collections"), ziel, { recursive: true });
 }
 
-const terminAufServer = (server: RunningServer): string => readFileSync(join(sammlungen(server), "calendar/seed-swap.ics"), "utf-8");
+const terminAufServer = (server: RunningServer): string => readFileSync(join(sammlungen(server), TERMIN_ICS), "utf-8");
 
 /** Aendert den Ort des Termins auf dem Server, wie es ein anderes Kalenderprogramm taete. */
 async function ortAufServerAendern(server: RunningServer): Promise<void> {
-  const res = await fetch(`${server.baseUrl}sam/calendar/seed-swap.ics`, {
+  const res = await fetch(`${server.baseUrl}sam/${TERMIN_ICS}`, {
     method: "PUT",
     headers: { Authorization: `Basic ${Buffer.from(`sam:${PASSWORT}`).toString("base64")}`, "Content-Type": "text/calendar; charset=utf-8" },
     body: terminAufServer(server).replace(`LOCATION:${ORT_ALT}`, `LOCATION:${ORT_NEU}`),
@@ -299,14 +301,15 @@ async function terminBild(cdp: Cdp, server: RunningServer, mobil: boolean, stand
     }
   }
   await bereit(cdp);
-  const box = await blatt(cdp, mobil, TERMIN, 380, stand === "frisch" ? 620 : 700);
+  // 700 statt 620: der Titel der Notiz bricht am Desktop um, darunter muss die Beschreibung noch im Blatt liegen.
+  const box = await blatt(cdp, mobil, TERMIN, 380, 700);
   const ort = stand === "nachher" ? ORT_NEU : ORT_ALT;
   await warte(cdp, `${angezeigt("location")}.includes(${q(ort)})`, `die Notiz zeigt den Ort ${ort} nicht`);
-  await warte(cdp, `${blattText}.includes("Bring labelled seeds.")`, "der Text des Termins fehlt");
+  await warte(cdp, `${blattText}.includes(${q(BESCHREIBUNG)})`, "der Text des Termins fehlt");
   if (stand !== "frisch") await warte(cdp, `${blattText}.includes(${q(EIGENE_ZEILE)})`, "die eigene Zeile fehlt nach dem Abgleich");
   await ganz(cdp, box, `${wertStelle("title")}, ${wertStelle("location")}`);
-  // Sichtbar, nicht nur vorhanden: die eigene Zeile ist die Aussage von vorher und nachher.
-  if (stand !== "frisch") await ganz(cdp, box, `${LEAF} .markdown-preview-view p`);
+  // Sichtbar, nicht nur vorhanden: Beschreibung und eigene Zeile gehoeren zur Aussage der Bilder.
+  await ganz(cdp, box, `${LEAF} .markdown-preview-view p`);
   return box;
 }
 
@@ -360,7 +363,7 @@ const VORLAGEN: Vorlage[] = [
   // Nur mobil: am Desktop ist die Wertspalte des Blatts fuer die Adresse zu schmal, und kein Stueck braucht das Motiv.
   { name: "kontakt", nurMobil: true, hauptstelle: wertStelle("title"), lauf: (c, s, m) => notizBild(c, s, m, KONTAKT, ["email", "phone_mobile"]) },
   {
-    // Ersatz fuer die Kacheln, falls die Eigenschaften dort bei lesbarer Schrift nicht passen.
+    // Bild 4: die drei Ordner mit ihren Notizen; Eigenschaftswerte passen nicht mit Rand in die Kacheln der Vorlage.
     name: "liste", hauptstelle: ".nav-file-title-content",
     async lauf(cdp, server, mobil) {
       await zuruecksetzen(cdp, server);
@@ -461,7 +464,7 @@ async function sequenz(cdp: Cdp, server: RunningServer, herkunft: Herkunft): Pro
   };
   const schritte: Schritt[] = [
     { key: "Run", kind: "key", target: "run-now", halt: 0.6, aktion: klick("Run", RUN_NOW, `!document.querySelector(".modal") && ${imExplorer}`) },
-    { key: "Open", kind: "key", target: "termin", halt: 0.6, aktion: klick("Open", `document.querySelector(${q(dateiZeile)})`, `app.workspace.getActiveFile()?.path === ${q(TERMIN)} && ${blattText}.includes("Bring labelled seeds.")`) },
+    { key: "Open", kind: "key", target: "termin", halt: 0.6, aktion: klick("Open", `document.querySelector(${q(dateiZeile)})`, `app.workspace.getActiveFile()?.path === ${q(TERMIN)} && ${blattText}.includes(${q(BESCHREIBUNG)})`) },
     { key: "Scroll", kind: "key", target: "title", halt: 0.4, aktion: rollen },
   ];
   const scale = SEQUENZ.dichte / (await cdp.evaluate<number>("return window.devicePixelRatio;"));

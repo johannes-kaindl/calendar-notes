@@ -3,7 +3,7 @@ VERSION:3.0
 UID:robin@example.org
 FN:Robin Vale
 N:Vale;Robin;;;
-ORG:Seed library
+ORG:Town library
 EMAIL;TYPE=HOME:rv@example.org
 TEL;TYPE=CELL:+1 555 0100
 END:VCARD
