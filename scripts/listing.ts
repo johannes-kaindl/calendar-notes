@@ -6,7 +6,7 @@
  * ```bash
  * npm run build && npm run shots -- --setup --port <port>
  * # Zweitinstanz mit eigenem Profil und Port, Lock holen, Arbeitsbaum committet (Dach: tools/obsidian-cdp/messlauf.sh mit RUNNER=listing)
- * npm run listing -- --port <port> [--only sync,kontakt]
+ * npm run listing -- --port <port> [--only sync,kontakt-mobil]
  * ```
  *
  * Kein echtes Konto: der Treiber startet ein eigenes Radicale auf 127.0.0.1 mit `docs/images/fixture/listing/radicale/` in

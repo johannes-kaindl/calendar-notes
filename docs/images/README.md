@@ -79,12 +79,12 @@ Data is invented (`fixture/listing/`, domain `example.org`). The server is a thr
 | `ergebnis` | The event note "Seed swap" with its properties and text. | location and text are in the note and the sync left the server unchanged |
 | `vorher`, `nachher` | The same note with an own line, before and after the location changed on the server and was synced. | the new location arrived and the own line is still there |
 | `diff` | The command **Change location** at its preview dialog, the note behind it. | the dialog names both locations, the server is unchanged before **Run** and changed after it (picture removed otherwise) |
-| `termin`, `aufgabe`, `kontakt` | An event, a task and a contact note. | the named properties are shown in full |
+| `termin`, `aufgabe`, `kontakt-mobil` | An event, a task and a contact note (the contact only on the phone). | the named properties are shown in full |
 | `liste` | The three folders with their notes (stand-in for the tiles). | all seven notes are listed and not cut off |
 | `<name>-mobil` | The same on the phone. | the same checks |
 | `sync/` | Preview with 5 changes, click **Run now**, the five notes appear in the explorer, click "Seed swap", scroll to `title`. The vault name line lies below the frame. | no note exists before the click, all five appear after it, the server is unchanged; the time between click and notes is in `sequenz.json` (`herkunft.wartezeit_ms`) |
 
 ```bash
 npm run build && npm run shots -- --setup --port <port>
-npm run listing -- --port <port>                    # everything; --only sync,kontakt for a selection
+npm run listing -- --port <port>                    # everything; --only sync,kontakt-mobil for a selection
 ```
