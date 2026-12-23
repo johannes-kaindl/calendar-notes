@@ -370,7 +370,8 @@ const VORLAGEN: Vorlage[] = [
       await abgleichen(cdp, server);
       await bereit(cdp);
       if (!mobil) await fenster(cdp, 900, 560);
-      await explorerAuf(cdp, 230, ORDNER);
+      // 360 statt 230: „2027-04-04 Robin's birthday“ wurde in der schmalen Leiste gekuerzt (Obsidian 1.16.2).
+      await explorerAuf(cdp, 360, ORDNER);
       await sleep(600);
       const box = mobil ? TELEFON : await cdp.evaluate<Rect>(`const r = document.querySelector(".nav-files-container").getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height };`);
       await warte(cdp, `document.querySelectorAll(".nav-folder .nav-file").length >= 7`, "Explorer zeigt nicht alle Notizen");
