@@ -255,11 +255,21 @@ async function explorerAuf(cdp: Cdp, breite: number, ordner: string[]): Promise<
     app.workspace.leftSplit.setSize?.(${breite});
     return true;
   `);
-  for (const pfad of ordner) {
-    const titel = `.nav-folder-title[data-path=${q(pfad)}]`;
-    await warte(cdp, `document.querySelector(${q(titel)})`, `Explorer zeigt ${pfad} nicht`);
-    await cdp.evaluate(`const t = document.querySelector(${q(titel)}); if (t.parentElement.classList.contains("is-collapsed")) t.click(); await new Promise((r) => setTimeout(r, 300)); return true;`);
-  }
+  // Ueber die Ansicht statt per Klick: ein einzelner Klick auf den Ordnertitel hielt nicht immer (Motiv „liste“, Contacts blieb zu).
+  // Jeder Durchgang klappt erneut auf und verlangt, dass alle Ordner offen stehen und ihre Dateien gezeichnet sind.
+  await warte(cdp, `(() => {
+    const view = app.workspace.getLeavesOfType("file-explorer")[0]?.view;
+    return ${q(ordner)}.every((pfad) => {
+      const item = view?.fileItems?.[pfad];
+      if (!item) return false;
+      if (item.collapsed) { item.setCollapsed(false); return false; }
+      const titel = document.querySelector('.nav-folder-title[data-path="' + pfad + '"]');
+      const dateien = app.vault.getAbstractFileByPath(pfad)?.children ?? [];
+      return !!titel && !titel.parentElement.classList.contains("is-collapsed")
+        && dateien.every((f) => document.querySelector('.nav-file-title[data-path="' + f.path + '"]'));
+    });
+  })()`, `Explorer klappt ${ordner.join(", ")} nicht auf`);
+  await sleep(300);
 }
 
 // ---------------------------------------------------------------------------
