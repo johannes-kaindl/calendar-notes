@@ -8,7 +8,9 @@
 
 Die Bilder zeigen die englische Oberfläche.
 
-<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/event-note.png" width="820" alt="Eine gespiegelte Termin-Notiz im Lesemodus: Frontmatter mit type, dav_uid, dav_source, dav_etag, dav_state, title, start, end, all_day, online und rrule"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/hero-clip.webp" width="800" alt="Die Vorschau des Abgleichs nennt fünf Änderungen, „Run now“ wird geklickt, fünf Notizen erscheinen in der Dateiliste, und die Notiz „Robin's birthday“ öffnet sich mit Beginn, Ende und Ort."></p>
+
+<p align="center">Erster Abgleich gegen einen lokalen Testserver: Die Vorschau nennt fünf Änderungen, <i>Run now</i> legt die Notizen an, danach wird eine Termin-Notiz geöffnet. Der Clip dehnt die Wartezeit; hier dauerte der Abgleich unter 0,2 s.</p>
 
 Kalender, Aufgaben und Kontakte liegen normalerweise auf einem Server, den man aus Obsidian heraus nie sieht — nicht verlinkbar, nicht auswertbar, nicht Teil des Vaults. Dieses Plugin spiegelt CalDAV-Kalender und CardDAV-Adressbücher als Markdown-Notizen, eine Notiz je Termin, Aufgabe oder Kontakt, im Intervall synchronisiert. Der Spiegel ist per Konvention nur lesend: Frontmatter von Hand ändern schreibt nicht auf den Server zurück. Änderungen laufen ausschließlich über explizite Kommandos — einen Termin verschieben, eine Telefonnummer ändern, eine:n Teilnehmer:in hinzufügen — jedes mit einer Vorschau, bevor irgendetwas gesendet wird.
 
@@ -75,6 +77,10 @@ Repository: [git.jkaindl.de/jkaindl/calendar-notes](https://git.jkaindl.de/jkain
 2. Eine erfolgreiche Discovery trägt jeden vom Server gemeldeten Kalender und jedes Adressbuch unter **Kalender & Adressbücher** ein, jeweils mit einem **Als Notizen spiegeln**-Schalter (standardmäßig aus) und einem **Profil**-Dropdown. Die gewünschten Sammlungen einschalten.
 3. Jede Sammlung nutzt ein **Zuordnungsprofil** — welche Frontmatter-Felder geschrieben werden, welcher Ordner, welches Dateinamensmuster. Zwei Standardprofile sind vorhanden (`Contacts (default)`, `Events (default)`, schreiben nach `Contacts/`/`Events/`); unter **Profile** lässt sich eines als JSON bearbeiten, im-/exportieren, oder aus einer bestehenden Notiz ableiten (**Aus Notiz erzeugen**, oder das Kommando **Zuordnungsprofil aus aktueller Notiz erzeugen**) — praktisch, wenn der Vault bereits eine eigene Kontakt-/Termin-Struktur hat.
 4. **Alle Sammlungen synchronisieren** ausführen (oder **Jetzt alles abgleichen** unter **Aktionen**, oder das Intervall abwarten), um die erste Charge Notizen zu holen. **Synchronisation als Vorschau anzeigen** (in den Einstellungen: **Vorschau: was würde ein Abgleich ändern?**) zeigt jederzeit, was passieren würde — Neu/Aktualisiert/Archiviert/Gelöscht je Sammlung —, ohne etwas zu schreiben.
+
+Eine gespiegelte Termin-Notiz sieht danach so aus:
+
+<img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/event-note.png" width="820" alt="Eine gespiegelte Termin-Notiz im Lesemodus: Frontmatter mit type, dav_uid, dav_source, dav_etag, dav_state, title, start, end, all_day, online und rrule">
 
 ### Adoption: bestehende Notizen verknüpfen statt duplizieren
 

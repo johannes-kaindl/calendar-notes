@@ -6,7 +6,9 @@
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/calendar-notes?label=release)](https://github.com/johannes-kaindl/calendar-notes/releases) ![Obsidian](https://img.shields.io/badge/obsidian-1.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
-<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/event-note.png" width="820" alt="A mirrored event note in reading view: frontmatter with type, dav_uid, dav_source, dav_etag, dav_state, title, start, end, all_day, online and rrule"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/hero-clip.webp" width="800" alt="The sync preview lists five changes, Run now is clicked, five notes appear in the file list, and the note “Robin's birthday” opens with start, end and location."></p>
+
+<p align="center">First sync against a local test server: the preview lists five changes, <i>Run now</i> creates the notes, then one event note is opened. The clip stretches the wait; here the sync took under 0.2 s.</p>
 
 Calendars, tasks and contacts usually live on a server you never see from inside Obsidian — not linkable, not queryable, not part of your vault. This plugin mirrors CalDAV calendars and CardDAV address books as Markdown notes, one note per event, task or contact, kept in sync on an interval. The mirror is read-only by convention: editing a note's frontmatter by hand does not write to the server. Changes go back through explicit commands — move an event, change a phone number, add an attendee — each previewed before anything is sent.
 
@@ -73,6 +75,10 @@ Repository: [git.jkaindl.de/jkaindl/calendar-notes](https://git.jkaindl.de/jkain
 2. Successful discovery adds every calendar and address book the server reports under **Calendars & address books**, each with a **Mirror as notes** toggle (off by default) and a **Profile** dropdown. Turn on the ones you want mirrored.
 3. Each collection uses a **mapping profile** — which frontmatter fields to write, which folder, which filename pattern. Two defaults ship (`Contacts (default)`, `Events (default)`, writing to `Contacts/`/`Events/`); under **Profiles** you can edit one as JSON, import/export, or generate one from an existing note's frontmatter shape (**Create from note**, or the command **Create mapping profile from active note**) — handy if your vault already has a contact/event structure you want to keep.
 4. Run **Sync all collections** (or **Sync everything now** under **Actions**, or wait for the interval) to pull the first batch of notes. **Preview sync (dry run)** (in the settings: **Preview: what would a sync change?**) shows what would happen — creates/updates/archives/deletes per collection — without writing anything, any time.
+
+A mirrored event note then looks like this:
+
+<img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/event-note.png" width="820" alt="A mirrored event note in reading view: frontmatter with type, dav_uid, dav_source, dav_etag, dav_state, title, start, end, all_day, online and rrule">
 
 ### Adoption: link existing notes instead of duplicating them
 
