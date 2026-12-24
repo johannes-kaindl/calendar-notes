@@ -137,6 +137,8 @@ const PUNKT = {
   P14: "P14 contact.clear-title und contact.clear-note entfernen TITLE und NOTE am Server, set-title mit leerem Wert wird abgewiesen",
   P15: "P15 event.create mit notePath bindet die vorhandene Notiz (keine zweite), alarms stehen als VALARM auf dem Server, eine zweite Ausfuehrung wird abgewiesen",
   P16: "P16 Weiteres Gerät (kein state/): Handeinträge bleiben beim ersten Abgleich, ein nie geschriebenes Feld auch beim nächsten Serverstand",
+  P17: "P17 Offener Editor mit ungespeichertem Text: die am Server gelöschte Notiz landet nicht im Papierkorb (Gegenprobe ohne save() landet dort)",
+  P18: "P18 Wurf in processFrontMatter schreibt nichts (Bytes und mtime gleich; Gegenprobe ohne Wurf schreibt)",
   P20: "P20 Aufgaben-Sammlung erkannt und aktivierbar",
   P21: "P21 Aufgaben-Profil automatisch zugewiesen",
   P22: "P22 Sync legt Notiz fuer die offene Aufgabe an",
@@ -171,7 +173,7 @@ type PunktName = (typeof PUNKT)[PunktId];
 
 const GRUND: PunktId[] = ["P0", "P1", "P2b", "P2a", "P2", "P2c"];
 const SOLL_JE_ABSCHNITT: Record<Section, readonly PunktId[]> = {
-  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16"],
+  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16", "P17", "P18"],
   pallas: [...GRUND, "P3", "P3b"],
   pseudonymize: ["P0", "P1", "P2b", "P2a", "P2", "P2c", "PS_A1", "PS_A2", "PS_B1", "PS_B2", "PS_C1", "PS_C2", "PS_D1", "PS_D2", "PS_E2", "PS_E1", "PS_F3", "PS_F1", "PS_F2", "PS_G1", "PS_G2", "PS_G3"],
   todo: [...GRUND, "P21", "P20", "P22", "P23", "P24", "P25", "P26", "P30", "P27", "P28", "P29"],
@@ -1290,6 +1292,77 @@ async function checkP16(cdp: Cdp, radicale: RunningServer): Promise<void> {
   record("P16", ok,
     `1. Lauf: ok=${erster.ok} handEdited=${erster.handEdited} email=${a.email} job_title=${a.job}; 2. Serverstand (PUT ${status}, angekommen=${!!zweitesOk}): job_title=${b.job} email=${b.email}`,
   );
+}
+
+/** P17: Obsidian speichert einen offenen Editor erst nach rund zwei Sekunden. Nachgestellt durch Stilllegen von `requestSave` an der Ansicht, damit der getippte Text
+ *  sicher nicht auf der Platte steht; `save()` bleibt echt. Die Gegenprobe legt zusätzlich `save()` still und muss die Notiz im Papierkorb finden. */
+async function checkP17(cdp: Cdp, radicale: RunningServer): Promise<void> {
+  const lauf = async (uid: string, ohneSave: boolean): Promise<{ vorher: boolean; vorhanden: boolean; getippt: boolean; meldung: string } | string> => {
+    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//DE", "BEGIN:VEVENT", `UID:${uid}`, "DTSTAMP:20260801T100000Z", "DTSTART:20261115T100000Z", "DTEND:20261115T110000Z", `SUMMARY:${uid.split("@")[0]}`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+    const put = await davPut(radicale, `test/kalender/${uid.split("@")[0]}.ics`, ics, "text/calendar; charset=utf-8");
+    if (put < 200 || put >= 300) return `PUT → HTTP ${put}`;
+    await cdp.evaluate(`await app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].service.runAll(); return true;`);
+    const path = await pollUntil<string>(cdp, `return app.vault.getMarkdownFiles().find((x) => app.metadataCache.getFileCache(x)?.frontmatter?.["dav_uid"] === ${JSON.stringify(uid)})?.path ?? null;`, 5_000, 200);
+    if (!path) return "keine gespiegelte Notiz";
+    const del = await davDelete(radicale, `test/kalender/${uid.split("@")[0]}.ics`);
+    if (del < 200 || del >= 300) return `DELETE → HTTP ${del}`;
+    return cdp.evaluate(`
+      const file = app.vault.getFileByPath(${JSON.stringify(path)});
+      const leaf = app.workspace.getLeaf(true);
+      await leaf.openFile(file, { state: { mode: "source" } });
+      const view = leaf.view;
+      view.requestSave = () => {};
+      if (${String(ohneSave)}) view.save = async () => {};
+      view.editor.replaceRange("\\nGETIPPT-P17", { line: view.editor.lastLine(), ch: view.editor.getLine(view.editor.lastLine()).length });
+      const vorher = !(await app.vault.adapter.read(file.path)).includes("GETIPPT-P17");
+      const r = await app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].service.runAll();
+      const vorhanden = await app.vault.adapter.exists(${JSON.stringify(path)});
+      const getippt = vorhanden && (await app.vault.adapter.read(${JSON.stringify(path)})).includes("GETIPPT-P17");
+      leaf.detach();
+      return { vorher, vorhanden, getippt, meldung: JSON.stringify(r.collections.map((c) => ({ ok: c.ok, error: c.error }))) };
+    `);
+  };
+  const fall = await lauf("p17a@test", false);
+  if (typeof fall === "string") return unmeasured("P17", `Vorbedingung: ${fall}`);
+  const gegen = await lauf("p17b@test", true);
+  if (typeof gegen === "string") return unmeasured("P17", `Vorbedingung Gegenprobe: ${gegen}`);
+  if (!fall.vorher || !gegen.vorher) return unmeasured("P17", "Vorbedingung: der getippte Text stand schon vor dem Abgleich auf der Platte");
+  record("P17", fall.vorhanden && fall.getippt && !gegen.vorhanden,
+    `mit save(): Notiz da=${fall.vorhanden}, Text auf der Platte=${fall.getippt}; Gegenprobe ohne save(): Notiz da=${gegen.vorhanden}; Lauf: ${fall.meldung.slice(0, 300)}`);
+}
+
+/** P18: der Abbruch ohne Schreiben, auf den `assertUnchanged` baut, war nur am Quelltext belegt. Geschlossene Datei und offener Editor mit ungespeichertem Text. */
+async function checkP18(cdp: Cdp): Promise<void> {
+  const r = await cdp.evaluate<{ warf: boolean; gleich: boolean; mtime: boolean; gegen: boolean; offenWarf: boolean; offenFeld: boolean; offenText: boolean; offenBytes: boolean }>(`
+    const inhalt = "---\\n# Kommentar\\ntags: [a,  b]\\nname: \\"x\\"\\n---\\nKörper\\n";
+    const file = await app.vault.create("P18.md", inhalt);
+    const wirf = async () => { try { await app.fileManager.processFrontMatter(file, (fm) => { fm.neu = 1; delete fm.name; throw new Error("P18"); }); return false; } catch (e) { return e.message === "P18"; } };
+    await new Promise((r) => setTimeout(r, 1100));
+    const m0 = (await app.vault.adapter.stat(file.path)).mtime;
+    const warf = await wirf();
+    await new Promise((r) => setTimeout(r, 500));
+    const gleich = (await app.vault.adapter.read(file.path)) === inhalt;
+    const mtime = (await app.vault.adapter.stat(file.path)).mtime === m0;
+    const leaf = app.workspace.getLeaf(true);
+    await leaf.openFile(file, { state: { mode: "source" } });
+    const view = leaf.view;
+    const original = view.requestSave;
+    view.requestSave = () => {};
+    view.editor.replaceRange("GETIPPT", { line: view.editor.lastLine(), ch: 0 });
+    const offenWarf = await wirf();
+    await new Promise((r) => setTimeout(r, 500));
+    const offen = await app.vault.adapter.read(file.path);
+    const offenFeld = !offen.includes("neu:") && offen.includes("name:");
+    const offenText = view.editor.getValue().includes("GETIPPT");
+    const offenBytes = offen === inhalt;
+    view.requestSave = original;
+    leaf.detach();
+    await app.fileManager.processFrontMatter(file, (fm) => { fm.neu = 1; });
+    const gegen = (await app.vault.adapter.read(file.path)).includes("neu: 1");
+    await app.vault.delete(file);
+    return { warf, gleich, mtime, gegen, offenWarf, offenFeld, offenText, offenBytes };
+  `);
+  record("P18", r.warf && r.gleich && r.mtime && r.gegen && r.offenWarf && r.offenFeld && r.offenText, JSON.stringify(r));
 }
 
 async function checkP13(cdp: Cdp): Promise<void> {
@@ -2673,6 +2746,8 @@ async function main(): Promise<void> {
       await checkP14(cdp, radicale, `${ACCOUNT_ID}/${discovery.addressbookId}`);
       await checkP15(cdp, radicale, discovery.calendarId);
       await checkP16(cdp, radicale);
+      await checkP17(cdp, radicale);
+      await checkP18(cdp);
     }
 
     if (focus) await checkP8(port, vault);

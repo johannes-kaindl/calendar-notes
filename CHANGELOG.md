@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - A note with a link you set yourself is marked as deleted instead of being moved to the trash.
 - Links are sent to the server as their display text, never with square brackets; a date link is sent as its date, and a link without a date is skipped.
 - With pseudonymization, a link of yours whose target still carries a name is kept and listed after the sync.
+- Text you type while a sync runs is no longer overwritten or moved to the trash; the note is left alone and synced on the next run.
+- A series moved to another weekday keeps an occurrence you edited by hand, marked and listed after the sync.
+- A rebuild that fails is remembered and repeated on the next sync, still sparing your hand edits.
+- An object used as a field value no longer deletes anything on the server, and links inside a sentence keep their target.
 
 ## [0.17.1] — 2026-12-22
 
