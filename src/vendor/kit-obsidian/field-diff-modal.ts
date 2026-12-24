@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/field-diff-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/obsidian/field-diff-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vorschau eines Einzel-Befehls als Feld-Diff (Feld, vorher, nachher) mit Abbrechen links und Ausführen rechts (UI-STANDARD §2). Zusammengeführt aus den zwei
  *  Kopien `PlanPreviewModal` von mailstone (Zusage: bestätigt, abgebrochen, einmal) und calendar-notes (Hinweiszeile, Ausführen im Dialog mit Konflikt und
  *  Wiederholen), 2026-12-05. Texte und die Aufbereitung der Zeilen (Feldnamen, Gründe) macht der Aufrufer.
@@ -64,6 +64,7 @@ class FieldDiffModal extends Modal {
     const { options } = this;
     const { texts } = options;
     if (options.cls !== undefined) this.modalEl.addClass(options.cls);
+    this.modalEl.addClass("okit-titled-modal");
     this.titleEl.setText(options.title);
     this.contentEl.createEl("p", { text: options.summary });
     if (options.hint !== undefined) this.contentEl.createEl("p", { cls: "okit-diff-hint", text: options.hint });

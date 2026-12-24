@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
@@ -62,6 +62,8 @@ export interface ApplyInput {
 }
 export interface ApplyResult {
   plans: NotePlan[];
+  /** Die alte Kennung eines Plans, dessen Notiz mit der Serie zu einer neuen Zeit umzog: unter ihr stand der Stand vor diesem Lauf. */
+  movedFrom: Map<NotePlan, string>;
   /** Das Objekt (`hrefPath`), aus dem ein Plan entstand: fuer den Fall, dass sein Schreiben scheitert (`keepFailed`). */
   origin: Map<NotePlan, string>;
   state: CollectionState;
@@ -84,6 +86,10 @@ interface Item {
   recurrenceId?: string;
   values: ReturnType<typeof contactValues>;
   block: string;
+  /** Nur beim Pseudonymisieren: die unersetzten Werte. */
+  plain?: ReturnType<typeof contactValues>;
+  /** Die Werte sind pseudonymisiert. */
+  shielded?: boolean;
 }
 
 /** Zeitpunkt einer Wiederholungs-Kennung, auf den Tag genau genug für die Frage „im Zeitraum?“ (eine Zonenzeit wird wie UTC gelesen). */
@@ -121,6 +127,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
   const erroredHps = new Set<string>();
   const at = i.now.toISOString();
   const origin = new Map<NotePlan, string>();
+  const movedFrom = new Map<NotePlan, string>();
   const push = (pl: NotePlan, hp: string): void => {
     plans.push(pl);
     origin.set(pl, hp);
@@ -165,17 +172,20 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     const hp = hrefPath(obj.href);
     try {
       const items: Item[] = [];
+      /** Nur beim Pseudonymisieren: der Titel der Serien-Notiz im Klartext, für den Serien-Link der Vorkommen. */
+      let plainSeriesTitle: string | undefined;
       let series: Series | undefined;
       let tooMany = false;
       let profile = i.profile;
       if (kind === "contact") {
-        const c = (i.protect?.get(hp)?.get("") as ContactData | undefined) ?? parseContact(obj.data);
-        items.push({ data: c, uid: c.uid, values: contactValues(c), block: renderContactBlock(c) });
+        const shielded = i.protect?.get(hp)?.get("") as ContactData | undefined;
+        const c = shielded ?? parseContact(obj.data);
+        items.push({ data: c, uid: c.uid, values: contactValues(c), block: renderContactBlock(c), ...(shielded ? { shielded: true, plain: contactValues(parseContact(obj.data)) } : {}) });
       } else if (kind === "event") {
         for (const e0 of parseEvents(obj.data)) {
           const shielded = i.protect?.get(hp)?.get(e0.recurrenceId ?? "") as EventData | undefined;
           const e = shielded ?? e0;
-          items.push({ data: e, uid: e.uid, ...(e.recurrenceId ? { recurrenceId: e.recurrenceId } : {}), values: eventValuesOf(e, shielded !== undefined), block: renderEventBlock(e) });
+          items.push({ data: e, uid: e.uid, ...(e.recurrenceId ? { recurrenceId: e.recurrenceId } : {}), values: eventValuesOf(e, shielded !== undefined), block: renderEventBlock(e), ...(shielded ? { shielded: true, plain: eventValuesOf(e0, false) } : {}) });
         }
         const expanded = i.expand ? expandSeries(obj.data, i.expand.range) : undefined;
         if (expanded === "too-many") {
@@ -189,9 +199,13 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           const masterItem = items[at0]!;
           const data = masterItem.data as EventData;
           const shielded = i.protect?.get(hp)?.get("") !== undefined;
+          const clearMaster = shielded ? parseEvents(obj.data).find((e) => e.recurrenceId === undefined) : undefined;
+          plainSeriesTitle = clearMaster?.summary;
           for (const o of series.inWindow) {
-            const one: EventData = { ...data, start: o.start, end: o.end, recurrenceId: o.rid, rrule: undefined, exdates: [] };
-            items.push({ data: one, uid: one.uid, recurrenceId: o.rid, values: eventValuesOf(one, shielded), block: renderEventBlock(one) });
+            const at = { start: o.start, end: o.end, recurrenceId: o.rid, rrule: undefined, exdates: [] };
+            const one: EventData = { ...data, ...at };
+            const clear = shielded ? clearMaster : undefined;
+            items.push({ data: one, uid: one.uid, recurrenceId: o.rid, values: eventValuesOf(one, shielded), block: renderEventBlock(one), ...(shielded ? { shielded } : {}), ...(clear ? { plain: eventValuesOf({ ...clear, ...at }, false) } : {}) });
           }
           // Die Serien-Notiz trägt die Regel, keinen Termin: ohne Beginn steht sie an keinem Tag doppelt neben dem ersten Vorkommen. Sie kommt zuerst (Ziel der Links).
           items.splice(at0, 1);
@@ -266,12 +280,14 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         if (keep && prevNote) {
           // Nichts schreiben, aber den Pfad einer verschobenen Notiz nachführen.
           const os = state.objects[hp]!;
-          if (existing && existing.path !== prevNote.path) state = { ...state, objects: { ...state.objects, [hp]: { ...os, notes: { ...os.notes, [rid]: { ...prevNote, path: existing.path } } } } };
+          // Zog das Vorkommen in diesem Lauf noch nicht um (ein Neuaufbau hat die Notiz verschont), bleibt ihr Stand unter der alten Kennung.
+          if (existing && existing.path !== prevNote.path) state = { ...state, objects: { ...state.objects, [hp]: { ...os, notes: { ...os.notes, [from ?? rid]: { ...prevNote, path: existing.path } } } } };
           continue;
         }
         const prevWritten = prevNote?.written;
-        // Eine Adoption legt den State mit `hash: ""` an; solange der erste Abgleich noch aussteht, gewinnt die Notiz.
-        const firstAfterAdoption = existing !== undefined && prevNote !== undefined && prevNote.hash === "";
+        // Die Notiz gewinnt, solange der erste Abgleich aussteht: nach einer Adoption (State mit `hash: ""`) und ohne jeden Eintrag, denn der Stand liegt je Gerät
+        // und wird nicht synchronisiert (weiteres Gerät, verlorener State-Ordner). Ohne Vergleichsstand ist nicht zu unterscheiden, was am Feld von Hand kam.
+        const firstSync = existing !== undefined && (prevNote === undefined || prevNote.hash === "");
         let pl: NotePlan;
         try {
           pl = planUpsert({
@@ -287,7 +303,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
             ...(prevWritten ? { prevWritten } : {}),
             state: "live",
             now: i.now,
-            ...(firstAfterAdoption ? { firstAfterAdoption } : {}),
+            ...(it.shielded ? { shielded: true } : {}),
+            ...(firstSync ? { firstSync, ...(it.plain ? { plainValues: occurrence && plainSeriesTitle ? { ...it.plain, series: `[[x|${plainSeriesTitle.replace(/[[\]|]/g, " ")}]]` } : it.plain } : {}) } : {}),
           });
         } catch (e) {
           // Beschaedigte Zone: diese Notiz wird nicht geschrieben (kein Plan, kein neuer etag), alle anderen laufen weiter.
@@ -298,6 +315,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           continue;
         }
         push(pl, hp);
+        if (from !== undefined) movedFrom.set(pl, from);
         const written = pl.op === "create" || pl.op === "update" ? pl.written : (pl.op === "skip" && pl.written) || (prevNote?.written ?? {});
         const hash = pl.op === "create" || pl.op === "update" ? pl.hash : (pl.op === "skip" && pl.hash) || (prevNote?.hash ?? "");
         state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written, hash, notePath: pl.path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), ...(occurrence ? { occurrence: true } : {}), at });
@@ -319,6 +337,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         const os = state.objects[hp];
         for (const [rid, n] of Object.entries(os?.notes ?? {})) {
           if (rid === "" || present.has(rid)) continue;
+          // Ohne Schreiben (`keep`) ist eine verschonte, mit der Serie verschobene Notiz nicht entfallen.
+          if (keep && [...moved.values()].includes(rid)) continue;
           const note = noteOf(os!, rid, n.path);
           if (series.all.has(rid)) {
             if (note && note.frontmatter[profile.stateField] !== "archived") push(planArchive(profile, note), hp);
@@ -393,5 +413,5 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     else delete snapshot.etags[hp];
   }
   state = withSnapshot(state, snapshot);
-  return { plans, origin, state, errors, counts };
+  return { plans, origin, movedFrom, state, errors, counts };
 }

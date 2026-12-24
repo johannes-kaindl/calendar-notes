@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — yaml_lite: flache Skalare + einfache Listen. Kein obsidian-Import.
 //
 // Gehoben aus vault-rag/src/frontmatter.ts (Serialisier-/Parse-Pfad); die smart-apply-
@@ -325,6 +325,47 @@ export function wikilinkDisplayText(value: string): string {
   return hash >= 0 ? target.slice(hash + 1).trim() : "";
 }
 
+/** Text für eine Gegenstelle ohne Wikilinks: jeder `[[…]]` (auch eingebettet, auch mitten im Text) wird zu seinem Anzeigetext (`wikilinkDisplayText`). */
+export function wikilinkPlainText(text: string): string {
+  return text.replace(/!?(\[\[[^[\]\n]*\]\])/g, (_m, link: string) => wikilinkDisplayText(link));
+}
+
+const LINKED_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?Z?)?$|^--(\d{2})-?(\d{2})$/;
+
+/** Nur Tage, die es gibt, in der Schreibweise, die ein iCalendar-Schreiber annimmt (ohne Versatz). */
+function isLinkedDate(value: string): boolean {
+  const m = LINKED_DATE.exec(value);
+  if (!m) return false;
+  const [year, month, day] = m[1] !== undefined ? [Number(m[1]), Number(m[2]), Number(m[3])] : [2000, Number(m[4]), Number(m[5])];
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return year >= 1000 && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
+/** Ein Datumsfeld, das einen Wikilink trägt (`[[2026-10-07]]`, `[[Tage/2026-10-07|Mittwoch]]`): das Datum aus Anzeigetext oder Ziel, `null`, wenn keines davon eines ist. Ein Wert ohne Link bleibt, wie er ist. */
+export function wikilinkDate(value: string): string | null {
+  if (!value.includes("[[")) return value;
+  const target = value.replace(/\|[^\]]*(?=\]\])/, "");
+  return [wikilinkPlainText(value), wikilinkPlainText(target)].map((v) => v.trim()).find(isLinkedDate) ?? null;
+}
+
+/** Ein Listenfeld, wie es in einer Notiz stehen kann, als Liste: ein Einzelwert ist eine Liste mit einem Element, ein Text mit Kommas so viele, wie Obsidian darin liest
+ *  (ein Komma in einem Wikilink trennt nicht). Leere Einträge fallen weg. */
+export function frontmatterList(v: unknown): string[] {
+  const items = typeof v === "string" ? v.split(/,(?![^[\]]*\]\])/).map((s) => s.trim()) : [v].flat();
+  return items.filter((x) => x !== undefined && x !== null && x !== "").map(String);
+}
+
+/** Frontmatter-Abbildung `Kennung: Name oder Wikilink` → Anzeigenamen (`wikilinkDisplayText`, ohne Rand-Leerraum). Leere Werte und alles, was kein Text ist, fallen weg; ist der Wert keine Abbildung, ist das Ergebnis leer. */
+export function wikilinkNameMap(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [id, raw] of Object.entries(value)) {
+    const name = typeof raw === "string" ? wikilinkDisplayText(raw).trim() : "";
+    if (name !== "") out[id] = name;
+  }
+  return out;
+}
+
 /** Ein Vault-Pfad als Wikilink: `A/B/Notiz.md` → `[[A/B/Notiz]]`. Die Endung `.md` fällt (ohne Rücksicht auf Groß und Klein, nur am Ende), jede andere bleibt (`bild.png` → `[[bild.png]]`).
  *  `null`, wenn sich der Pfad nicht als Link schreiben lässt: leer, mit einem der Zeichen `[ ] # ^ |` (in `[[…]]` gibt es kein Fluchtzeichen, der Link zeigte auf etwas anderes), mit leerem Ziel (nur `.md`) oder mit `/` am Ende (kein Dateiname).
  *  Bei `null` schreibt der Aufrufer den Pfad als Text: ein sichtbarer Pfad ist eine Unbequemlichkeit, ein Link auf die falsche Notiz ein Fehler. Mit `{ alias: true }` bekommt ein Pfad MIT Ordner den Dateinamen als Anzeige (`[[A/B/Notiz|Notiz]]`),
@@ -441,4 +482,33 @@ export function assertParseable(fm: { data: Record<string, FmValue>; order: stri
       throw new Error(`Frontmatter-Self-Check: unerwarteter Key "${key}" nach Reparse`);
     }
   }
+}
+
+const isLinkValue = (v: unknown): v is string => typeof v === "string" && wikilinkDisplayText(v) !== v;
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : [v]);
+
+/** Für einen Spiegel, der Notizfelder aus einer Quelle schreibt: `incoming`, in den die von Hand gesetzten Links aus `current` (Stand der Notiz) eingesetzt sind.
+ *  Liefert die Quelle denselben Text als Klartext, bleibt der Link; in Listen Element für Element, unabhängig von der Stelle, jeder Link nur einmal. Bewusst
+ *  einseitig: ein Link der Quelle (neues Ziel, erstmals verlinkt) kommt durch, und ein Link aus `previous` (den der Spiegel selbst geschrieben hat) folgt der
+ *  Quelle auch auf Klartext. Ein Einzelwert der Quelle bekommt keinen Link aus einer Liste.
+ *
+ *  keepUserLinks("[[Orga/Klinik|Klinik]]", "Klinik")                  // → "[[Orga/Klinik|Klinik]]"
+ *  keepUserLinks("[[Klinik]]", "Klinik", "[[Klinik]]")                // → "Klinik"
+ *  keepUserLinks("[[Team]]", ["Team", "Chor"])                        // → ["[[Team]]", "Chor"] */
+export function keepUserLinks<T>(current: unknown, incoming: T, previous?: unknown): T {
+  const own = new Set(asList(previous));
+  const user = asList(current).filter((v): v is string => isLinkValue(v) && !own.has(v));
+  const pick = (v: unknown): unknown => {
+    if (typeof v !== "string" || isLinkValue(v)) return v;
+    const at = user.findIndex((link) => valueEquals(link, v, { linkAware: true }));
+    return at < 0 ? v : user.splice(at, 1)[0];
+  };
+  if (Array.isArray(incoming)) return incoming.map(pick) as T;
+  return (Array.isArray(current) ? incoming : pick(incoming)) as T;
+}
+
+/** Verlöre das Schreiben von `next` (`undefined`: das Feld wird geleert) einen von Hand gesetzten Link aus `current`? Gegenstück zu {@link keepUserLinks}. */
+export function losesUserLink(current: unknown, next: unknown, previous?: unknown): boolean {
+  const kept = new Set([...asList(next), ...asList(previous)]);
+  return asList(current).some((v) => isLinkValue(v) && !kept.has(v));
 }

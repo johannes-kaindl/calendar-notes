@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/choice-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/obsidian/choice-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 import { applyDestructive } from "./confirm";
 
@@ -52,6 +52,7 @@ class ChoiceModal<T extends string> extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("okit-titled-modal");
     this.titleEl.setText(this.opts.title);
     const message = this.opts.message;
     if (message !== undefined) {

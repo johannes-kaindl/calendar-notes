@@ -142,6 +142,7 @@ The setting applies to items that arrive from then on. To bring existing notes i
 - What goes to the server gets its placeholders replaced first; if one cannot be resolved, nothing is sent.
 - Command previews show the clear text while the plugin can resolve it. The plugin API returns clear text or an error; the tools for a model and the command line actions show the placeholders.
 - Attendees are linked to contact notes only when both are pseudonymized.
+- A link you set yourself in a mirrored field stays when the server sends the same text, even if its target still carries a name; the sync lists such notes.
 - A birthday is not shown in pseudonymized notes. It stays in the plugin's stored copy, so that writing back does not delete it at the provider.
 - Parts the recognition does not find stay as they are (for example a lone place name); check what matters to you.
 

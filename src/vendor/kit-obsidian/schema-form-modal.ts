@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/schema-form-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/obsidian/schema-form-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** schema-form-modal — Formular aus einem `ObjectSchema` (code-kit `validate-input`), Ergebnis als Wert (seit Welle 49, k-obs).
  *
  *  `pickSchemaForm(app, opts)` / `new SchemaFormModal(app, opts).pick()` öffnet das Fenster und liefert das geprüfte Objekt oder `null` (Abbruch, Esc, Klick daneben).
@@ -97,6 +97,7 @@ export class SchemaFormModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("okit-titled-modal");
     const { opts } = this;
     this.titleEl.setText(opts.title);
     if (opts.description !== undefined && opts.description !== "") this.contentEl.createEl("p", { text: opts.description, cls: "setting-item-description" });

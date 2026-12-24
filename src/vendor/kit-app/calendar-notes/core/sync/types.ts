@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { NotePlan } from "../mirror/plan";
 import type { NoteLookup } from "../mirror/apply";
 import type { MappingProfile } from "../mirror/profile";

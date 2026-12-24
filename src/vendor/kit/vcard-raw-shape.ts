@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/pure/vcard-raw-shape.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/pure/vcard-raw-shape.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Rohtext von vCard und iCalendar vor und nach dem Pseudonymisieren (Welle 48, p-cal; Erstverbraucher calendar-notes). Obsidian-frei und ohne Vault-Annahme: Kandidat für code-kit, sobald dort ein Tag ansteht.
 //
 // Gegliederte Anschrift im Rohtext: `ADR:;;Straße;Ort;;PLZ;` trägt Ort und Postleitzahl durch Semikolon getrennt, und die Erkennung des Pseudonymizers findet sie nur zusammen im

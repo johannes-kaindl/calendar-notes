@@ -19,6 +19,7 @@ const SOURCES = [
   ["src/vendor/kit-obsidian/segmented-control.ts", "SEGMENTED_CONTROL_CSS"],
   ["src/vendor/kit-obsidian/line-list-setting.ts", "LINE_LIST_CSS"],
   ["src/vendor/kit-obsidian/snapshot-private.ts", "SNAPSHOT_PRIVATE_CSS"],
+  ["src/vendor/kit-obsidian/confirm.ts", "MODAL_TITLE_CSS"],
 ];
 
 export function buildStyles() {

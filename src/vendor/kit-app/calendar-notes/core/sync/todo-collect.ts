@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/sync/todo-collect.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/sync/todo-collect.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
+import { keepUserLinks } from "../../../../kit/frontmatter";
 
 export interface TodoNoteState {
   path: string;
@@ -29,7 +30,7 @@ export interface ClassifiedTodo {
 /** Wie `handEditedKeys` in push-hand-edits, aber ueber eine Menge statt eine Notiz. */
 function changedKeys(fm: Record<string, unknown>, prev: Record<string, FmVal>): string[] {
   const keys: string[] = [];
-  for (const [k, v] of Object.entries(prev)) if (!fmEquals(fm[k], v)) keys.push(k);
+  for (const [k, v] of Object.entries(prev)) if (!fmEquals(fm[k], keepUserLinks(fm[k], v))) keys.push(k);
   return keys;
 }
 

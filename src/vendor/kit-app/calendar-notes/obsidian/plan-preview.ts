@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/plan-preview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/obsidian/plan-preview.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { previewFieldDiff, type FieldDiffOptions, type FieldDiffOutcome, type FieldDiffResult } from "../../../kit-obsidian/field-diff-modal";
 import { setPrivateText } from "../../../kit-obsidian/snapshot-private";

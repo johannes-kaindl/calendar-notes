@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/pure/tasknotes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/pure/tasknotes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Das fremde Plugin TaskNotes als Quelle (W47 F10): Form prüfen, Einstellungen und Statuskatalog lesen, Aufgabe anlegen. Gelesen mit `readTaskNotesApi`
  *  (`obsidian/capability-apis`), bei JEDEM Gebrauch frisch.
  *

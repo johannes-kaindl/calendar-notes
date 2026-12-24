@@ -1,5 +1,6 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/commands/todo-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/commands/todo-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { TodoData } from "../ical";
+import { frontmatterList, wikilinkDate, wikilinkPlainText } from "../../../../kit/frontmatter";
 import { parseTodos, primaryTodo } from "../ical";
 import { newTodoIcs } from "../ical";
 import { reverseStatus, reversePriority } from "../mirror/todo-reverse";
@@ -74,8 +75,19 @@ function fmWert(ctx: CommandContext, fm: Record<string, unknown>, serverField: s
   return key === null ? undefined : fm[key];
 }
 
-function text(v: unknown): string | undefined {
-  return typeof v === "string" && v.length > 0 ? v : undefined;
+/** Der eine Wert eines Felds: eine Liste mit genau einem Element zählt als dieser. */
+const single = (v: unknown): unknown => (Array.isArray(v) && v.length === 1 ? v[0] : v);
+
+function text(value: unknown): string | undefined {
+  const v = single(value);
+  return typeof v === "string" && v.length > 0 ? wikilinkPlainText(v) : undefined;
+}
+
+/** Datumsfeld: ein Link ohne Datum gilt als nicht gesetzt (er würde beim Bau des VTODO werfen). */
+function datum(value: unknown): string | undefined {
+  const v = single(value);
+  const date = typeof v === "string" && v.length > 0 ? (wikilinkDate(v) ?? undefined) : undefined;
+  return date !== v && date?.startsWith("--") ? undefined : date;
 }
 
 /**
@@ -100,8 +112,9 @@ export function planTodoCreate(ctx: CommandContext, frontmatter: Record<string, 
   const status = reverseStatus(ctx.profile, undefined, fmWert(ctx, frontmatter, "status"));
   const prio = reversePriority(ctx.profile, undefined, fmWert(ctx, frontmatter, "priority"));
   const kategorien = fmWert(ctx, frontmatter, "categories");
-  const due = text(fmWert(ctx, frontmatter, "due"));
-  const start = text(fmWert(ctx, frontmatter, "start"));
+  const categories = frontmatterList(kategorien).map(wikilinkPlainText).filter((c) => c !== "");
+  const due = datum(fmWert(ctx, frontmatter, "due"));
+  const start = datum(fmWert(ctx, frontmatter, "start"));
   const beschreibung = text(fmWert(ctx, frontmatter, "description"));
   const newRaw = newTodoIcs({
     uid,
@@ -111,7 +124,7 @@ export function planTodoCreate(ctx: CommandContext, frontmatter: Record<string, 
     ...(beschreibung !== undefined ? { description: beschreibung } : {}),
     ...(status !== undefined ? { status } : {}),
     ...(typeof prio === "number" ? { priority: prio } : {}),
-    ...(Array.isArray(kategorien) ? { categories: kategorien.map(String) } : {}),
+    ...(categories.length > 0 ? { categories } : {}),
   }, { now: ctx.now });
   const after = primaryTodo(parseTodos(newRaw));
   if (!after) throw new Error("planTodoCreate: the generated ICS holds no VTODO");

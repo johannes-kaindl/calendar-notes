@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- A first sync on a device without a stored sync state no longer overwrites or empties filled fields of existing notes.
+- Links you set yourself in mirrored fields stay links when the server sends the same text.
+- **Write hand edits to the server** no longer deletes all categories of a task when `tags` holds a single value.
+- **Rebuild a collection** no longer overwrites a hand-edited occurrence of a series that moved to another time.
+- A note with a link you set yourself is marked as deleted instead of being moved to the trash.
+- Links are sent to the server as their display text, never with square brackets; a date link is sent as its date, and a link without a date is skipped.
+- With pseudonymization, a link of yours whose target still carries a name is kept and listed after the sync.
+
 ## [0.17.1] — 2026-12-22
 
 ### Changed

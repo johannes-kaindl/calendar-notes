@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/plan-card.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/obsidian/plan-card.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Plan-Karte: die Info-/Ergebnis-Karte (UI-STANDARD §8) für einen Plan VOR dem Schreiben, mit einem nativen `<details>` je Gruppe, einem Zähler „unverändert“
  *  und einer optionalen Auswahl, welche Einträge überschrieben werden dürfen. Die Karte entscheidet nichts: Gruppen, Zeilen und Texte kommen fertig vom
  *  Aufrufer. Herkunft: docs-mirror `obsidian/plan-view.ts` (`renderPlan`), 2026-12-05 gehoben; zweiter Verbraucher ist die Import-Vorschau von mailstone.

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type SyncDelta } from "../dav/sync";
@@ -193,21 +193,26 @@ export class SyncService {
         ...(resolveAttendee ? { resolveAttendee } : {}),
         ...(prot.protect.size > 0 ? { protect: prot.protect, protectRaw: prot.protectRaw } : {}),
       });
-      const handEdited = applyResult.plans
-        .filter((p): p is Extract<typeof applyResult.plans[number], { op: "update" }> => p.op === "update" && p.handEdited.length > 0)
-        .map((p) => ({ path: p.path, keys: p.handEdited }));
+      // Gemeldet wird beides: Handänderungen und unter Schutz stehen gebliebene Links mit Klarnamen.
+      const handEdited = applyResult.plans.flatMap((p) => {
+        const keys = [...new Set([...(p.op === "update" ? p.handEdited : []), ...((p.op === "update" || p.op === "skip" ? p.linkKept : undefined) ?? [])])];
+        return keys.length > 0 ? [{ path: p.path, keys }] : [];
+      });
       if (rebuild) {
         // Eine von Hand geänderte Notiz bleibt, wie sie ist (der Abgleich im Alltag überschreibt sie, ein Neuaufbau über den ganzen Bestand tut es nicht); sie steht in `handEdited` und wird gemeldet.
         applyResult.plans.forEach((pl, k) => {
-          if (pl.op === "update" && pl.handEdited.length > 0) {
-            const hp = applyResult.origin.get(pl);
+          const hp = applyResult.origin.get(pl);
+          const rid = pl.op === "update" ? (pl.recurrenceId ?? "") : "";
+          // Eine mit der Serie verschobene Notiz steht im alten Stand noch unter ihrer alten Kennung.
+          const was = applyResult.movedFrom.get(pl) ?? rid;
+          const before = hp === undefined ? undefined : state.objects[hp]?.notes[was];
+          // Nur mit echtem Vergleichsstand überspringen: ohne ihn (weiteres Gerät, frische Adoption) behält der Plan die Handwerte ohnehin und füllt den Rest.
+          if (pl.op === "update" && pl.handEdited.length > 0 && before !== undefined && before.hash !== "") {
             applyResult.plans[k] = { op: "skip", path: pl.path, uid: pl.uid, reason: "unchanged" }; applyResult.counts.updated--; applyResult.counts.skipped++;
             // Die Notiz bleibt alt, also bleibt auch IHR Stand (written, hash) alt: sonst hielte der Zustand den neuen Stand und jedes Feld sähe beim Zurückschreiben wie eine Handänderung aus.
             // Nur diese Notiz: Rohtext und etag des Objekts und die Geschwister-Notizen einer Serie sind neu. Über `origin`, nicht über den Pfad: eine verschobene Notiz hat im Zustand noch den alten.
-            const rid = pl.recurrenceId ?? "";
-            const before = hp === undefined ? undefined : state.objects[hp]?.notes[rid];
             const current = hp === undefined ? undefined : applyResult.state.objects[hp];
-            if (hp !== undefined && before !== undefined && current !== undefined) applyResult.state = { ...applyResult.state, objects: { ...applyResult.state.objects, [hp]: { ...current, notes: { ...current.notes, [rid]: before } } } };
+            if (hp !== undefined && current !== undefined) applyResult.state = { ...applyResult.state, objects: { ...applyResult.state.objects, [hp]: { ...current, notes: { ...Object.fromEntries(Object.entries(current.notes).filter(([k]) => k !== rid)), [was]: before } } } };
           }
         });
       }
