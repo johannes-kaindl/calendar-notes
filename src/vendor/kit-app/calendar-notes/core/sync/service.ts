@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type SyncDelta } from "../dav/sync";
 import type { NotePlan } from "../mirror/plan";
 import { keepCollectionMark, keepFailed } from "./keep-failed";
+import { hrefPath } from "../dav/url";
 import { applyDelta } from "../mirror/apply";
 import { expandKeyOf, filterDelta, filterKeyOf, reexpandSnapshot, refilterSnapshot } from "./filter";
 import { protectDelta, protectStored } from "../transform/protect-delta";
@@ -140,6 +141,8 @@ export class SyncService {
     const expandWindow = windowFor(this.deps.now(), settings.sync.pastDays, settings.sync.futureDays);
     const reexpanded = reexpandSnapshot(state, refiltered.snapshot, profile.kind === "event" ? expandKeyOf(col, expandWindow) : undefined);
     state = reexpanded.state;
+    // Ein Neuaufbau, der nicht fertig wird, darf den alten ctag nicht behalten: er gleicht dem Server, und kein Lauf holte das Liegengebliebene nach.
+    const markToKeep = rebuild ? { ...state, snapshot: { etags: state.snapshot.etags } } : state;
     try {
       const transport: Transport = this.deps.transportFor(account, secret);
       const fresh = await refreshCollection(transport, baseCollectionOf(col));
@@ -195,10 +198,12 @@ export class SyncService {
       });
       // Gemeldet wird beides: Handänderungen und unter Schutz stehen gebliebene Links mit Klarnamen.
       const handEdited = applyResult.plans.flatMap((p) => {
-        const keys = [...new Set([...(p.op === "update" ? p.handEdited : []), ...((p.op === "update" || p.op === "skip" ? p.linkKept : undefined) ?? [])])];
+        const keys = [...new Set([...(p.op === "update" ? p.handEdited : p.op === "delete" ? p.handEdited ?? [] : []), ...((p.op === "update" || p.op === "skip" ? p.linkKept : undefined) ?? [])])];
         return keys.length > 0 ? [{ path: p.path, keys }] : [];
       });
-      if (rebuild) {
+      // Was ein gescheiterter Neuaufbau liegen ließ, holt dieser Lauf mit derselben Schonregel nach.
+      const open = new Set(state.rebuildOpen ?? []);
+      if (rebuild || open.size > 0) {
         // Eine von Hand geänderte Notiz bleibt, wie sie ist (der Abgleich im Alltag überschreibt sie, ein Neuaufbau über den ganzen Bestand tut es nicht); sie steht in `handEdited` und wird gemeldet.
         applyResult.plans.forEach((pl, k) => {
           const hp = applyResult.origin.get(pl);
@@ -207,6 +212,7 @@ export class SyncService {
           const was = applyResult.movedFrom.get(pl) ?? rid;
           const before = hp === undefined ? undefined : state.objects[hp]?.notes[was];
           // Nur mit echtem Vergleichsstand überspringen: ohne ihn (weiteres Gerät, frische Adoption) behält der Plan die Handwerte ohnehin und füllt den Rest.
+          if (!rebuild && (hp === undefined || !open.has(hp))) return;
           if (pl.op === "update" && pl.handEdited.length > 0 && before !== undefined && before.hash !== "") {
             applyResult.plans[k] = { op: "skip", path: pl.path, uid: pl.uid, reason: "unchanged" }; applyResult.counts.updated--; applyResult.counts.skipped++;
             // Die Notiz bleibt alt, also bleibt auch IHR Stand (written, hash) alt: sonst hielte der Zustand den neuen Stand und jedes Feld sähe beim Zurückschreiben wie eine Handänderung aus.
@@ -217,7 +223,7 @@ export class SyncService {
         });
       }
       // Solange ein Objekt wartet, rückt der Stand der Sammlung nicht vor: sonst meldete der nächste Lauf „unverändert“ und das Wartende bliebe für immer unsichtbar.
-      if (held) applyResult.state = keepCollectionMark(applyResult.state, state);
+      if (held) applyResult.state = keepCollectionMark(applyResult.state, markToKeep);
       applyResult.errors.push(...prot.errors);
       applyResult.counts.errors += prot.errors.length;
       if (state.filtered?.length) applyResult.counts.filtered = state.filtered.length;
@@ -246,7 +252,7 @@ export class SyncService {
       }
       // Was nicht geschrieben wurde, gilt nicht als erledigt: alter Stand samt etag, ctag und syncToken rücken nicht vor, die Zähler nennen nur Geschriebenes.
       if (failed.length > 0) {
-        let next = keepCollectionMark(applyResult.state, state);
+        let next = keepCollectionMark(applyResult.state, markToKeep);
         next = keepFailed(next, state, prevSnapshot.etags, applyResult, new Set(failed));
         for (const plan of failed) {
           if (plan.op === "create") applyResult.counts.created--;
@@ -257,6 +263,16 @@ export class SyncService {
         }
         applyResult.state = next;
       }
+      // Offen bleibt, was in diesem Lauf wieder scheiterte; was der Lauf nicht geholt hat, bleibt stehen.
+      const failedObjects = new Set([...failed].map((p) => applyResult.origin.get(p)).filter((h): h is string => h !== undefined));
+      const delivered = new Set(applyResult.origin.values());
+      // Beim Neuaufbau zählt auch, was auf den Pseudonymizer wartet oder an ihm scheitert: sonst schriebe der nächste Lauf es ohne Schonregel.
+      const unwritten = rebuild ? [...prot.waiting, ...prot.errors].map((w) => hrefPath(w.href)).filter((h) => applyResult.state.objects[h] !== undefined) : [];
+      const stillOpen = [...new Set([...(rebuild ? [] : [...open].filter((h) => !delivered.has(h) && applyResult.state.objects[h] !== undefined)), ...[...failedObjects].filter((h) => rebuild || open.has(h)), ...unwritten])];
+      const { rebuildOpen: _o, ...done } = applyResult.state;
+      // Ohne ETag im Stand fiele eine Löschung am Server nicht auf; „*“ gleicht keinem und hält das Objekt bekannt.
+      const marked = Object.fromEntries(stillOpen.filter((h) => done.snapshot.etags[h] === undefined).map((h) => [h, "*"]));
+      applyResult.state = stillOpen.length > 0 ? { ...done, rebuildOpen: stillOpen, snapshot: { ...done.snapshot, etags: { ...done.snapshot.etags, ...marked } } } : done;
       const errorStr = errorStringOf(applyResult.errors, execErrors);
       const runOk = applyResult.errors.length === 0 && execErrors.length === 0;
       const composition = profile.kind === "event" ? countEventComposition(applyResult.state) : undefined;

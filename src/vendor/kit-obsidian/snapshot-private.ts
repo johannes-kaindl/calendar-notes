@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/obsidian/snapshot-private.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/obsidian/snapshot-private.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Klartext, der nicht in Obsidians Fenster-Abzug geraten darf (Welle 48). Obsidian schreibt beim Fokusverlust und beim Beenden das sichtbare Fenster unverschlüsselt nach `<Profil>/snapshots/`,
 // außerhalb des Vaults. Am Text kopiert es nur das Licht-DOM: Elemente samt Attributen, Textknoten, bei `input` (und ab 1.16 bei `textarea`) den Wert. **Nicht kopiert** werden Shadow Roots
 // (gemessen 1.15.1 und 1.16.1 in Zweitinstanzen mit Gegenprobe; 1.16.1 ersetzt Elemente mit Shadow Root durch einen leeren Platzhalter).

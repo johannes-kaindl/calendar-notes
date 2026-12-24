@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/obsidian/line-list-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/obsidian/line-list-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/line-list-setting.ts
 //
 // Zeilenliste für Muster und Ausschlüsse (Welle 42, Einstellungs-Angleichung K1): ein Eintrag je Zeile, volle Breite, Prüfhinweis je Zeile und „trifft derzeit N“. Vorher sieben Eigenbauten

@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmVal, MappingProfile } from "./profile";
 import { toFrontmatter, type ManagedValues } from "./fields";
 import { mergeBody, userContent } from "./body";
 import { managedHash, fmEquals } from "./hash";
-import { keepUserLinks, losesUserLink, wikilinkDisplayText } from "../../../../kit/frontmatter";
+import { keepUserLinks, losesUserLink } from "../../../../kit/frontmatter";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
 import { eventStatusValue, nextEventStatus } from "./event-status";
 import { fmKeyFor } from "./profile";
@@ -13,14 +13,24 @@ export interface ExistingNote {
   path: string;
   frontmatter: Record<string, unknown>;
   body: string;
+  /** Der Rohtext beim Einlesen (mit Frontmatter); vor dem Papierkorb wird gegen ihn verglichen. */
+  raw?: string;
 }
 
 export type NotePlan =
   | { op: "create"; path: string; uid: string; recurrenceId?: string; frontmatter: Record<string, FmVal>; body: string; written: Record<string, FmVal>; hash: string }
-  | { op: "update"; path: string; uid: string; recurrenceId?: string; set: Record<string, FmVal>; unset: string[]; body?: string; written: Record<string, FmVal>; hash: string; handEdited: string[]; linkKept?: string[] }
+  | { op: "update"; path: string; uid: string; recurrenceId?: string; set: Record<string, FmVal>; unset: string[]; body?: string; written: Record<string, FmVal>; hash: string; handEdited: string[]; linkKept?: string[];
+      /** Der Block der Zone: der Schreibweg mischt ihn in den Text, der im Augenblick des Schreibens in der Notiz steht (`body` zeigt nur die Vorschau). */
+      zone?: string;
+      /** Die Werte der Felder aus `set`/`unset`, wie sie beim Einlesen dastanden. Steht im Augenblick des Schreibens etwas anderes da, wird nichts geschrieben. */
+      seen?: Record<string, unknown> }
   | { op: "skip"; path: string; uid: string; recurrenceId?: string; reason: "unchanged" | "already-archived" | "already-deleted"; written?: Record<string, FmVal>; hash?: string; linkKept?: string[] }
   | { op: "archive"; path: string; uid: string; set: Record<string, FmVal> }
-  | { op: "delete"; path: string; uid: string; mode: "trash" | "mark"; set?: Record<string, FmVal> };
+  | { op: "delete"; path: string; uid: string; mode: "trash" | "mark"; set?: Record<string, FmVal>;
+      /** Nur `mark`: geschriebene Felder, die von Hand geändert oder geleert sind; sie werden gemeldet. */
+      handEdited?: string[];
+      /** Nur `trash`: die Notiz, auf der die Entscheidung beruht. Ist sie inzwischen anders, wird sie nicht weggelegt. */
+      read?: ExistingNote };
 
 export interface UpsertInput {
   profile: MappingProfile;
@@ -133,14 +143,16 @@ export function planUpsert(i: UpsertInput): NotePlan {
   const linkKept = i.shielded ? [...new Set([...Object.keys(set), ...unset])].filter((k) => {
     if (effUnset.includes(k)) return false;
     const own = [i.prevWritten?.[k], set[k]].flat();
-    return [Object.hasOwn(effSet, k) ? effSet[k] : fm[k]].flat().some((v) => typeof v === "string" && wikilinkDisplayText(v) !== v && !own.includes(v) && findPlaceholders(v.split("|")[0]!).length === 0);
+    // Jeder Link einzeln, auch mitten im Text; geprueft wird sein Ziel (vor dem Anzeigetext).
+    return [Object.hasOwn(effSet, k) ? effSet[k] : fm[k]].flat().some((v) => typeof v === "string" && !own.includes(v) && (v.match(/\[\[[^[\]\n]*\]\]/g) ?? []).some((link) => findPlaceholders(link.slice(2, -2).split("|")[0]!).length === 0));
   }) : [];
   const reported = linkKept.length > 0 ? { linkKept } : {};
   if (Object.keys(effSet).length === 0 && effUnset.length === 0 && !bodyChanged && kept.length === 0) {
     // Auch ein skip trägt den Stand: die Notiz gleicht dem Server, also gilt dieser als geschrieben (auch wenn ein anderes Gerät sie geschrieben hat).
     return { op: "skip", path: i.existing.path, uid: i.uid, ...rid, reason: "unchanged", written, hash, ...reported };
   }
-  return { op: "update", path: i.existing.path, uid: i.uid, ...rid, set: effSet, unset: effUnset, ...(bodyChanged ? { body: newBody } : {}), written, hash, handEdited, ...reported };
+  return { op: "update", path: i.existing.path, uid: i.uid, ...rid, set: effSet, unset: effUnset, ...(bodyChanged ? { body: newBody, zone: i.block } : {}), written, hash, handEdited, ...reported,
+    seen: Object.fromEntries([...Object.keys(effSet), ...effUnset].map((k) => [k, fm[k]])) };
 }
 
 function uidOf(p: MappingProfile, n: ExistingNote): string {
@@ -167,14 +179,22 @@ function ownFields(p: MappingProfile, fm: Record<string, unknown>, written: Reco
   });
 }
 
+/** Was der Abgleich geschrieben hat und die Notiz nicht mehr so trägt: von Hand geändert oder geleert. */
+function changedByHand(p: MappingProfile, fm: Record<string, unknown>, written: Record<string, FmVal>): string[] {
+  const system = new Set([p.uidField, p.sourceField, p.etagField, p.stateField, p.recurrenceIdField]);
+  if (p.kind === "event" && p.eventStatusMap) system.add(fmKeyFor(p, "status") ?? "");
+  return Object.entries(written).filter(([k, v]) => !system.has(k) && isFilled(v) && !fmEquals(fm[k], keepUserLinks(fm[k], v))).map(([k]) => k);
+}
+
 /** `written`: der zuletzt geschriebene Stand dieser Notiz. Eine Notiz mit eigenem Inhalt (Text, Felder) oder mit Kopien gleicher Kennung wird nur markiert, nie weggelegt. */
 export function planRemoval(profile: MappingProfile, existing: ExistingNote, opts: { hasBacklinks: boolean; hasCopies?: boolean; written?: Record<string, FmVal> }): NotePlan {
   const uid = uidOf(profile, existing);
   if (existing.frontmatter[profile.stateField] === "deleted") return { op: "skip", path: existing.path, uid, reason: "already-deleted" };
-  if (opts.hasBacklinks || opts.hasCopies || userContent(existing.body) !== "" || (opts.written !== undefined && ownFields(profile, existing.frontmatter, opts.written))) {
-    return { op: "delete", path: existing.path, uid, mode: "mark", set: { [profile.stateField]: "deleted" } };
+  const handEdited = opts.written === undefined ? [] : changedByHand(profile, existing.frontmatter, opts.written);
+  if (opts.hasBacklinks || opts.hasCopies || handEdited.length > 0 || userContent(existing.body) !== "" || (opts.written !== undefined && ownFields(profile, existing.frontmatter, opts.written))) {
+    return { op: "delete", path: existing.path, uid, mode: "mark", set: { [profile.stateField]: "deleted" }, ...(handEdited.length > 0 ? { handEdited } : {}) };
   }
-  return { op: "delete", path: existing.path, uid, mode: "trash" };
+  return { op: "delete", path: existing.path, uid, mode: "trash", read: existing };
 }
 
 export function planArchive(profile: MappingProfile, existing: ExistingNote): NotePlan {

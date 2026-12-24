@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { fmKeyFor, type FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
 import { frontmatterList, keepUserLinks, wikilinkDate, wikilinkPlainText } from "../../../../kit/frontmatter";
@@ -47,13 +47,16 @@ function unlinked(values: string[], written: FmVal | undefined): string[] {
 }
 
 const DATE_FIELDS = new Set(["start", "end", "due", "bday"]);
-const UNSENDABLE = "the value cannot be sent: a link without a date, an empty link or a list where one value belongs";
+const UNSENDABLE = "the value cannot be sent: a link without a date, an empty link, a nested value or a list where one value belongs";
+
+/** Eine Abbildung (YAML-Objekt) ist kein Wert, den der Server führen kann. */
+const isObject = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Der Notizwert eines einwertigen Felds, wie er zum Server darf: nie mit eckigen Klammern. `undefined`: nicht sendbar (Datumsfeld mit Link ohne Datum, leerer Link,
  *  mehrere Werte), das Feld wird übersprungen, statt den Serverwert zu löschen. */
 function sendable(value: unknown, field: string, written: FmVal | undefined): unknown {
   if (Array.isArray(value)) return value.length === 0 ? null : value.length === 1 ? sendable(value[0], field, written) : undefined;
-  if (typeof value !== "string") return value;
+  if (typeof value !== "string") return isObject(value) ? undefined : value;
   if (DATE_FIELDS.has(field)) {
     const date = wikilinkDate(value) ?? undefined;
     return date !== value && date?.startsWith("--") && field !== "bday" ? undefined : date;
@@ -186,7 +189,8 @@ function planTodoHandEdits(ctx: CommandContext, frontmatter: Record<string, unkn
         const categories = unlinked(whole, prevWritten[fmKey]).map(wikilinkPlainText).filter((c) => c !== "");
         // Geleert wird nur, was in der Notiz leer ist: ein leerer Link oder ein einzelnes Komma löscht nichts.
         const emptied = raw === undefined || raw === null || raw === "" || (Array.isArray(raw) && raw.every((c) => c === null || c === ""));
-        if (categories.length === 0 && !emptied) skipped.push({ key: fmKey, reason: UNSENDABLE });
+        const unsendable = [raw].flat().some(isObject) || (categories.length === 0 && !emptied);
+        if (unsendable) skipped.push({ key: fmKey, reason: UNSENDABLE });
         else mutations.push({ kind: "categories", categories });
         break;
       }

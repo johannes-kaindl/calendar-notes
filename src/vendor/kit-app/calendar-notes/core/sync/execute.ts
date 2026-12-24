@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { CommandPlan } from "../commands/types";
 import { deleteObject, getObject, headEtag, putObject } from "../dav/client";
 import { DavError } from "../dav/types";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — yaml_lite: flache Skalare + einfache Listen. Kein obsidian-Import.
 //
 // Gehoben aus vault-rag/src/frontmatter.ts (Serialisier-/Parse-Pfad); die smart-apply-
@@ -484,7 +484,8 @@ export function assertParseable(fm: { data: Record<string, FmValue>; order: stri
   }
 }
 
-const isLinkValue = (v: unknown): v is string => typeof v === "string" && wikilinkDisplayText(v) !== v;
+/** Ein Wert mit mindestens einem Wikilink, ganz oder mitten im Text. */
+const isLinkValue = (v: unknown): boolean => typeof v === "string" && wikilinkPlainText(v) !== v;
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : [v]);
 
 /** Für einen Spiegel, der Notizfelder aus einer Quelle schreibt: `incoming`, in den die von Hand gesetzten Links aus `current` (Stand der Notiz) eingesetzt sind.
@@ -492,15 +493,18 @@ const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : [v]);
  *  einseitig: ein Link der Quelle (neues Ziel, erstmals verlinkt) kommt durch, und ein Link aus `previous` (den der Spiegel selbst geschrieben hat) folgt der
  *  Quelle auch auf Klartext. Ein Einzelwert der Quelle bekommt keinen Link aus einer Liste.
  *
+ *  Das gilt auch für einen Link mitten im Text: verglichen wird der Text, wie er zur Quelle geht (`wikilinkPlainText`).
+ *
+ *  keepUserLinks("bei [[Klinik]] Nord", "bei Klinik Nord")            // → "bei [[Klinik]] Nord"
  *  keepUserLinks("[[Orga/Klinik|Klinik]]", "Klinik")                  // → "[[Orga/Klinik|Klinik]]"
  *  keepUserLinks("[[Klinik]]", "Klinik", "[[Klinik]]")                // → "Klinik"
  *  keepUserLinks("[[Team]]", ["Team", "Chor"])                        // → ["[[Team]]", "Chor"] */
 export function keepUserLinks<T>(current: unknown, incoming: T, previous?: unknown): T {
   const own = new Set(asList(previous));
-  const user = asList(current).filter((v): v is string => isLinkValue(v) && !own.has(v));
+  const user = asList(current).filter((v): v is string => typeof v === "string" && isLinkValue(v) && !own.has(v));
   const pick = (v: unknown): unknown => {
     if (typeof v !== "string" || isLinkValue(v)) return v;
-    const at = user.findIndex((link) => valueEquals(link, v, { linkAware: true }));
+    const at = user.findIndex((link) => wikilinkPlainText(link).trim() === v.trim());
     return at < 0 ? v : user.splice(at, 1)[0];
   };
   if (Array.isArray(incoming)) return incoming.map(pick) as T;

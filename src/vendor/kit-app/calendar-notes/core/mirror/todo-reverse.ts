@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/mirror/todo-reverse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/todo-reverse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { VtodoStatus } from "../ical";
 import type { MappingProfile } from "./profile";
 import { statusValue, priorityValue } from "./todo-values";

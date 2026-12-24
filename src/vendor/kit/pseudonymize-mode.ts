@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/pure/pseudonymize-mode.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/pure/pseudonymize-mode.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Der Schalter eines Verbrauchers der Pseudonymisierungs-API: Aus, Wenn verfügbar, Verlangt. Rein, damit auch `core/` eines Plugins ihn prüfen kann, ohne die obsidian-Schicht zu importieren;
  *  der Kit-Aufruf (`obsidian/pseudonymizer-call.ts`) reicht Typ und Liste weiter. */
 export type PseudonymizeMode = "off" | "if-available" | "required";

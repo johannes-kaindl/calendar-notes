@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { NotePlan } from "../mirror/plan";
 import type { CollectionState } from "../state/collection-state";
 
@@ -19,7 +19,7 @@ export function keepFailed(
   next: CollectionState,
   prev: CollectionState,
   prevEtags: Record<string, string>,
-  applied: { plans: NotePlan[]; origin: Map<NotePlan, string> },
+  applied: { plans: NotePlan[]; origin: Map<NotePlan, string>; movedFrom?: Map<NotePlan, string> },
   failed: ReadonlySet<NotePlan>,
 ): CollectionState {
   const objects = { ...next.objects };
@@ -36,6 +36,14 @@ export function keepFailed(
       if (!bad && !(plan.op === "delete" && plan.mode === "trash")) continue;
       // Ein gescheitertes Entfernen eines Vorkommens: sein Eintrag ist schon gestrichen und kommt aus dem alten Stand zurück.
       if (bad) for (const [rid, n] of Object.entries(before?.notes ?? {})) if (n.path === plan.path) notes[rid] = n;
+      // Ein gescheitertes Umziehen eines Vorkommens: im alten Stand steht es unter der alten Kennung und vielleicht unter einem anderen Pfad.
+      const was = bad ? applied.movedFrom?.get(plan) : undefined;
+      const moved = was === undefined ? undefined : before?.notes[was];
+      if (was !== undefined && moved) {
+        delete notes[("recurrenceId" in plan ? plan.recurrenceId : undefined) ?? ""];
+        notes[was] = moved;
+        continue;
+      }
       for (const [rid, n] of Object.entries(notes)) {
         if (n.path !== plan.path) continue;
         const old = before?.notes[rid];

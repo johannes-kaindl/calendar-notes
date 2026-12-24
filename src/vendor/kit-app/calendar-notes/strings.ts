@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.4, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -437,7 +437,7 @@ export const EN: Record<string, string> = {
   "preview.close": "Close",
   "preview.execute": "Run now",
   "preview.handEdited": "{0} note(s) with hand edits found.",
-  "preview.handEdited.hint": "These fields differ from the server and are not overwritten right now (after linking existing notes the note wins). Send the note's value to the server with “Write hand edits to the server”, or edit the note to take the server's value. In a pseudonymising collection, a link you set yourself that still carries a name is kept and listed here too.",
+  "preview.handEdited.hint": "These fields differ from the server and are not overwritten right now (after linking existing notes the note wins). Send the note's value to the server with “Write hand edits to the server”, or edit the note to take the server's value. In a pseudonymising collection, a link you set yourself that still carries a name is kept and listed here too. A note with hand edits whose appointment is gone from the server is only marked as deleted, never moved to the trash.",
   "preview.handEdited.item": "{0}: {1}",
   "preview.handEdited.more": "… and {0} more",
   "preview.heading": "{0} change(s)",
@@ -892,7 +892,7 @@ export const DE: Record<string, string> = {
   "preview.close": "Schließen",
   "preview.execute": "Jetzt ausführen",
   "preview.handEdited": "{0} Notiz(en) mit Hand-Edits gefunden.",
-  "preview.handEdited.hint": "Diese Felder weichen vom Server ab und werden jetzt nicht überschrieben (nach dem Verknüpfen bestehender Notizen gewinnt die Notiz). Den Wert der Notiz schreibt „Handänderungen auf den Server übertragen“ zum Server; den Wert des Servers übernimmst du, indem du die Notiz änderst. In einer pseudonymisierenden Sammlung steht hier auch ein selbst gesetzter Link, der noch einen Klarnamen trägt; er bleibt stehen.",
+  "preview.handEdited.hint": "Diese Felder weichen vom Server ab und werden jetzt nicht überschrieben (nach dem Verknüpfen bestehender Notizen gewinnt die Notiz). Den Wert der Notiz schreibt „Handänderungen auf den Server übertragen“ zum Server; den Wert des Servers übernimmst du, indem du die Notiz änderst. In einer pseudonymisierenden Sammlung steht hier auch ein selbst gesetzter Link, der noch einen Klarnamen trägt; er bleibt stehen. Eine von Hand geänderte Notiz, deren Termin es auf dem Server nicht mehr gibt, wird nur als gelöscht markiert und nie in den Papierkorb gelegt.",
   "preview.handEdited.item": "{0}: {1}",
   "preview.handEdited.more": "… und {0} weitere",
   "preview.heading": "{0} Änderung(en)",
