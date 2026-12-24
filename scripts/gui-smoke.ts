@@ -136,6 +136,7 @@ const PUNKT = {
   P13: "P13 API-Lesen (events/contacts/commandTools==commands, tools() = sechs Werkzeuge mit writes)",
   P14: "P14 contact.clear-title und contact.clear-note entfernen TITLE und NOTE am Server, set-title mit leerem Wert wird abgewiesen",
   P15: "P15 event.create mit notePath bindet die vorhandene Notiz (keine zweite), alarms stehen als VALARM auf dem Server, eine zweite Ausfuehrung wird abgewiesen",
+  P16: "P16 Weiteres Gerät (kein state/): Handeinträge bleiben beim ersten Abgleich, ein nie geschriebenes Feld auch beim nächsten Serverstand",
   P20: "P20 Aufgaben-Sammlung erkannt und aktivierbar",
   P21: "P21 Aufgaben-Profil automatisch zugewiesen",
   P22: "P22 Sync legt Notiz fuer die offene Aufgabe an",
@@ -170,7 +171,7 @@ type PunktName = (typeof PUNKT)[PunktId];
 
 const GRUND: PunktId[] = ["P0", "P1", "P2b", "P2a", "P2", "P2c"];
 const SOLL_JE_ABSCHNITT: Record<Section, readonly PunktId[]> = {
-  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15"],
+  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16"],
   pallas: [...GRUND, "P3", "P3b"],
   pseudonymize: ["P0", "P1", "P2b", "P2a", "P2", "P2c", "PS_A1", "PS_A2", "PS_B1", "PS_B2", "PS_C1", "PS_C2", "PS_D1", "PS_D2", "PS_E2", "PS_E1", "PS_F3", "PS_F1", "PS_F2", "PS_G1", "PS_G2", "PS_G3"],
   todo: [...GRUND, "P21", "P20", "P22", "P23", "P24", "P25", "P26", "P30", "P27", "P28", "P29"],
@@ -1248,6 +1249,46 @@ async function checkP12(cdp: Cdp, radicale: RunningServer, source: string, befor
   const ok = result.planOk && result.execOk && serverRestored && !!fmRestored;
   record("P12", ok,
     `plan=${result.planOk} exec=${result.execOk}${result.execError ? ` (${result.execError})` : ""}, Server-GET restored=${serverRestored} (HTTP ${get.status}), Frontmatter restored=${!!fmRestored}`,
+  );
+}
+
+/** P16: ein weiteres Gerät hat die Notizen (Vault-Sync) und `data.json`, aber keinen Stand unter `state/`. Nachgestellt durch Löschen der Stand-Dateien und
+ *  Verwerfen von ctag/syncToken (alle Objekte kommen erneut, der ungünstigste Fall). Danach ein neuer Serverstand: das nie geschriebene Feld muss bleiben. */
+async function checkP16(cdp: Cdp, radicale: RunningServer): Promise<void> {
+  const vorher = await cdp.evaluate<string | null>(`
+    const f = app.vault.getMarkdownFiles().find((x) => app.metadataCache.getFileCache(x)?.frontmatter?.["dav_uid"] === "c3-1@test");
+    if (!f) return null;
+    await app.fileManager.processFrontMatter(f, (fm) => { fm["email"] = "hand@example.test"; fm["job_title"] = "von Hand"; });
+    return f.path;
+  `);
+  if (!vorher) return unmeasured("P16", "Vorbedingung: keine Notiz zu c3-1@test (P4b nicht gelaufen)");
+  const lese = async (): Promise<{ email: string; job: string; url: string }> =>
+    cdp.evaluate(`
+      const f = app.vault.getFileByPath(${JSON.stringify(vorher)});
+      const fm = app.metadataCache.getFileCache(f)?.frontmatter ?? {};
+      return { email: String(fm["email"] ?? ""), job: String(fm["job_title"] ?? ""), url: String(fm["website"] ?? "") };
+    `);
+  await pollUntil<boolean>(cdp, `return app.metadataCache.getFileCache(app.vault.getFileByPath(${JSON.stringify(vorher)}))?.frontmatter?.["email"] === "hand@example.test" || null;`, 5_000, 200);
+  const erster = await cdp.evaluate<{ ok: boolean; handEdited: boolean }>(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    const dir = plugin.manifest.dir + "/state";
+    for (const f of (await app.vault.adapter.list(dir)).files) await app.vault.adapter.remove(f);
+    plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map(({ ctag: _c, syncToken: _s, ...rest }) => rest) };
+    await plugin.saveSettings();
+    const r = await plugin.service.runAll();
+    return { ok: r.collections.every((c) => c.ok), handEdited: r.collections.some((c) => c.handEdited.some((h) => h.path === ${JSON.stringify(vorher)})) };
+  `);
+  await new Promise((r) => setTimeout(r, 1000));
+  const a = await lese();
+  const server = await davGet(radicale, "test/kontakte/c3-1.vcf");
+  const geaendert = server.body.replace(/^URL:.*$/m, "URL:https://neu.example.test");
+  const status = await davPut(radicale, "test/kontakte/c3-1.vcf", geaendert, "text/vcard; charset=utf-8");
+  await cdp.evaluate(`await app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].service.runAll(); return true;`);
+  const zweitesOk = await pollUntil<boolean>(cdp, `return String(app.metadataCache.getFileCache(app.vault.getFileByPath(${JSON.stringify(vorher)}))?.frontmatter?.["website"] ?? "").includes("neu.example") || null;`, 5_000, 200);
+  const b = await lese();
+  const ok = erster.ok && erster.handEdited && a.email === "hand@example.test" && a.job === "von Hand" && status >= 200 && status < 300 && !!zweitesOk && b.job === "von Hand";
+  record("P16", ok,
+    `1. Lauf: ok=${erster.ok} handEdited=${erster.handEdited} email=${a.email} job_title=${a.job}; 2. Serverstand (PUT ${status}, angekommen=${!!zweitesOk}): job_title=${b.job} email=${b.email}`,
   );
 }
 
@@ -2631,6 +2672,7 @@ async function main(): Promise<void> {
       await checkP13(cdp);
       await checkP14(cdp, radicale, `${ACCOUNT_ID}/${discovery.addressbookId}`);
       await checkP15(cdp, radicale, discovery.calendarId);
+      await checkP16(cdp, radicale);
     }
 
     if (focus) await checkP8(port, vault);
