@@ -147,6 +147,13 @@ Die Einstellung gilt für Objekte, die ab dann eintreffen. Bestehende Notizen zi
 - Ein Geburtsdatum steht nicht in pseudonymisierten Notizen. Es bleibt in der gespeicherten Kopie des Plugins, damit ein Zurückschreiben es beim Anbieter nicht löscht.
 - Was die Erkennung nicht findet, bleibt stehen (etwa ein einzelner Ortsname); prüfe, was dir wichtig ist.
 
+Bekannte Grenzen, wenn du einen pseudonymisierten Termin oder Kontakt aus Obsidian änderst:
+
+- Klebt hinter einem Platzhalter noch etwas (`Person_…s`), wird er nicht erkannt und geht so zum Server. Lass hinter einem Platzhalter ein Leerzeichen.
+- **Teilnehmer entfernen** entfernt niemanden, meldet es aber, **Teilnehmer hinzufügen** kann jemanden doppelt eintragen, und die Antwort auf eine Einladung scheitert. Ändere Teilnehmende bei deinem Anbieter.
+- Ganztägige Termine und Kontakte mit Geburtstag lassen sich nicht ändern: Es wird nichts gesendet, und eine Meldung sagt das.
+- Namen, Anschriften und Nummern gehen in der Schreibweise zurück, die der Pseudonymizer gespeichert hat; sie kann von der deines Anbieters abweichen.
+
 ### Ordner für neue Notizen
 
 Der Ordner eines Profils (oder **Abweichender Zielordner** einer Sammlung) nimmt Platzhalter: `{year}` (Termine und Aufgaben), `{fn}`, `{family}`, `{given}`, `{org}` (Kontakte) und die übrigen Platzhalter des Dateinamens, etwa `Contacts/{fn}` oder `Events/{year}`. Ein Termin- oder Aufgaben-Profil kann neue Notizen auch nach Status sortieren, mit `"statusFolders": { "geplant": "1_geplant", "abgesagt": "9_abgesagt" }` in seinem JSON; die Schlüssel sind die Werte des Statusfelds in deinen Notizen, ein unbekannter Status bleibt im Ordner. Beides gilt nur für neue Notizen: Vorhandene ziehen nicht um.

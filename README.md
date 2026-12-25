@@ -145,6 +145,13 @@ The setting applies to items that arrive from then on. To bring existing notes i
 - A birthday is not shown in pseudonymized notes. It stays in the plugin's stored copy, so that writing back does not delete it at the provider.
 - Parts the recognition does not find stay as they are (for example a lone place name); check what matters to you.
 
+Known limits when you change a pseudonymized event or contact from Obsidian:
+
+- A placeholder with something stuck directly behind it (`Person_…s`) is not recognized and is sent to the server as it is. Keep a space behind a placeholder.
+- **Remove attendee** removes nobody although it says so, **Add attendee** can enter a person twice, and answering an invitation fails. Change attendees at your provider.
+- All-day events and contacts with a birthday cannot be changed: nothing is sent, and a message says so.
+- Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored, which can differ from the one your provider had.
+
 ### Folders for new notes
 
 The folder of a profile (or **Different target folder** of a collection) takes placeholders: `{year}` (events and tasks), `{fn}`, `{family}`, `{given}`, `{org}` (contacts) and the other file name placeholders, for example `Contacts/{fn}` or `Events/{year}`. An event or task profile can also sort new notes by status with `"statusFolders": { "planned": "1_planned", "cancelled": "9_cancelled" }` in its JSON; the keys are the values of the status field in your notes, an unknown status stays in the folder. Both apply to new notes only: existing notes do not move.
