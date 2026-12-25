@@ -148,6 +148,8 @@ The setting applies to items that arrive from then on. To bring existing notes i
 
 Known limits with pseudonymized events and contacts:
 
+- **Changing the note text of a contact can cut it off.** If the text contains a name or postal address with a comma, the first change still arrives complete, but in Obsidian the text then ends at that comma. If you send it a second time, the rest is lost at the provider too. This affects address books in vCard 3.0. Until this is fixed, change such note texts at the provider. Changing other fields of the contact is safe, and so are events.
+- A company or category that you fill with a placeholder arrives split in two if the value behind it contains a comma or semicolon (`Muster, Anna`).
 - Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored first. If a value appears in several spellings, all of them arrive in that one: a meeting ID written once with and once without spaces, for example. A phone number in brackets can lose a bracket.
 - When a known name, address or number runs across a line break, it can reach the server in one line after a change. `_Name_` arrives as `*Name*`.
 - Names inside code (single backticks or a code block) stay readable, in the note too. A line that starts with three backticks or `~~~` and has no closing line turns the rest of a description into a code block.
@@ -220,7 +222,7 @@ $ obsidian calendar-notes:events collection=col-off format=json
 - **With one note per occurrence:** the series note keeps the rule and carries no start, each occurrence note links to it in `series`. Past occurrences are archived; an excluded one (EXDATE, shortened series) is removed, or only marked as deleted if you added text or properties or edited a value. An occurrence that moves to another time on the same day keeps its note. Turning the switch off archives the occurrence notes. Commands run on the series note, not on an occurrence note. Series that repeat more often than daily, or with more than 1000 occurrences in the window, stay one note.
 - **Import filters only keep new notes from being created.** Notes that already exist stay and are still synced; nothing is deleted or archived because of a filter.
 - **On mobile, the secret is per device** — there is no cross-device credential sync, by design (see [Security](#security--privacy)).
-- **Calendars sync within a time window** (90 days back / 365 days ahead by default); events outside it are archived, not deleted, and reappear if the window is widened. A series that repeats several times a day, or lists its dates as periods, is archived when it is deleted on the server; its note does not go to the trash.
+- **Calendars sync within a time window** (90 days back / 365 days ahead by default); events outside it are archived, not deleted, and reappear if the window is widened. A series that repeats several times a day, or lists its dates as periods, is archived when it is deleted on the server; its note does not go to the trash. If the server stores an entry under a new address (URL) and cannot deliver its content during that sync, the note can go to the trash although the entry still exists. The entry on the server is not touched; **Rebuild a collection from the server…** creates the note again.
 - **Not yet verified against mailbox.org or Nextcloud live** — the plugin follows the same standards those servers implement and has been tested end-to-end against Radicale; report a live mismatch as an issue.
 
 ## Development

@@ -20,10 +20,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Known limits
 
-A series that repeats several times a day, or lists its dates as periods, is archived when it is deleted on the server; its note does not go to the trash.
+- A series that repeats several times a day, or lists its dates as periods, is archived when it is deleted on the server; its note does not go to the trash.
+- If the server stores an entry under a new address (URL) and cannot deliver its content during that sync, the note can go to the trash although the entry still exists. The entry on the server is not touched; **Rebuild a collection from the server…** creates the note again. Version 0.17.1 does the same.
 
 With **Pseudonymize** on:
 
+- **Changing the note text of a contact can cut it off.** If the text contains a name or postal address with a comma, the first change still arrives complete, but in Obsidian the text then ends at that comma. If you send it a second time, the rest is lost at the provider too. This affects address books in vCard 3.0. Until this is fixed, change such note texts at the provider. Changing other fields of the contact is safe, and so are events. Version 0.17.1 does the same.
+- A company or category that you fill with a placeholder arrives split in two if the value behind it contains a comma or semicolon (`Muster, Anna`).
 - Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored first. If a value appears in several spellings, all of them arrive in that one: a meeting ID written once with and once without spaces, for example. A phone number in brackets can lose a bracket.
 - When a known name, address or number runs across a line break, it can reach the server in one line after a change. `_Name_` arrives as `*Name*`.
 - Names inside code (single backticks or a code block) stay readable, in the note too. A line that starts with three backticks or `~~~` and has no closing line turns the rest of a description into a code block.
