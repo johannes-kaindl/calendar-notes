@@ -1,6 +1,6 @@
 {
   "name": "calendar-notes",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "Mirror CalDAV events and tasks and CardDAV contacts as notes; the server stays the source of truth.",
   "type": "module",
   "scripts": {
