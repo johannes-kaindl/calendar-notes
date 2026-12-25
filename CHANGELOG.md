@@ -22,12 +22,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 With **Pseudonymize** on:
 
-- A placeholder with something stuck directly behind it (`Person_…s`) is not recognized and is sent to the server as it is.
-- “Remove attendee” removes nobody although it says so, “Add attendee” can enter a person twice, and answering an invitation fails.
-- All-day events and contacts with a birthday cannot be changed; nothing is sent.
-- When an all-day event drops out of the sync range (90 days back by default), its note goes to the trash instead of being archived. Notes with text of your own stay, but are marked as deleted. The event on the server is not touched.
-- A repeating event with a time of day whose series ends on a plain date is not stopped: a change sends a broken end date to the server.
-- Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored, which can differ from the one your provider had. A line break inside a name or address can get lost or be added.
+- Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored first. If a value appears in several spellings, all of them arrive in that one: a meeting ID written once with and once without spaces, for example. A phone number in brackets can lose a bracket.
+- When a known name, address or number runs across a line break, it can reach the server in one line after a change. `_Name_` arrives as `*Name*`.
+- Names inside code (single backticks or a code block) stay readable, in the note too. A line that starts with three backticks or `~~~` and has no closing line turns the rest of a description into a code block.
+- In the plugin's stored copy of an event, two kinds of names can stay readable although the note shows a placeholder: names after a code block at the very start of a description, and a participant's name that contains quotation marks, a caret or a line break.
+- While the form for adding or removing an attendee is open, the real address stands in its text field. Obsidian keeps an unencrypted copy of the visible window outside the vault, and the address can end up in it.
+- While the pseudonymizer is locked, an event or contact whose text contains a code that looks like a placeholder, such as a link with `mail_5f3a9c2b1d8e`, cannot be changed. Unlock it and try again.
+- **Rebuild a collection from the server…** replaces past events outside the sync range without asking. A past event with a name you were never asked about, or every past event if the pseudonymizer is locked during the rebuild, is then hidden from the command line and from tools of other plugins until you rebuild again.
 
 ## [0.17.1] — 2026-12-22
 

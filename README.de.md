@@ -149,12 +149,13 @@ Die Einstellung gilt für Objekte, die ab dann eintreffen. Bestehende Notizen zi
 
 Bekannte Grenzen bei pseudonymisierten Terminen und Kontakten:
 
-- Klebt hinter einem Platzhalter noch etwas (`Person_…s`), wird er nicht erkannt und geht so zum Server. Lass hinter einem Platzhalter ein Leerzeichen.
-- **Teilnehmer entfernen** entfernt niemanden, meldet es aber, **Teilnehmer hinzufügen** kann jemanden doppelt eintragen, und die Antwort auf eine Einladung scheitert. Ändere Teilnehmende bei deinem Anbieter.
-- Ganztägige Termine und Kontakte mit Geburtstag lassen sich nicht ändern: Es wird nichts gesendet, und eine Meldung sagt das.
-- Fällt ein ganztägiger Termin aus dem Zeitraum des Abgleichs (Vorgabe: 90 Tage zurück), landet seine Notiz im Papierkorb statt im Archiv. Notizen mit eigenem Text bleiben liegen, sind aber als gelöscht markiert. Der Termin auf dem Server bleibt unberührt.
-- Ein Serientermin mit Uhrzeit, dessen Serie an einem bloßen Datum endet, wird nicht angehalten: Eine Änderung schickt ein beschädigtes Enddatum zum Server. Ändere Serientermine mit Enddatum bei deinem Anbieter.
-- Namen, Anschriften und Nummern gehen in der Schreibweise zurück, die der Pseudonymizer gespeichert hat; sie kann von der deines Anbieters abweichen.
+- Namen, Anschriften und Nummern gehen in der Schreibweise zurück, die der Pseudonymizer zuerst gespeichert hat. Steht ein Wert in mehreren Schreibweisen da, kommen alle in dieser einen an, etwa eine Meeting-ID einmal mit und einmal ohne Leerzeichen. Eine Telefonnummer in Klammern kann eine Klammer verlieren.
+- Läuft ein bekannter Name, eine Anschrift oder eine Nummer über einen Zeilenumbruch, kann der Wert nach einer Änderung in einer Zeile beim Server ankommen. `_Name_` kommt als `*Name*` an.
+- Namen in Code (einfache Backticks oder ein Codeblock) bleiben lesbar, auch in der Notiz. Eine Zeile, die mit drei Backticks oder `~~~` beginnt und kein Gegenstück hat, macht den Rest einer Beschreibung zum Codeblock.
+- In der gespeicherten Kopie des Plugins können zwei Arten von Namen lesbar bleiben, obwohl die Notiz einen Platzhalter zeigt: Namen hinter einem Codeblock ganz am Anfang einer Beschreibung und der Name von Teilnehmenden, wenn er Anführungszeichen, ein Zirkumflex oder einen Zeilenumbruch enthält.
+- Solange das Formular zum Hinzufügen oder Entfernen von Teilnehmenden offen ist, steht die echte Adresse im Textfeld. Obsidian legt eine unverschlüsselte Kopie des sichtbaren Fensters außerhalb des Vaults ab, darin kann die Adresse stehen.
+- Solange der Pseudonymizer gesperrt ist, lässt sich ein Termin oder Kontakt nicht ändern, wenn im Text eine Kennung steht, die einem Platzhalter ähnelt, etwa ein Link mit `mail_5f3a9c2b1d8e`. Entsperre ihn und versuche es noch einmal.
+- **Sammlung neu aus dem Server aufbauen…** ersetzt vergangene Termine außerhalb des Zeitraums ohne Rückfrage. Ein vergangener Termin mit einem Namen, zu dem du nie gefragt wurdest, oder jeder, wenn der Pseudonymizer beim Neuaufbau gesperrt ist, fehlt danach auf der Kommandozeile und in Werkzeugen anderer Plugins, bis du noch einmal neu aufbaust.
 
 ### Ordner für neue Notizen
 
