@@ -28,7 +28,7 @@ The text after the colon says what the server answered. Common cases:
 
 **Cause:** the password is not in the plugin settings but in Obsidian's keychain, per device. On a new device, or after the entry was deleted, the account has none.
 
-**Fix:** open *Settings* → *Calendar and Contact Notes* → **Accounts**, enter the password in the **Password** field of the account, then test the connection again.
+**Fix:** open *Settings* → *Calendar and Contact Notes* → **Connection**, enter the password in the **Password** field of the account, then test the connection again.
 
 ## The password was not sent
 
@@ -37,6 +37,48 @@ The text after the colon says what the server answered. Common cases:
 **Cause:** the server address starts with `http://` and the server is not this computer. By default the password does not go out unencrypted.
 
 **Fix:** use `https://` if the server offers it. If it is a server in your own home network without HTTPS, turn on **Allow unencrypted on the home network** in the account's settings; anyone on that network can then read the password.
+
+> The password was not sent to …: this server is not yet part of the account.
+
+**Cause:** your provider named a server that was not there when you set up the account. The plugin does not send the password to it on its own.
+
+**Fix:** if the server belongs to your provider, press **Test connection and find calendars** in the account's settings. Otherwise turn the collection off.
+
+## Two different passwords are stored
+
+> Account …: two different passwords are stored for it. Nothing was overwritten; enter the password again in the settings.
+
+**Fix:** open **Connection** in the settings and enter the password of this account once more.
+
+## The plugin has not started because its settings file cannot be read
+
+> Calendar and Contact Notes has not started, because its settings file cannot be read (…).
+
+**Cause:** the file `data.json` in the plugin folder is damaged, empty or only half written, for example after a full disk or an interrupted sync. The plugin leaves the file as it is, and nothing is synced in the meantime.
+
+**Fix:** restore the file from a backup or from the version history of Obsidian Sync; the plugin then starts by itself. Or press **Start over with default settings**: the damaged file is kept under another name in the plugin folder, and accounts, collections and profiles have to be set up again, on your synced devices too. The damaged file can contain passwords or tokens, so delete it when you no longer need it. The command **Check settings file** shows the notice again.
+
+> Calendar and Contact Notes: The damaged settings file could not be renamed, so nothing was changed (…).
+
+**Fix:** check whether the plugin folder is write-protected or another program holds the file, then try again.
+
+> Calendar and Contact Notes did not start completely.
+
+**Fix:** turn the plugin off and on again under *Settings* → *Community plugins*.
+
+## Settings are not saved
+
+> Calendar and Contact Notes: The settings could not be saved (…). Your latest change is lost when Obsidian closes.
+
+**Fix:** check the free disk space and whether `data.json` in the plugin folder is write-protected, then make the change again.
+
+> Calendar and Contact Notes: The settings file has been locked for a minute (…), so it is unclear whether your latest change was saved.
+
+**Fix:** find out which program holds the file, for example a backup or sync tool, and check the setting afterwards.
+
+> Calendar and Contact Notes: Settings have arrived from another device and replaced your latest change on this device.
+
+**Fix:** make the change once more.
 
 ## No collections are enabled yet
 
@@ -98,7 +140,9 @@ The text after the colon says what the server answered. Common cases:
 
 > No supported field changed — skipped: …
 
-**Cause:** editing the frontmatter of a mirrored note never writes to the server by itself, and a value you changed is replaced when the entry changes on the server. **Write hand edits to the server** sends only supported fields, and reports the others as skipped.
+> Not written to the server: ….
+
+**Cause:** editing the frontmatter of a mirrored note never writes to the server by itself, and a value you changed is replaced when the entry changes on the server. **Write hand edits to the server** sends only supported fields with a value the server accepts, and names the others in one of these messages. **Sync tasks with the server** does the same.
 
 **Fix:** run **Write hand edits to the server**, review the diff and confirm. For anything else use the change commands.
 
@@ -130,9 +174,25 @@ The text after the colon says what the server answered. Common cases:
 
 **Fix:** install and enable TaskNotes, then press the button again.
 
-## Nothing is written although the calendar changed (Pseudonymize: Required)
+## Nothing is written although the calendar changed (Pseudonymize)
 
-The collection waits for the pseudonymizer plugin: install it, set it up and unlock it, then sync again. Nothing is lost; the items stay on the server until then.
+> Entries waiting for the pseudonymizer: …. They are not up to date yet. Unlock it, start a sync yourself and answer its questions.
+
+**Cause:** with **Required** the collection waits until the pseudonymizer plugin is installed, set up and unlocked. With **If available** it waits when that plugin cannot read its own settings. In both, a name the pseudonymizer does not know yet waits for your answer, and it only asks during a sync you start yourself. After an update from version 0.18.0 or earlier, stored entries wait too until they have been read again: with **Required** all of them, with **If available** those that already carry a placeholder.
+
+**Fix:** unlock the pseudonymizer, run **Sync all collections** and answer its questions. The entries stay on the server until then. If you no longer use the pseudonymizer, set the collection to **Off**, then run **Rebuild a collection from the server…** if you want the plain text back.
+
+## The server did not deliver entries
+
+> entries the server lists but did not deliver: …. Their notes stay as they are
+
+> entries missing from the server's list, with no clear answer whether they were deleted: …. Their notes stay as they are
+
+These lines are English in a German Obsidian too.
+
+**Cause:** the server names an entry but does not send its content, or does not say whether it was deleted.
+
+**Fix:** usually nothing; the next sync asks again. If the message stays, open the entry in your provider's web interface. An entry the server refuses is not named; the plugin asks for it again with every sync.
 
 ## Nothing was sent: the text still contains a placeholder
 

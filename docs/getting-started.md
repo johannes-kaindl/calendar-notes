@@ -4,11 +4,11 @@ This walks you from the install to your first mirrored event note: an account, t
 
 ## 1. Install
 
-*Settings* → *Community plugins* → *Browse* → search for **Calendar and Contact Notes** → *Install* → *Enable*. For the other ways see the [Install section of the README](https://github.com/johannes-kaindl/calendar-notes/blob/main/README.md#install). Obsidian 1.15.1 or newer is required.
+*Settings* → *Community plugins* → *Browse* → search for **Calendar and Contact Notes** → *Install* → *Enable*. For the other ways see the [Install section of the README](https://github.com/johannes-kaindl/calendar-notes/blob/main/README.md#install). Obsidian 1.16.2 or newer is required.
 
 ## 2. Add an account
 
-Open *Settings* → *Calendar and Contact Notes* → **Accounts** and press **Add account**. Fill in:
+Open *Settings* → *Calendar and Contact Notes* → **Connection** and press **+** (*Add account*). Fill in:
 
 - **Name** — anything you like; it only tells several accounts apart.
 - **Server address** — for example `https://dav.mailbox.org/` or the address of your Nextcloud. The plugin finds the calendars underneath by itself.
@@ -29,7 +29,7 @@ Under **Actions** press **Preview: what would a sync change?**. It works out a f
 
 You should now find notes in `Events/` and `Contacts/`. Open an event note: the frontmatter carries `dav_uid`, `dav_source`, `start`, `end` and more, and the block between `%% dav:begin %%` and `%% dav:end %%` is kept in sync. Everything you write outside that block stays.
 
-From here the plugin syncs on its own every 15 minutes while Obsidian is open.
+From here the plugin syncs on its own while Obsidian is open: every 15 minutes, on the phone every 60.
 
 ## Where next
 
