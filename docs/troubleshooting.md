@@ -178,7 +178,7 @@ The text after the colon says what the server answered. Common cases:
 
 > Entries waiting for the pseudonymizer: …. They are not up to date yet. Unlock it, start a sync yourself and answer its questions.
 
-**Cause:** with **Required** the collection waits until the pseudonymizer plugin is installed, set up and unlocked. With **If available** it waits when that plugin cannot read its own settings. In both, a name the pseudonymizer does not know yet waits for your answer, and it only asks during a sync you start yourself. After an update from version 0.18.0 or earlier, stored entries wait too until they have been read again: with **Required** all of them, with **If available** those that already carry a placeholder.
+**Cause:** with **Required** the collection waits until the pseudonymizer plugin is installed, set up and unlocked. With **If available** it waits when that plugin (version 0.8.0 or later) cannot read its own settings. In both, a name the pseudonymizer does not know yet waits for your answer, and it only asks during a sync you start yourself. After an update from version 0.18.0 or earlier, stored entries wait too until they have been read again: with **Required** all of them, with **If available** those that already carry a placeholder.
 
 **Fix:** unlock the pseudonymizer, run **Sync all collections** and answer its questions. The entries stay on the server until then. If you no longer use the pseudonymizer, set the collection to **Off**, then run **Rebuild a collection from the server…** if you want the plain text back.
 

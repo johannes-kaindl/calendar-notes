@@ -21,7 +21,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The first sync after the update goes through the existing notes of each collection once, even without a connection. The collection has to be switched on, and its password has to be stored on this device. It changes only these places, also in notes you have edited by hand. A preview changes nothing.
 - If `data.json` cannot be read, for example because it is damaged or only half written, the plugin does not start and leaves the file as it is. A notice names the file and offers **Start over with default settings**, which keeps the damaged file under a new name. As soon as a readable version arrives, the plugin starts by itself.
 - If a setting could not be saved, for example because the disk is full, a notice says so.
-- With "If available", nothing is written in clear text while the pseudonymizer cannot read its own settings. The entries wait on the server.
+- With "If available", nothing is written in clear text while the pseudonymizer cannot read its own settings. The entries wait on the server. This takes pseudonymizer 0.8.0 or later.
 - The question before deleting an account says that the stored password is cleared from the keychain on this device.
 
 ### Fixed
@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Known limits
 
+- The settings say that with "If available" entries wait while the pseudonymizer cannot read its own settings. That is true with pseudonymizer 0.8.0 or later. Earlier versions start with default settings instead: entries are then usually still pseudonymized, but without your own patterns, with "Required" too. If the pseudonymizer is not ready in that state, "If available" writes plain text, while "Required" lets the entries wait.
+- With "If available", an entry from an earlier version that carries no placeholder at all is not left out of the answers of the tools and the command line. A clear name in it can still be handed out until a sync has read the entry again with the pseudonymizer ready.
+- Before a tool changes an entry, it passes the paths of the notes to the plugin that called it, for its confirmation. If a file name still carries the clear name, it stands there too.
 - If the server refuses an entry under a new address, or does not deliver it in three syncs in a row, its note can still go to the trash. The plugin keeps asking and creates the note again once the server delivers it.
 - A note whose block between the markers is damaged or there twice stays as it is until you repair it.
 - The file name of an existing note does not change. If it was made from a clear name, rename the note yourself.
