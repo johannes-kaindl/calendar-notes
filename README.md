@@ -145,11 +145,12 @@ The setting applies to items that arrive from then on. To bring existing notes i
 - A birthday is not shown in pseudonymized notes. It stays in the plugin's stored copy, so that writing back does not delete it at the provider.
 - Parts the recognition does not find stay as they are (for example a lone place name); check what matters to you.
 
-Known limits when you change a pseudonymized event or contact from Obsidian:
+Known limits with pseudonymized events and contacts:
 
 - A placeholder with something stuck directly behind it (`Person_…s`) is not recognized and is sent to the server as it is. Keep a space behind a placeholder.
 - **Remove attendee** removes nobody although it says so, **Add attendee** can enter a person twice, and answering an invitation fails. Change attendees at your provider.
 - All-day events and contacts with a birthday cannot be changed: nothing is sent, and a message says so.
+- When an all-day event drops out of the sync range (90 days back by default), its note goes to the trash instead of being archived. Notes with text of your own stay, but are marked as deleted. The event on the server is not touched.
 - A repeating event with a time of day whose series ends on a plain date is not stopped: a change sends a broken end date to the server. Change repeating events that have an end date at your provider.
 - Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored, which can differ from the one your provider had.
 

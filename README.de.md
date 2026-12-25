@@ -147,11 +147,12 @@ Die Einstellung gilt für Objekte, die ab dann eintreffen. Bestehende Notizen zi
 - Ein Geburtsdatum steht nicht in pseudonymisierten Notizen. Es bleibt in der gespeicherten Kopie des Plugins, damit ein Zurückschreiben es beim Anbieter nicht löscht.
 - Was die Erkennung nicht findet, bleibt stehen (etwa ein einzelner Ortsname); prüfe, was dir wichtig ist.
 
-Bekannte Grenzen, wenn du einen pseudonymisierten Termin oder Kontakt aus Obsidian änderst:
+Bekannte Grenzen bei pseudonymisierten Terminen und Kontakten:
 
 - Klebt hinter einem Platzhalter noch etwas (`Person_…s`), wird er nicht erkannt und geht so zum Server. Lass hinter einem Platzhalter ein Leerzeichen.
 - **Teilnehmer entfernen** entfernt niemanden, meldet es aber, **Teilnehmer hinzufügen** kann jemanden doppelt eintragen, und die Antwort auf eine Einladung scheitert. Ändere Teilnehmende bei deinem Anbieter.
 - Ganztägige Termine und Kontakte mit Geburtstag lassen sich nicht ändern: Es wird nichts gesendet, und eine Meldung sagt das.
+- Fällt ein ganztägiger Termin aus dem Zeitraum des Abgleichs (Vorgabe: 90 Tage zurück), landet seine Notiz im Papierkorb statt im Archiv. Notizen mit eigenem Text bleiben liegen, sind aber als gelöscht markiert. Der Termin auf dem Server bleibt unberührt.
 - Ein Serientermin mit Uhrzeit, dessen Serie an einem bloßen Datum endet, wird nicht angehalten: Eine Änderung schickt ein beschädigtes Enddatum zum Server. Ändere Serientermine mit Enddatum bei deinem Anbieter.
 - Namen, Anschriften und Nummern gehen in der Schreibweise zurück, die der Pseudonymizer gespeichert hat; sie kann von der deines Anbieters abweichen.
 
