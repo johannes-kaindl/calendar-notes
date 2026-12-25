@@ -152,6 +152,7 @@ Bekannte Grenzen, wenn du einen pseudonymisierten Termin oder Kontakt aus Obsidi
 - Klebt hinter einem Platzhalter noch etwas (`Person_…s`), wird er nicht erkannt und geht so zum Server. Lass hinter einem Platzhalter ein Leerzeichen.
 - **Teilnehmer entfernen** entfernt niemanden, meldet es aber, **Teilnehmer hinzufügen** kann jemanden doppelt eintragen, und die Antwort auf eine Einladung scheitert. Ändere Teilnehmende bei deinem Anbieter.
 - Ganztägige Termine und Kontakte mit Geburtstag lassen sich nicht ändern: Es wird nichts gesendet, und eine Meldung sagt das.
+- Ein Serientermin mit Uhrzeit, dessen Serie an einem bloßen Datum endet, wird nicht angehalten: Eine Änderung schickt ein beschädigtes Enddatum zum Server. Ändere Serientermine mit Enddatum bei deinem Anbieter.
 - Namen, Anschriften und Nummern gehen in der Schreibweise zurück, die der Pseudonymizer gespeichert hat; sie kann von der deines Anbieters abweichen.
 
 ### Ordner für neue Notizen
