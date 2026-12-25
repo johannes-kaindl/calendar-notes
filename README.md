@@ -220,7 +220,7 @@ $ obsidian calendar-notes:events collection=col-off format=json
 - **With one note per occurrence:** the series note keeps the rule and carries no start, each occurrence note links to it in `series`. Past occurrences are archived; an excluded one (EXDATE, shortened series) is removed, or only marked as deleted if you added text or properties or edited a value. An occurrence that moves to another time on the same day keeps its note. Turning the switch off archives the occurrence notes. Commands run on the series note, not on an occurrence note. Series that repeat more often than daily, or with more than 1000 occurrences in the window, stay one note.
 - **Import filters only keep new notes from being created.** Notes that already exist stay and are still synced; nothing is deleted or archived because of a filter.
 - **On mobile, the secret is per device** — there is no cross-device credential sync, by design (see [Security](#security--privacy)).
-- **Calendars sync within a time window** (90 days back / 365 days ahead by default); events outside it are archived, not deleted, and reappear if the window is widened.
+- **Calendars sync within a time window** (90 days back / 365 days ahead by default); events outside it are archived, not deleted, and reappear if the window is widened. A series that repeats several times a day, or lists its dates as periods, is archived when it is deleted on the server; its note does not go to the trash.
 - **Not yet verified against mailbox.org or Nextcloud live** — the plugin follows the same standards those servers implement and has been tested end-to-end against Radicale; report a live mismatch as an issue.
 
 ## Development

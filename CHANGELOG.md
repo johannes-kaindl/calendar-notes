@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Known limits
 
+A series that repeats several times a day, or lists its dates as periods, is archived when it is deleted on the server; its note does not go to the trash.
+
 With **Pseudonymize** on:
 
 - Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored first. If a value appears in several spellings, all of them arrive in that one: a meeting ID written once with and once without spaces, for example. A phone number in brackets can lose a bracket.
