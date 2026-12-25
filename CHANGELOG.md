@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-25
+
 ### Added
 
 - Plugin API: `collections()` lists the active address books, also empty ones. A new contact can name its `source`, so the right address book is used when two accounts have one with the same ID.
