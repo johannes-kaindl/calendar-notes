@@ -152,9 +152,9 @@ Die Einstellung gilt für Objekte, die ab dann eintreffen. Bestehende Notizen zi
 Bekannte Grenzen bei pseudonymisierten Terminen und Kontakten:
 
 - Namen, Anschriften und Nummern gehen in der Schreibweise zurück, die der Pseudonymizer zuerst gespeichert hat. Steht ein Wert in mehreren Schreibweisen da, kommen alle in dieser einen an, etwa eine Meeting-ID einmal mit und einmal ohne Leerzeichen. Eine Telefonnummer in Klammern kann eine Klammer verlieren.
-- Läuft ein bekannter Name, eine Anschrift oder eine Nummer über einen Zeilenumbruch, kann der Wert nach einer Änderung in einer Zeile beim Server ankommen.
+- Läuft ein bekannter Name, eine Anschrift oder eine Nummer über einen Zeilenumbruch, kann der Wert nach einer Änderung in einer Zeile beim Server ankommen. Mit dem Pseudonymizer vor Fassung 0.8.0 kommt `_Name_` als `*Name*` an.
 - Im Text eines Termins oder Kontakts bleiben Namen in Code (einfache Backticks oder ein Codeblock), ein Tag (`#Kim`), eine Formel, ein Kommentar oder eine Linkadresse lesbar, auch in der Notiz. Eine Zeile, die mit drei Backticks oder `~~~` beginnt und kein Gegenstück hat, macht den Rest einer Beschreibung zum Codeblock.
-- **Erkannt wird nur der ganze Name.** Ein Titel, der bloß den Nachnamen einer teilnehmenden Person nennt (`Gespräch Muster`), behält ihn, auch in der Notiz.
+- **Erkannt wird nur der ganze Name.** Ein Titel, der bloß den Nachnamen einer teilnehmenden Person nennt (`Gespräch Muster`), behält ihn, auch in der Notiz. Ebenso bleibt ein ganzer Name stehen, den ein Unterstrich mit einem Wort oder einer Zahl verbindet (`Rückruf_Kim Muster`, `Kim Muster_2`).
 - In der Notiz bleibt ein Name lesbar, der selbst eine Kategorie ist oder am Anfang eines Textes zwischen zwei Zeilen aus `---` steht.
 - In der gespeicherten Kopie des Plugins können zwei Arten von Namen lesbar bleiben, obwohl die Notiz einen Platzhalter zeigt: Namen hinter einem Codeblock ganz am Anfang einer Beschreibung, die dann auch die Werkzeuge für ein Modell und die Kommandozeile zeigen, und Namen in der formatierten Kopie einer Beschreibung, die Thunderbird anlegt; diese zeigen beide nicht.
 - Solange das Formular zum Hinzufügen oder Entfernen von Teilnehmenden offen ist, steht die echte Adresse im Textfeld. Obsidian legt eine unverschlüsselte Kopie des sichtbaren Fensters außerhalb des Vaults ab, darin kann die Adresse stehen.
@@ -215,7 +215,10 @@ $ obsidian calendar-notes:events collection=col-off format=json
 - **Passwörter liegen im eigenen Schlüsselbund von Obsidian, pro Gerät.** Sie stehen nicht in Notizen, nicht in der Einstellungsdatei und werden nicht mit dem Vault synchronisiert — ein zweites Gerät braucht sein eigenes, einmal eingegebenes Passwort.
 - **Ab Werk geht das Passwort nicht unverschlüsselt hinaus.** Über http geht es nur an diesen Rechner, oder wenn du beim Konto **Unverschlüsselt im Heimnetz erlauben** einschaltest; dann kann es jeder im selben Netz mitlesen. Ein Konto mit https schickt es nie an eine unverschlüsselte Adresse.
 - **Kein Mailversand durch dieses Plugin.** Eine Einladung läuft über das eigene Scheduling des Servers, falls vorhanden, sonst über ein explizit registriertes Mail-Plugin, sonst gibt es eine `.ics`-Datei zum selbst Verschicken.
-- **Keine Telemetrie, keine Analyse, kein Fremddienst.** Der einzige Netzwerkverkehr geht an den/die konfigurierten DAV-Server und, falls genutzt, den registrierten Mail-Transport.
+- **Text vom Server bleibt Text.** Titel, Beschreibungen, Orte und Namen in deinen Kalendern und Adressbüchern stammen oft von anderen. Das Plugin schreibt solchen Text so in deine Notizen, dass er Text bleibt. Das ist eine Vorsorge, kein lückenloser Schutz. Das Übrige wirkt wie in jeder Notiz: Formatierung, Links, Tags, Aufgabenkästchen, Einbettungen und Codeblöcke. Ein Bild aus dem Netz lädt Obsidian, wenn es die Notiz anzeigt; der Absender könnte das bemerken. An seltenen Stellen setzt das Plugin für den Schutz ein unsichtbares Zeichen; kopierst du genau so eine Stelle aus der Notiz, kopierst du es mit. Zum Server schickt das Plugin dieses Zeichen nicht, und es gilt nicht als Handänderung.
+  - Der erste Abgleich nach dem Update geht die vorhandenen Notizen jeder Sammlung einmal durch, auch ohne Verbindung. Er ändert nur diese Stellen, auch in Notizen, die du von Hand geändert hast; eine Vorschau ändert nichts.
+  - Aktualisiere alle Geräte, die sich den Vault teilen. Ein Gerät mit einer älteren Fassung schreibt solchen Text ohne diesen Schutz.
+- **Keine Telemetrie, keine Analyse, kein Fremddienst.** Der einzige Netzwerkverkehr des Plugins geht an den/die konfigurierten DAV-Server und, falls genutzt, den registrierten Mail-Transport.
 
 ## Grenzen
 

@@ -151,9 +151,9 @@ The setting applies to items that arrive from then on. To bring existing notes i
 Known limits with pseudonymized events and contacts:
 
 - Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored first. If a value appears in several spellings, all of them arrive in that one: a meeting ID written once with and once without spaces, for example. A phone number in brackets can lose a bracket.
-- When a known name, address or number runs across a line break, it can reach the server in one line after a change.
+- When a known name, address or number runs across a line break, it can reach the server in one line after a change. With a version of the pseudonymizer before 0.8.0, `_Name_` arrives as `*Name*`.
 - In the text of an event or contact, names inside code (single backticks or a code block), a tag (`#Kim`), a formula, a comment or a link address stay readable, in the note too. A line that starts with three backticks or `~~~` and has no closing line turns the rest of a description into a code block.
-- **Only the full name is recognized.** A title that names just the last name of a participant (`Call with Sample`) keeps it, in the note too.
+- **Only the full name is recognized.** A title that names just the last name of a participant (`Call with Sample`) keeps it, in the note too. So does a full name that an underscore joins to a word or a number (`Callback_Kim Sample`, `Kim Sample_2`).
 - In the note, a name stays readable that is itself a category, or that stands between two lines of `---` at the start of a text.
 - In the plugin's stored copy of an event, two kinds of names can stay readable although the note shows a placeholder: names after a code block at the very start of a description, which the tools for a model and the command line then show as well, and names in the formatted copy of a description that Thunderbird adds, which neither of them shows.
 - While the form for adding or removing an attendee is open, the real address stands in its text field. Obsidian keeps an unencrypted copy of the visible window outside the vault, and the address can end up in it.
@@ -214,7 +214,10 @@ $ obsidian calendar-notes:events collection=col-off format=json
 - **Passwords live in Obsidian's own secret storage (keychain), per device.** They are not written into your notes, your settings file, or synced with the vault — a second device needs its own password entered once.
 - **The password is not sent unencrypted by default.** It goes over http only to this computer, or when you turn on **Allow unencrypted on the home network** for the account; anyone on that network can then read it. An account that uses https never sends it to an unencrypted address.
 - **No mail is sent by this plugin.** An invitation goes through the server's own scheduling if it offers one, otherwise through a mail plugin you explicitly register, otherwise you get an `.ics` file to send yourself.
-- **No telemetry, no analytics, no third-party service.** The only network traffic is to the DAV server(s) you configure and, if you use it, the mail transport you registered.
+- **Text from the server stays text.** Titles, descriptions, places and names in your calendars and address books are often written by other people. The plugin writes such text into your notes so that it stays text. This is a precaution, not complete protection. The rest works as in any note: formatting, links, tags, task boxes, embeds and code blocks. Obsidian loads an image from the web when it shows the note, so its sender could notice that. In rare places the plugin adds an invisible character for this; if you copy exactly such a place out of the note, you copy the character too. The plugin does not send it to the server, and it does not count as a hand edit.
+  - The first sync after the update goes through the existing notes of each collection once, even without a connection. It changes only these places, also in notes you have edited by hand; a preview changes nothing.
+  - Update all devices that share the vault. A device with an older version writes such text without this protection.
+- **No telemetry, no analytics, no third-party service.** The only network traffic of the plugin is to the DAV server(s) you configure and, if you use it, the mail transport you registered.
 
 ## Limits
 
