@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/pure/schema-i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/pure/schema-i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** schema-i18n — Uebersetzungen rund um `ObjectSchema` (code-kit `validate-input`), seit Welle 49 (u-b).
  *
  *  Herkunft: calendar-notes `obsidian/command-i18n.ts` (alle drei) und mailstone (`trFieldDescription`, zeichengleich). Ein Feld traegt

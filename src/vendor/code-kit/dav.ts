@@ -1,4 +1,4 @@
-// vendored from code-kit@0.140.0, src/ts/pure/dav.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/dav.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** A CalDAV/CardDAV client over an injected {@link DavTransport}: discovery, refresh, scheduling addresses, sync
  *  (`sync-collection` with an ETag comparison as fallback), `GET`/`PUT`/`DELETE` with `If-Match`. It opens no connection
  *  and stores nothing; XML parsing comes from `dav-xml`.

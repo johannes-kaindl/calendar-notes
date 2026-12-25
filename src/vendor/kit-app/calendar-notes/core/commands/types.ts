@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/commands/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { MappingProfile } from "../mirror/profile";
 import type { Account, CollectionConfig } from "../settings";
 import type { ObjectSchema } from "./schema";
@@ -19,6 +19,9 @@ export interface CommandContext {
   /** Vorabgriff auf Account.scheduling (Task 5) — hier direkt am Kontext, damit T2/T3 nicht auf T5 warten muessen. */
   scheduling?: { addresses: string[]; outbox?: string };
   resolveContact?(email: string): { path: string; display?: string } | undefined;
+  /** Setzt Platzhalter aus dem Pseudonymisieren zurück; `undefined`, wenn einer sich nicht auflösen lässt (Pseudonymizer gesperrt, nicht eingerichtet, Platzhalter unbekannt). Für Vergleich und Anzeige: in den
+   *  Plan geht, was im Rohtext steht. Fehlt der Haken, gilt der Text, wie er ist (Kern-Tests, Fremdkontexte). */
+  reveal?(text: string): string | undefined;
   /** Zustand einer vorhandenen Notiz, fuer `event.create` mit `notePath`: gibt es sie, und traegt sie schon eine UID
    *  (`dav_uid`)? Fehlt der Haken, wird nicht geprueft (Kern-Tests, Fremdkontexte). */
   noteInfo?(path: string): { exists: boolean; uid?: string };
@@ -65,6 +68,8 @@ export interface CommandPlan {
   claimsNote?: { path: string; uid: string };
   invite?: { attendees: string[]; method: "REQUEST" | "CANCEL" };
   delete?: true;
+  /** Frontmatter-Schlüssel, die nicht mit zum Server gehen: der Nachzug danach lässt sie in der Notiz stehen. */
+  keep?: string[];
 }
 
 /** i18n (M5, Task 1 — Sammel-Kommentar, gilt fuer `title`/`description` hier, `CommandPlan.

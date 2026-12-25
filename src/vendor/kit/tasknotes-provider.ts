@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/pure/tasknotes-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/pure/tasknotes-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Werkzeug-Anbieter für das fremde Plugin TaskNotes (W48 F11/E32, gehoben aus app `koda-agent`): macht aus dessen direkter In-App-Schnittstelle
  *  (`plugin.api.listTasks`, `createTask`, …; gemessen an 4.18.4, `isDesktopOnly: false`) einen Anbieter nach dem Kit-Vertrag `tool-provider`.
  *  Er legt NICHTS selbst an, sondern reicht durch: Feld-Mapping, Standardwerte, Ordner und Dateiname gehören TaskNotes. Jeder Schreibvorgang fragt
@@ -6,6 +6,8 @@
  *  Fehlt TaskNotes oder die Schnittstelle, ist `tools()` leer. Anbindung an das Plugin-Register: `obsidian/tasknotes-tool-provider`.
  *
  *  `tasknotes-source` ist ein anderer Zugang zum selben Plugin (`apiVersion 1`, `tasks.create`, `model.config`): nur lesen und anlegen. */
+import { visibleLine } from "../code-kit/visible-line";
+import { cell } from "./note-fields";
 import type { ProviderCallOptions, ProviderResult, ProviderToolDef, ToolLang, ToolProviderApi } from "./tool-provider";
 
 /** Die Teilmenge der TaskNotes-API, die der Adapter braucht. Bewusst locker getippt: es ist ein fremder Vertrag, der Adapter prüft die Form selbst. */
@@ -178,6 +180,25 @@ function errorText(e: unknown): { code?: string; message: string } {
   return { ...(typeof o.code === "string" ? { code: o.code } : {}), message: typeof o.message === "string" && o.message !== "" ? o.message : String(e) };
 }
 
+/** So viele Zeichen eines Werts, des Titels und eines Pfads zeigt die Bestätigung. */
+const SHOWN_VALUE = 80;
+const SHOWN_NAME = 200;
+
+/** Ein Text vom Modell für die Bestätigung: einzeilig, ohne unsichtbare Zeichen (sie könnten einen Wert als einen anderen ausgeben), in Anführungszeichen, wenn er den Trenner der Zeile
+ *  enthält. Was gekürzt ist, endet in „…“ und nennt die ganze Länge: ein stiller Schnitt sähe aus wie der ganze Text. */
+function shown(text: string, max: number, lang: ToolLang): string {
+  const flat = visibleLine(text, Math.max(1, text.length));
+  if (flat === "") return pick(T("(nur unsichtbare Zeichen)", "(only invisible characters)"), lang);
+  const cut = visibleLine(flat, max, { ellipsis: true });
+  const length = Array.from(flat).length;
+  return cut === flat ? cell(cut) : `${cell(cut)} ${pick(T(`(${length} Zeichen)`, `(${length} characters)`), lang)}`;
+}
+
+/** Die Werte, die geschrieben werden, je Feld eine Angabe. Ohne sie sagt der Nutzer Ja zu Feldnamen. Gerufen nach `checkCatalogs`: gezeigt wird der Wert, der in die Datei geht. */
+function shownValues(fields: Record<string, unknown>, lang: ToolLang): string {
+  return Object.entries(fields).map(([field, value]) => `${field}: ${shown(Array.isArray(value) ? value.join(", ") : String(value), SHOWN_VALUE, lang)}`).join(" · ");
+}
+
 const line = (t: TaskNotesTaskInfo): string =>
   [t.path, t.title, t.status ?? "-", t.priority ?? "-", t.due ?? "-"].map((s) => String(s).replace(/\s+/g, " ")).join(" | ");
 
@@ -237,7 +258,9 @@ export function createTaskNotesProvider(getApi: () => TaskNotesDirectApi | null,
             if (!f.ok) return { ok: false, reason: "bad-args", field: f.field, message: `${f.field}` };
             const c = checkCatalogs(f.fields, api, lang);
             if (!c.ok) return { ok: false, reason: "bad-args", field: c.field, message: c.message };
-            const no = await confirm(pick(T(`Aufgabe anlegen: ${title}`, `Create task: ${title}`), lang), options.createPaths?.() ?? ["**"]);
+            const others = Object.fromEntries(Object.entries(f.fields).filter(([field]) => field !== "title"));
+            const what = [shown(title, SHOWN_NAME, lang), ...(Object.keys(others).length === 0 ? [] : [shownValues(others, lang)])].join(" · ");
+            const no = await confirm(pick(T(`Aufgabe anlegen: ${what}`, `Create task: ${what}`), lang), options.createPaths?.() ?? ["**"]);
             if (no) return no;
             const t = await api.createTask({ ...f.fields, title });
             return { ok: true, content: pick(T(`Aufgabe angelegt: ${line(t)}`, `Task created: ${line(t)}`), lang), data: t };
@@ -250,7 +273,8 @@ export function createTaskNotesProvider(getApi: () => TaskNotesDirectApi | null,
             if (Object.keys(f.fields).length === 0) return { ok: false, reason: "bad-args", field: "title", message: pick(T("Kein Feld zum Ändern genannt.", "No field to change was named."), lang) };
             const c = checkCatalogs(f.fields, api, lang);
             if (!c.ok) return { ok: false, reason: "bad-args", field: c.field, message: c.message };
-            const no = await confirm(pick(T(`Aufgabe ändern (${Object.keys(f.fields).join(", ")}): ${path}`, `Change task (${Object.keys(f.fields).join(", ")}): ${path}`), lang), [path]);
+            const what = `${shown(path, SHOWN_NAME, lang)} · ${shownValues(f.fields, lang)}`;
+            const no = await confirm(pick(T(`Aufgabe ändern: ${what}`, `Change task: ${what}`), lang), [path]);
             if (no) return no;
             const t = await api.updateTask(path, f.fields);
             return { ok: true, content: pick(T(`Aufgabe geändert: ${line(t)}`, `Task changed: ${line(t)}`), lang), data: t };
@@ -258,7 +282,7 @@ export function createTaskNotesProvider(getApi: () => TaskNotesDirectApi | null,
           case "tasknotes_complete": {
             const path = str(args.path);
             if (path === undefined) return { ok: false, reason: "bad-args", field: "path", message: pick(T("path fehlt.", "path is missing."), lang) };
-            const no = await confirm(pick(T(`Aufgabe abhaken: ${path}`, `Mark task as done: ${path}`), lang), [path]);
+            const no = await confirm(pick(T(`Aufgabe abhaken: ${shown(path, SHOWN_NAME, lang)}`, `Mark task as done: ${shown(path, SHOWN_NAME, lang)}`), lang), [path]);
             if (no) return no;
             const t = await api.completeTask(path);
             return { ok: true, content: pick(T(`Aufgabe erledigt: ${line(t)}`, `Task done: ${line(t)}`), lang), data: t };
@@ -266,7 +290,7 @@ export function createTaskNotesProvider(getApi: () => TaskNotesDirectApi | null,
           case "tasknotes_delete": {
             const path = str(args.path);
             if (path === undefined) return { ok: false, reason: "bad-args", field: "path", message: pick(T("path fehlt.", "path is missing."), lang) };
-            const no = await confirm(pick(T(`Aufgabe löschen: ${path}`, `Delete task: ${path}`), lang), [path]);
+            const no = await confirm(pick(T(`Aufgabe löschen: ${shown(path, SHOWN_NAME, lang)}`, `Delete task: ${shown(path, SHOWN_NAME, lang)}`), lang), [path]);
             if (no) return no;
             await api.deleteTask(path);
             return { ok: true, content: pick(T(`Aufgabe gelöscht: ${path}`, `Task deleted: ${path}`), lang) };

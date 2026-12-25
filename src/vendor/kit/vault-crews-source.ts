@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/pure/vault-crews-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/pure/vault-crews-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* VERTRAG v1, EINGEFROREN von Anfang an (Spec vault-crews „Plugin-API für vault-crews“, 2026-11-14, von Johannes freigegeben; Bau in Welle 40): `CrewsApiError`, `CrewInfo`, `CrewRunTicket`,
  * `CrewRunSummary`, `CrewRunProgress` und `VaultCrewsApi` gelten wie gebaut als Vertrag der Plugin-API v1; geändert werden sie nur ADDITIV oder als v2 mit Übergang (`apiVersion: 2`,
  * `isVaultCrewsApi` nimmt beide, das Kit bedient beide, bis das Plugin v1 abkündigt). Additiv heißt je Typ (dieselbe Tabelle wie bei `pseudonymizer-source.ts`, `filename-sanitizer-source.ts` und
@@ -105,6 +105,9 @@ export interface VaultCrewsApi {
   validate?(file: { kind: CrewFileKind; path: string; content: string }): Promise<CrewValidation | CrewsApiError>;
   /** Additiv: Vorlage für eine neue Crew-Datei (Text samt Frontmatter); die Team-Vorlage nennt die Persona der Agenten-Vorlage. */
   template?(kind: CrewFileKind, lang?: "de" | "en"): string;
+  /** Additiv: welche Art Crew-Datei an diesem Vault-Pfad liegt oder läge (Crew-Ordner aus den Einstellungen, `teams/` oder `agents/` darin), `null` für jeden anderen Pfad. Die Datei muss nicht
+   *  existieren, ihr Inhalt zählt nicht. Fehlt die Methode (ältere Version), heißt das „unbekannt“, nicht „keine Crew-Datei“: Der Aufrufer prüft dann nichts; ein Wurf zählt wie `null`. */
+  crewFileKind?(path: string): CrewFileKind | null;
 }
 
 const METHODS = ["list", "status", "run", "wait", "abort", "on"] as const;

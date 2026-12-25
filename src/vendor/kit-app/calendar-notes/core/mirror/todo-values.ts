@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/todo-values.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/todo-values.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { TodoData } from "../ical";
 import { isOpen } from "../ical";
 import type { MappingProfile } from "./profile";
@@ -27,8 +27,9 @@ export function statusValue(p: MappingProfile, status: string | undefined): stri
 
 export function todoValues(t: TodoData, profile: MappingProfile): ManagedValues {
   const v: ManagedValues = {};
+  // Ein fehlender Wert ist `null`: hat der Spiegel ihn früher geschrieben, leert er ihn wie bei Kontakten und Terminen.
   const put = (serverField: string, value: string | number | boolean | string[] | undefined): void => {
-    if (value !== undefined) v[serverField] = value;
+    v[serverField] = value === undefined || value === "" ? null : value;
   };
   put("title", t.summary);
   put("due", t.due);
@@ -36,13 +37,14 @@ export function todoValues(t: TodoData, profile: MappingProfile): ManagedValues 
   put("allday", t.allDay);
   put("tzid", t.tzid);
   put("description", t.description);
-  put("status", statusValue(profile, t.status));
-  put("priority", priorityValue(profile, t.priority));
+  // Ohne Abbildung im Profil schreibt der Spiegel diese Felder nie, also leert er sie auch nicht.
+  if (profile.statusMap) put("status", statusValue(profile, t.status));
+  if (profile.priorityMap) put("priority", priorityValue(profile, t.priority));
   put("percent", t.percentComplete);
   put("completed", t.completed);
   put("rrule", t.rrule);
   put("last_modified", t.lastModified);
-  if (t.categories.length) v["categories"] = t.categories;
+  v["categories"] = t.categories.length ? t.categories : null;
   return v;
 }
 

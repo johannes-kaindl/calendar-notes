@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/api/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/api/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { MailTransport } from "../../../../kit/calendar-notes-source";
 import type { ObjectSchema } from "../commands/schema";
 import type { CommandPlan } from "../commands/types";
@@ -46,6 +46,15 @@ export interface ApiContact {
   data: ContactData;
 }
 
+/** Eine aktive Kontakt-Sammlung, auch eine leere: Ziel für `plan(…, { new: true, collectionId, source })`. */
+export interface ApiContactCollection {
+  collectionId: string;
+  /** `accountId/collectionId`: eindeutig, auch wenn zwei Konten dieselbe Kennung führen. */
+  source: string;
+  displayName: string;
+  pseudonymize: "off" | "if-available" | "required";
+}
+
 export interface EventsQuery {
   /** ISO-Datum/-Zeit, inklusive Untergrenze — Vergleich ist ein einfacher String-Vergleich
    *  gegen `EventData.start` (kein Zeitzonen-Normalisieren, s. `src/core/api/read.ts`). */
@@ -63,7 +72,7 @@ export interface ContactsQuery {
 /** Ziel eines `plan()`-Aufrufs — Gegenstueck zu `CommandTarget` (core/commands/types.ts),
  *  aber ohne `href`: die API loest ein Ziel ueber `uid`+`source` im Collection-State auf,
  *  nie ueber Notiz-Frontmatter (die API hat keine aktive Notiz). */
-export type ApiTargetRef = { uid: string; source: string } | { new: true; collectionId: string };
+export type ApiTargetRef = { uid: string; source: string } | { new: true; collectionId: string; source?: string };
 
 export type InviteRouteName = "server" | "transport" | "ics";
 
@@ -124,6 +133,9 @@ export interface CalendarNotesApi {
   /** Ein einzelnes Objekt ueber `uid` (+ optional `source` zur Eingrenzung). `null`, wenn
    *  nichts gefunden wurde — kein `ApiError`, ein leerer Treffer ist kein Fehlerzustand. */
   get(ref: { uid: string; source?: string }): Promise<ApiEvent | ApiContact | null | ApiError>;
+
+  /** Die aktiven Kontakt-Sammlungen (additiv zur API 1). Synchron, ohne Nebenwirkung. */
+  collections(): ApiContactCollection[];
 
   /** Kommando-Beschreibungen fuer Formulare/Anzeige. */
   commands(): ApiCommandDescriptor[];

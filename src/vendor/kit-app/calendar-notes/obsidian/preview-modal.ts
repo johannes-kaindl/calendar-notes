@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { askChoice } from "../../../kit-obsidian/choice-modal";
 import { renderPlanCard, type PlanCardGroup, type PlanCardModel } from "../../../kit-obsidian/plan-card";

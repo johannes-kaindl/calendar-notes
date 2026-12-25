@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/occurrences.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/occurrences.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Die Vorkommen einer Serie im Abgleich-Zeitraum. Gelesen werden nur Zeiten; Inhalte kommen aus den geparsten (ggf. pseudonymisierten) Daten des Masters.
 import ICAL from "ical.js";
 import { timeToIso } from "../ical";

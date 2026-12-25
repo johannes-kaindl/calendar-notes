@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import type { Transport } from "../core/dav/types";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -148,7 +148,7 @@ export function buildSyncDeps(app: App, pluginDir: string, host: { settings(): P
     protectPort: (mode) => (req) => pseudonymizeFor(app, mode, req),
     restorePort: (mode) => (text) => {
       const r = restoreFor(app, mode, text, "calendar-notes");
-      return r.kind === "release" ? { kind: "release", text: r.text } : { kind: "hold", unknown: r.unknown, message: r.message };
+      return r.kind === "release" ? { kind: "release", text: r.text } : { kind: "hold", reason: r.reason, unknown: r.unknown, message: r.message };
     },
   };
 }

@@ -1,17 +1,20 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type SyncDelta } from "../dav/sync";
 import type { NotePlan } from "../mirror/plan";
 import { keepCollectionMark, keepFailed } from "./keep-failed";
-import { hrefPath } from "../dav/url";
-import { applyDelta } from "../mirror/apply";
+import { hrefPath, resolveHref } from "../dav/url";
+import { applyDelta, surelyInWindow } from "../mirror/apply";
+import { healBytes, settleMissing } from "./missing";
 import { expandKeyOf, filterDelta, filterKeyOf, reexpandSnapshot, refilterSnapshot } from "./filter";
 import { protectDelta, protectStored } from "../transform/protect-delta";
+import { healDataLines } from "../transform/heal-data-lines";
+import { revealText } from "./execute";
 import { windowFor, toDavTimeRange, type Window } from "../mirror/window";
 import { effectiveProfile, collectionSupports, sourceOf, type CollectionConfig, type PluginSettings } from "../settings";
 import { countEventComposition } from "../state/composition";
-import { withRun, type CollectionState, type RunInfo } from "../state/collection-state";
+import { removeObject, withRun, type CollectionState, type RunInfo } from "../state/collection-state";
 import type { CollectionRunResult, RunResult, SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
 
@@ -41,6 +44,7 @@ export function baseCollectionOf(col: CollectionConfig): DavCollection {
     ...(col.syncToken ? { syncToken: col.syncToken } : {}),
   };
 }
+
 
 
 /**
@@ -141,6 +145,7 @@ export class SyncService {
     const expandWindow = windowFor(this.deps.now(), settings.sync.pastDays, settings.sync.futureDays);
     const reexpanded = reexpandSnapshot(state, refiltered.snapshot, profile.kind === "event" ? expandKeyOf(col, expandWindow) : undefined);
     state = reexpanded.state;
+    if (profile.kind !== "todo") state = healDataLines(state, (line) => { const r = revealText(this.deps, col, line); return r.ok ? r.text : undefined; });
     // Ein Neuaufbau, der nicht fertig wird, darf den alten ctag nicht behalten: er gleicht dem Server, und kein Lauf holte das Liegengebliebene nach.
     const markToKeep = rebuild ? { ...state, snapshot: { etags: state.snapshot.etags } } : state;
     try {
@@ -176,6 +181,28 @@ export class SyncService {
       }
 
       const lookup = await this.deps.lookupFor(profile);
+      // Eine Liste beweist keine Löschung: sie kann abgeschnitten sein, ein Objekt ohne ETag nennen, den Pfad anders schreiben oder (gefenstert) das Objekt nur nicht enthalten. Gelöscht ist nur, was der Server auf
+      // Nachfrage verneint. Ein Termin, der aus dem Zeitraum gewandert ist, wird im Alltag ohne Nachfrage archiviert. Ein Neuaufbau listet ohne bekannte ETags, also fragt er nach jedem bekannten Objekt.
+      const belongs = (hp: string, raw = state.objects[hp]?.raw): boolean => raw !== undefined && (profile.kind !== "event" || surelyInWindow(profile.kind, raw, timeWindow));
+      const missing = rebuild ? Object.keys(state.objects).map((hp) => resolveHref(col.href, hp))
+        : delta.strategy === "etag-diff" ? [...delta.deleted, ...delta.outOfWindow].filter((h) => belongs(hrefPath(h))) : [];
+      const settled = await settleMissing(transport, fresh, delta, prevSnapshot.etags, missing, belongs, settings.sync.batchSize);
+      delta = settled.delta;
+      if (!rebuild) state = await healBytes(transport, fresh, state, settings.sync.batchSize);
+      const confirmedGone = new Set<string>();
+      if (rebuild) {
+        const gone: string[] = [];
+        for (const href of settled.gone) {
+          const hp = hrefPath(href);
+          const os = state.objects[hp];
+          if (os === undefined) continue;
+          // Ohne jede Notiz gibt es nichts wegzulegen: der Eintrag entfällt still, sonst meldete jeder Neuaufbau ihn erneut.
+          if (Object.entries(os.notes).some(([rid, n]) => lookup.byPath(n.path) ?? lookup.byUid(os.uid, source, rid === "" ? undefined : rid))) gone.push(href);
+          else state = removeObject(state, hp);
+        }
+        for (const href of gone) confirmedGone.add(href);
+        delta = col.kind === "calendar" && profile.kind !== "todo" ? { ...delta, outOfWindow: [...delta.outOfWindow, ...gone] } : { ...delta, deleted: [...delta.deleted, ...gone] };
+      }
       const resolveAttendee = this.deps.resolveAttendee?.();
       let noCreate = new Set<string>();
       if (profile.kind === "event") {
@@ -189,6 +216,8 @@ export class SyncService {
       const mode = col.pseudonymize ?? "off";
       const prot = await protectDelta({ kind: profile.kind, mode, port: mode === "off" ? undefined : this.deps.protectPort?.(mode), delta, prevEtags: rebuild ? {} : reexpanded.snapshot.etags, interactive });
       const held = prot.waiting.length + prot.errors.length > 0;
+      // Solange etwas wartet, kann ein „Gelöschtes“ nur unter neuem Pfad liegen: dann bleibt es, und erst der nächste Neuaufbau fragt wieder danach.
+      if (held) prot.delta = { ...prot.delta, deleted: prot.delta.deleted.filter((h) => !confirmedGone.has(h)), outOfWindow: prot.delta.outOfWindow.filter((h) => !confirmedGone.has(h)) };
       const applyResult = applyDelta({
         profile, source, delta: prot.delta, state, lookup, now,
         ...(timeWindow ? { timeWindow } : {}),
@@ -223,7 +252,14 @@ export class SyncService {
         });
       }
       // Solange ein Objekt wartet, rückt der Stand der Sammlung nicht vor: sonst meldete der nächste Lauf „unverändert“ und das Wartende bliebe für immer unsichtbar.
-      if (held) applyResult.state = keepCollectionMark(applyResult.state, markToKeep);
+      // Auch ein unlesbares Objekt hält den Stand der Sammlung: sonst käme seine Änderung nach der Reparatur nie mehr an.
+      // Ohne gespeichertes Token darf nichts festgehalten werden: jeder Lauf wäre ein Erstabgleich und erführe nie von Gelöschtem.
+      const retry = applyResult.retry && (markToKeep.snapshot.syncToken !== undefined || delta.strategy === "etag-diff");
+      if (held || retry || settled.hold) applyResult.state = keepCollectionMark(applyResult.state, markToKeep);
+      if (settled.open > 0) {
+        applyResult.errors.push({ href: col.href, message: `entries missing from the server's list, with no clear answer whether they were deleted: ${String(settled.open)}. Their notes stay as they are` });
+        applyResult.counts.errors += settled.open;
+      }
       applyResult.errors.push(...prot.errors);
       applyResult.counts.errors += prot.errors.length;
       if (state.filtered?.length) applyResult.counts.filtered = state.filtered.length;
@@ -290,7 +326,7 @@ export class SyncService {
       const newSettings: PluginSettings = {
         ...live,
         collections: live.collections.map((c) =>
-          c.id === col.id && !held && failed.length === 0 ? { ...c, ...(delta.snapshot.ctag ? { ctag: delta.snapshot.ctag } : {}), ...(delta.snapshot.syncToken ? { syncToken: delta.snapshot.syncToken } : {}) } : c,
+          c.id === col.id && !held && !retry && !settled.hold && failed.length === 0 ? { ...c, ...(delta.snapshot.ctag ? { ctag: delta.snapshot.ctag } : {}), ...(delta.snapshot.syncToken ? { syncToken: delta.snapshot.syncToken } : {}) } : c,
         ),
       };
       await this.deps.saveSettings(newSettings);

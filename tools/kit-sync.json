@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.164.7"
+      "ref": "0.169.0"
     },
     "code-kit": {
-      "ref": "0.140.0"
+      "ref": "0.145.0"
     }
   },
   "targets": [
@@ -66,7 +66,10 @@
         "placeholder",
         "crop",
         "command-registry",
-        "time-text"
+        "time-text",
+        "read-value",
+        "text-clip",
+        "visible-line"
       ]
     },
     {
@@ -105,7 +108,9 @@
         "tasknotes-provider",
         "tasknotes-source",
         "vault-crews-source",
-        "schema-i18n"
+        "schema-i18n",
+        "command-i18n",
+        "note-fields"
       ],
       "rewrite": [
         [
@@ -156,7 +161,9 @@
         "path-reservation",
         "schema-form-modal",
         "line-list-setting",
-        "snapshot-private"
+        "snapshot-private",
+        "device-store",
+        "account-secrets"
       ],
       "rewrite": [
         [

@@ -1,25 +1,15 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/account-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { adoptLinkedSecret, secretIdWithin } from "../../../kit-obsidian/secret-link";
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/account-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { accountSecretId as kitSecretId, adoptAccountSecrets as kitAdopt } from "../../../kit-obsidian/account-secrets";
 import type { Account, PluginSettings } from "../core/settings";
 import type { SecretStore } from "../../../code-kit/secrets";
 
-/** Die Schluesselbund-Kennung eines Kontos: fest je Konto UND Vault (Salz), weil der Schluesselbund am Telefon allen Vaults gemeinsam ist. */
+/** Die Schluesselbund-Kennung eines Kontos: fest je Konto UND Vault (Salz), Kit `account-secrets`. */
 export function accountSecretId(settings: Pick<PluginSettings, "vaultSalt">, accountId: string): string {
-  return secretIdWithin("calendar-notes", accountId, settings.vaultSalt);
+  return kitSecretId("calendar-notes", settings.vaultSalt, accountId);
 }
 
-/** Uebernimmt bei jedem Laden den Eintrag jedes Kontos unter seine feste Kennung (`adoptLinkedSecret`: loescht und ueberschreibt nichts).
- *  `conflicts` sind die Konten, unter deren fester Kennung ein anderer Wert liegt: die Verknuepfung bleibt, bis neu getippt wird. */
-export function adoptAccountSecrets(settings: PluginSettings, secrets: SecretStore): { settings: PluginSettings; changed: boolean; conflicts: Account[] } {
-  const conflicts: Account[] = [];
-  let changed = false;
-  const accounts = settings.accounts.map((account) => {
-    const r = adoptLinkedSecret(secrets, { linked: account.secretId, fixed: accountSecretId(settings, account.id), previous: account.previousSecretId ?? "" });
-    if (r.state === "conflict") conflicts.push(account);
-    if (!r.changed) return account;
-    changed = true;
-    const { previousSecretId: _dropped, ...rest } = account;
-    return { ...rest, secretId: r.id, ...(r.previous !== "" ? { previousSecretId: r.previous } : {}) };
-  });
-  return { settings: changed ? { ...settings, accounts } : settings, changed, conflicts };
+/** Uebernimmt die Eintraege aller Konten unter ihre feste Kennung (Kit `account-secrets`) und gibt neue Einstellungen zurueck. */
+export function adoptAccountSecrets(settings: PluginSettings, secrets: SecretStore, restored = false): { settings: PluginSettings; changed: boolean; conflicts: Account[] } {
+  const r = kitAdopt("calendar-notes", settings.vaultSalt, settings.accounts, secrets, restored);
+  return { settings: r.changed ? { ...settings, accounts: r.accounts } : settings, changed: r.changed, conflicts: r.conflicts };
 }

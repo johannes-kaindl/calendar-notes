@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/transform/protect-delta.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/transform/protect-delta.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Vorlauf vor `applyDelta` (Welle 48, p-cal): jedes geänderte Objekt eines Termin- oder Kontakt-Abgleichs geht durch `protectData`, bevor aus ihm Notiz, Dateiname und Prüfsumme werden.
 //
 // `applyDelta` bleibt synchron und rein; der Vorlauf ist asynchron und gibt ihm die ersetzten Daten als Tabelle mit. Wartet oder scheitert ein Objekt (in „Verlangt“ ohne bereites Plugin, gesperrt,
@@ -11,6 +11,7 @@ import type { PseudonymizeMode } from "../../../../kit/pseudonymize-mode";
 import { errorMessage } from "../../../../code-kit/error-message";
 import type { CollectionState } from "../state/collection-state";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
+import { splitRaw, unfoldLines } from "../../../../kit/vcard-raw-shape";
 import { protectObject, type ProtectKind, type ProtectPort } from "./protect-data";
 
 /** Die ersetzten Daten je Objekt (`hrefPath`) und Notiz darin (Wiederholungs-Kennung, leer für Master und Kontakt). */
@@ -92,7 +93,9 @@ const BASE = "https://stored.invalid";
  *  nicht, ist das Objekt als `unprotected` vermerkt. `done`: in diesem Lauf schon ersetzte Rohtexte. */
 export async function protectStored(state: CollectionState, i: Pick<ProtectDeltaInput, "kind" | "mode" | "port">, done: ProtectedRaw): Promise<CollectionState> {
   if (i.mode === "off" || i.kind === "todo") return state;
-  const open = Object.entries(state.objects).filter(([hp, o]) => done.get(hp) !== o.raw && findPlaceholders(o.raw).length === 0);
+  const replaced = (raw: string): boolean => findPlaceholders(raw).length > 0;
+  // Ein Rohtext mit Platzhaltern ist nicht immer ganz ersetzt: bis Kit 0.167 blieb ein Wert direkt nach einem Umbruch oder hinter offener Auszeichnung stehen. Solche Zeilen gehen noch einmal mit.
+  const open = Object.entries(state.objects).filter(([hp, o]) => done.get(hp) !== o.raw && (!replaced(o.raw) || splitRaw(unfoldLines(o.raw)).parts.length > 1));
   const prot = await protectDelta({
     ...i, prevEtags: {}, interactive: false,
     delta: { changed: open.map(([hp, o]) => ({ href: BASE + hp, etag: o.etag, data: o.raw })), deleted: [], outOfWindow: [], snapshot: state.snapshot, strategy: "etag-diff", unchanged: false },
@@ -101,6 +104,7 @@ export async function protectStored(state: CollectionState, i: Pick<ProtectDelta
   const objects = { ...state.objects };
   for (const [hp, o] of open) {
     const raw = prot.protectRaw.get(hp);
+    if (passed.has(hp) && !o.unprotected && replaced(o.raw) && (raw === undefined || raw === o.raw)) continue;
     if (!passed.has(hp)) objects[hp] = { ...o, history: [], unprotected: true };
     else {
       const next = raw === undefined ? { ...o } : { ...o, raw, history: [] };

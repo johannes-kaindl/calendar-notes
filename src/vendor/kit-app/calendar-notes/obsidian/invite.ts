@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/invite.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import { buildImip, type ImipLabels } from "../core/commands/imip";
 import type { MailTransport } from "../core/api/types";
@@ -72,6 +72,7 @@ async function saveInvite(app: App, ics: string, uid: string, notePath: string |
   const folder = notePath ? vaultDirname(notePath) : "";
   const path = firstFreeName(
     joinVaultPath(folder, `${t("invite.filePrefix")}-${uid}.ics`), "file",
+    // `getAbstractFileByPath`: Belegungsprobe, auch ein Ordner belegt den Namen (`getFileByPath` sähe ihn nicht).
     (candidate) => Boolean(app.vault.getAbstractFileByPath(candidate)), { style: "dash" },
   );
   try {

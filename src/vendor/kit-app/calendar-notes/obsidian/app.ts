@@ -1,7 +1,7 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItemsRevealed, type CandidateNote, type ServerItem } from "../core/adopt/match";
-import { releaseForServer } from "../core/sync/execute";
+import { revealText } from "../core/sync/execute";
 import { countInSyncWindow, planAdoption, stateAfterAdoption, type AdoptDecision, type LinkPlan } from "../core/adopt/plan";
 import { windowFor } from "../core/mirror/window";
 import { loadServerItems } from "../core/adopt/service";
@@ -32,7 +32,8 @@ import { CalendarNotesSettingTab, type SettingsHost } from "./settings-tab";
 import { accountTransport } from "./transport";
 import { isHttpsOrLoopbackUrl } from "../../../code-kit/loopback";
 import { pickItem } from "../../../kit-obsidian/pick-note";
-import { ensureVaultSalt } from "../../../kit-obsidian/secret-link";
+import { settingsFile } from "../../../kit-obsidian/external-settings";
+import { ensureVaultSalt, vaultSaltMemory } from "../../../kit-obsidian/secret-link";
 import { adoptAccountSecrets } from "./account-secrets";
 import { pluginDir } from "../../../kit-obsidian/plugin-dir";
 import { registerCliActions } from "../../../kit-obsidian/cli-actions";
@@ -86,10 +87,10 @@ export class CalendarNotesApp {
     const loaded = this.settings;
     const repaired = repairSecretLinks(loaded, this.secrets);
     // Vault-Salz vor der ersten Kennung, gespeichert BEVOR eine daraus entsteht (sonst waere der Eintrag beim naechsten Start verwaist).
-    const salt = ensureVaultSalt(repaired.vaultSalt);
+    const salt = ensureVaultSalt(repaired.vaultSalt, vaultSaltMemory(this.app, this.plugin.manifest.id, settingsFile(this.plugin)));
     this.settings = { ...repaired, vaultSalt: salt.salt };
     if (repaired !== loaded || salt.changed) await this.plugin.saveData(this.settings);
-    const adopted = adoptAccountSecrets(this.settings, this.secrets);
+    const adopted = adoptAccountSecrets(this.settings, this.secrets, salt.restored);
     this.settings = adopted.settings;
     if (adopted.changed) await this.plugin.saveData(this.settings);
     for (const account of adopted.conflicts) new Notice(t("notice.secretConflict", account.name), 10000);
@@ -149,8 +150,8 @@ export class CalendarNotesApp {
   reloadSettings(data: Record<string, unknown>): void {
     const repaired = repairSecretLinks(normalizeSettings(data), this.secrets);
     // Eine ältere Datei ohne Salz behält das laufende; ein neues verwaiste die Einträge im Schlüsselbund.
-    const salt = ensureVaultSalt(repaired.vaultSalt || this.settings.vaultSalt);
-    const adopted = adoptAccountSecrets({ ...repaired, vaultSalt: salt.salt }, this.secrets);
+    const salt = ensureVaultSalt(repaired.vaultSalt || this.settings.vaultSalt, vaultSaltMemory(this.app, this.plugin.manifest.id, settingsFile(this.plugin)));
+    const adopted = adoptAccountSecrets({ ...repaired, vaultSalt: salt.salt }, this.secrets, repaired.vaultSalt === "" || salt.restored);
     this.settings = adopted.settings;
     for (const account of adopted.conflicts) new Notice(t("notice.secretConflict", account.name), 10000);
     this.rearmInterval();
@@ -345,7 +346,7 @@ export class CalendarNotesApp {
     const notes = await this.loadCandidateNotes(profile);
     // Pseudonymisierende Sammlung: die Notizen tragen Platzhalter, verglichen wird gegen ihren Klartext (soweit der Rückweg ihn hergibt).
     const col = this.settings.collections.find((c) => c.id === collectionId);
-    const { suggestions, unmatchedItems, unmatchedNotes } = matchItemsRevealed(items, notes, { profile }, (text) => { const r = releaseForServer(this.deps, col, text); return r.ok ? r.text : text; });
+    const { suggestions, unmatchedItems, unmatchedNotes } = matchItemsRevealed(items, notes, { profile }, (text) => { const r = revealText(this.deps, col, text); return r.ok ? r.text : text; });
     const typeExcludedCount = countTypeExcluded(notes, profile);
     const { pastDays, futureDays } = this.settings.sync;
     const unmatchedInWindow = countInSyncWindow(unmatchedItems, profile, windowFor(new Date(), pastDays, futureDays));

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/errors.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/errors.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * Fehler des Kerns mit maschinenlesbarem Code. `src/core/**` bleibt i18n-frei: `message` ist
  * der englische Rückfall (Log, Tests, alles, was keinen Übersetzer hat), `code` + `args` sind
@@ -13,7 +13,7 @@ export const CORE_ERROR_CODES = [
   "undoNoVevent", "undoNoHistory",
   "noRaw", "noVeventAfter", "noVtodo", "noVtodoAfter", "noVevent",
   "indexOutOfRange", "indexNotNew", "fieldMissing",
-  "ownAddressUnknown", "ownAddressNotAttendee", "createNeedsTitleStart", "createNoVevent",
+  "ownAddressUnknown", "ownAddressNotAttendee", "attendeeNotFound", "placeholderUnresolved", "createNeedsTitleStart", "createNoVevent",
   "alarmInvalid", "noteAlreadyBound", "noteNotFound",
   "timeRangeUtc", "notMultistatus", "accessDenied", "noCollectionInResponse",
 ] as const;

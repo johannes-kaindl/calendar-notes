@@ -1,4 +1,4 @@
-// vendored from code-kit@0.140.0, src/ts/pure/vcard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/vcard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Reading, changing and creating vCards (3.0 and 4.0).
  *
  *  `createVcard(ICAL)` returns the functions; the library is injected (see `ical-lib`). A mutation keeps what it does not touch

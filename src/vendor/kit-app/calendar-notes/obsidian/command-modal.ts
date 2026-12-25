@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import { parseEvents, primaryEvent } from "../core/ical";
 import type { ObjectSchema } from "../core/commands/schema";
@@ -10,6 +10,7 @@ import { tr } from "./command-i18n";
 import { describeIssue, trFieldDescription } from "../../../kit/schema-i18n";
 import { t } from "../strings";
 import { pickItem } from "../../../kit-obsidian/pick-note";
+import { setPrivateText } from "../../../kit-obsidian/snapshot-private";
 import { assertNever, nichtUnterstuetzt } from "../core/mirror/kind";
 import type { SchemaFormOptions } from "../../../kit-obsidian/schema-form-modal";
 
@@ -70,20 +71,27 @@ export function formEntry(schema: ObjectSchema): FormEntry {
 }
 
 interface ContactCandidate {
-  email: string;
-  display: string;
+  /** Die echte Adresse; `undefined`, wenn in der Notiz ein Platzhalter steht, der sich nicht auflösen lässt. */
+  email: string | undefined;
+  /** Die Zeile mit echten Werten und dieselbe, wie sie in der Notiz steht. */
+  shown: string;
+  stored: string;
 }
 
 /** Best-effort Kontakt-Liste fuer den E-Mail-Suggester: alle Notizen mit einem Frontmatter-Feld
  *  „email" (Standard-Feldname des Standardprofils). Bewusst schlicht — ein vollstaendiger
  *  Profil-genauer Index existiert schon in `plugin-host.ts::buildAttendeeIndex` fuer die
- *  RUECK-Richtung (E-Mail → Notiz); hier geht es um die HIN-Richtung (Notiz durchsuchen). */
-function contactCandidates(app: App): ContactCandidate[] {
+ *  RUECK-Richtung (E-Mail → Notiz); hier geht es um die HIN-Richtung (Notiz durchsuchen).
+ *  In einem pseudonymisierten Adressbuch tragen Name und Adresse der Notiz Platzhalter: gesucht und eingesetzt wird der echte Wert. */
+function contactCandidates(app: App, ctx: CommandContext): ContactCandidate[] {
+  const reveal = (text: string): string | undefined => (ctx.reveal ? ctx.reveal(text) : text);
   const out: ContactCandidate[] = [];
   for (const file of app.vault.getMarkdownFiles()) {
     const fm = app.metadataCache.getFileCache(file)?.frontmatter;
     const raw: unknown = fm?.["email"];
-    if (typeof raw === "string" && raw !== "") out.push({ email: raw, display: file.basename });
+    if (typeof raw !== "string" || raw === "") continue;
+    const email = reveal(raw);
+    out.push({ email, shown: `${reveal(file.basename) ?? file.basename} <${email ?? raw}>`, stored: `${file.basename} <${raw}>` });
   }
   return out;
 }
@@ -110,11 +118,15 @@ export function commandFormOptions(app: App, descriptor: CommandDescriptor, ctx:
       setting.addButton((b) =>
         b.setButtonText(t("form.chooseContact")).onClick(() => {
           void pickItem(app, {
-            items: contactCandidates(app),
-            itemText: (c) => `${c.display} <${c.email}>`,
+            items: contactCandidates(app, ctx),
+            itemText: (c) => c.shown,
+            // Der echte Name steht nur im Shadow Root: Obsidians Fenster-Abzug kopiert das Licht-DOM.
+            renderItem: (c, el) => { setPrivateText(el.createSpan(), c.shown, c.stored); },
             placeholder: t("form.chooseContact.placeholder"),
           }).then((chosen) => {
-            if (chosen) setValue(chosen.email);
+            if (!chosen) return;
+            if (chosen.email === undefined) new Notice(t("core.error.placeholderUnresolved"));
+            else setValue(chosen.email);
           });
         }),
       );

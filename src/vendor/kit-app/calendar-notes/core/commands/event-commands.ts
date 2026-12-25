@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/commands/event-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/event-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { stringOr } from "../../../../code-kit/read-value";
 import { parseEvents, primaryEvent, type EventData } from "../ical";
 import { applyMutation, newEventIcs, type EventMutation } from "../ical";
 import { newId } from "../settings";
@@ -72,10 +73,6 @@ function planForMutation(id: string, ctx: CommandContext, mutation: EventMutatio
   };
 }
 
-function str(v: unknown): string | undefined {
-  return typeof v === "string" ? v : undefined;
-}
-
 const eventMove: CommandDescriptor = {
   id: "event.move", kind: "event",
   title: "Move event", titleKey: "cmd.event.move.title",
@@ -92,12 +89,12 @@ const eventMove: CommandDescriptor = {
   },
   appliesTo: appliesToExistingEvent,
   plan(input, ctx) {
-    const start = str(input["start"]);
+    const start = stringOr(input["start"], undefined);
     if (!start) throw new CoreError("fieldMissing", "event.move: start is missing", ["event.move", "start"]);
     const beforeEv = primaryEvent(parseEvents(ctx.raw ?? ""));
-    const tzid = str(input["tzid"]) ?? beforeEv?.tzid;
+    const tzid = stringOr(input["tzid"], undefined) ?? beforeEv?.tzid;
     const allDay = typeof input["allDay"] === "boolean" ? input["allDay"] : undefined;
-    const mutation: EventMutation = { kind: "times", start, end: str(input["end"]), allDay, tzid };
+    const mutation: EventMutation = { kind: "times", start, end: stringOr(input["end"], undefined), allDay, tzid };
     const plan = planForMutation("event.move", ctx, mutation);
     const afterEv = primaryEvent(parseEvents(plan.newRaw));
     const range = fmtRange(afterEv?.start ?? start, afterEv?.end);
@@ -115,7 +112,7 @@ const eventSetTitle: CommandDescriptor = {
   schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
   appliesTo: appliesToExistingEvent,
   plan(input, ctx) {
-    const title = str(input["title"]);
+    const title = stringOr(input["title"], undefined);
     if (!title) throw new CoreError("fieldMissing", "event.set-title: title is missing", ["event.set-title", "title"]);
     const plan = planForMutation("event.set-title", ctx, { kind: "summary", summary: title });
     plan.summary = `Title changed: "${title}"`;
@@ -132,7 +129,7 @@ const eventSetLocation: CommandDescriptor = {
   schema: { type: "object", properties: { location: { type: "string" } }, required: ["location"] },
   appliesTo: appliesToExistingEvent,
   plan(input, ctx) {
-    const location = str(input["location"]);
+    const location = stringOr(input["location"], undefined);
     if (!location) throw new CoreError("fieldMissing", "event.set-location: location is missing", ["event.set-location", "location"]);
     const plan = planForMutation("event.set-location", ctx, { kind: "location", location });
     plan.summary = `Location changed: "${location}"`;
@@ -164,7 +161,7 @@ const eventSetUrl: CommandDescriptor = {
   schema: { type: "object", properties: { url: { type: "string", format: "uri" } }, required: ["url"] },
   appliesTo: appliesToExistingEvent,
   plan(input, ctx) {
-    const url = str(input["url"]);
+    const url = stringOr(input["url"], undefined);
     if (!url) throw new CoreError("fieldMissing", "event.set-url: url is missing", ["event.set-url", "url"]);
     const plan = planForMutation("event.set-url", ctx, { kind: "url", url });
     plan.summary = `URL changed: ${url}`;
@@ -196,7 +193,7 @@ const eventSetDescription: CommandDescriptor = {
   schema: { type: "object", properties: { description: { type: "string", format: "multiline" } }, required: ["description"] },
   appliesTo: appliesToExistingEvent,
   plan(input, ctx) {
-    const description = str(input["description"]);
+    const description = stringOr(input["description"], undefined);
     if (!description) throw new CoreError("fieldMissing", "event.set-description: description is missing", ["event.set-description", "description"]);
     const plan = planForMutation("event.set-description", ctx, { kind: "description", description });
     plan.summary = "Description changed";
@@ -221,6 +218,21 @@ const eventClearDescription: CommandDescriptor = {
   },
 };
 
+/** Die Adresse eines Teilnehmenden, wie sie im gespeicherten Rohtext steht; `undefined`, wenn niemand sie trägt. In einer pseudonymisierten Sammlung steht dort ein Platzhalter, eingegeben wird die echte.
+ *  Lässt sich eine Adresse nicht auflösen, ist „niemand“ keine Auskunft: dann wirft es `placeholderUnresolved`. */
+function storedAddress(ctx: CommandContext, wanted: readonly string[]): string | undefined {
+  let unread = false;
+  const plain = (address: string): string => {
+    const real = ctx.reveal ? ctx.reveal(address) : address;
+    if (real === undefined) unread = true;
+    return (real ?? address).toLowerCase();
+  };
+  const set = new Set(wanted.map(plain));
+  const found = primaryEvent(parseEvents(ctx.raw ?? ""))?.attendees.find((a) => set.has(plain(a.email)))?.email;
+  if (found === undefined && unread) throw new CoreError("placeholderUnresolved", "An address is a placeholder that cannot be resolved");
+  return found;
+}
+
 const eventAddAttendee: CommandDescriptor = {
   id: "event.add-attendee", kind: "event",
   title: "Add attendee", titleKey: "cmd.event.add-attendee.title",
@@ -236,11 +248,11 @@ const eventAddAttendee: CommandDescriptor = {
   },
   appliesTo: appliesToExistingEvent,
   plan(input, ctx) {
-    const email = str(input["email"]);
+    const email = stringOr(input["email"], undefined);
     if (!email) throw new CoreError("fieldMissing", "event.add-attendee: email is missing", ["event.add-attendee", "email"]);
-    const name = str(input["name"]);
+    const name = stringOr(input["name"], undefined);
     const rsvp = typeof input["rsvp"] === "boolean" ? input["rsvp"] : true;
-    const plan = planForMutation("event.add-attendee", ctx, { kind: "addAttendee", attendee: { email, name, rsvp } });
+    const plan = planForMutation("event.add-attendee", ctx, { kind: "addAttendee", attendee: { email: storedAddress(ctx, [email]) ?? email, name, rsvp } });
     plan.summary = `Attendee added: ${email}`;
     plan.summaryKey = "plan.event.add-attendee.summary";
     plan.summaryArgs = [email];
@@ -256,9 +268,11 @@ const eventRemoveAttendee: CommandDescriptor = {
   schema: { type: "object", properties: { email: { type: "string", format: "email" } }, required: ["email"] },
   appliesTo: appliesToExistingEvent,
   plan(input, ctx) {
-    const email = str(input["email"]);
+    const email = stringOr(input["email"], undefined);
     if (!email) throw new CoreError("fieldMissing", "event.remove-attendee: email is missing", ["event.remove-attendee", "email"]);
-    const plan = planForMutation("event.remove-attendee", ctx, { kind: "removeAttendee", email });
+    const stored = storedAddress(ctx, [email]);
+    if (stored === undefined) throw new CoreError("attendeeNotFound", "Nobody with this address is an attendee of this event");
+    const plan = planForMutation("event.remove-attendee", ctx, { kind: "removeAttendee", email: stored });
     plan.summary = `Attendee removed: ${email}`;
     plan.summaryKey = "plan.event.remove-attendee.summary";
     plan.summaryArgs = [email];
@@ -290,14 +304,13 @@ const eventSetPartstat: CommandDescriptor = {
   schema: { type: "object", properties: { partstat: { type: "string", enum: ["ACCEPTED", "DECLINED", "TENTATIVE"] } }, required: ["partstat"] },
   appliesTo: appliesToExistingEvent,
   plan(input, ctx) {
-    const partstat = str(input["partstat"]) as "ACCEPTED" | "DECLINED" | "TENTATIVE" | undefined;
+    const partstat = stringOr(input["partstat"], undefined) as "ACCEPTED" | "DECLINED" | "TENTATIVE" | undefined;
     if (!partstat) throw new CoreError("fieldMissing", "event.set-partstat: partstat is missing", ["event.set-partstat", "partstat"]);
     const ownSet = ownAddresses(ctx);
     if (ownSet.length === 0) throw new CoreError("ownAddressUnknown", "Own address unknown");
-    const beforeEv = primaryEvent(parseEvents(ctx.raw ?? ""));
-    const matched = beforeEv?.attendees.find((a) => ownSet.includes(a.email.toLowerCase()));
-    if (!matched) throw new CoreError("ownAddressNotAttendee", "Own address is not an attendee of this event");
-    const plan = planForMutation("event.set-partstat", ctx, { kind: "partstat", email: matched.email, partstat });
+    const matched = storedAddress(ctx, ownSet);
+    if (matched === undefined) throw new CoreError("ownAddressNotAttendee", "Own address is not an attendee of this event");
+    const plan = planForMutation("event.set-partstat", ctx, { kind: "partstat", email: matched, partstat });
     plan.summary = `Attendance status set: ${partstat}`;
     plan.summaryKey = "plan.event.set-partstat.summary";
     plan.summaryArgs = [partstat];
@@ -337,11 +350,11 @@ const eventCreate: CommandDescriptor = {
   },
   appliesTo: appliesToNewEvent,
   plan(input, ctx) {
-    const title = str(input["title"]);
-    const start = str(input["start"]);
+    const title = stringOr(input["title"], undefined);
+    const start = stringOr(input["start"], undefined);
     if (!title || !start) throw new CoreError("createNeedsTitleStart", "event.create: title and start are required");
     const alarms = alarmsOf(input["alarms"]);
-    const notePath = str(input["notePath"]);
+    const notePath = stringOr(input["notePath"], undefined);
     if (notePath) {
       // Die Ausgangsnotiz muss es geben und noch frei sein; sonst legte der Resync eine zweite an (nicht angelegt: dann bliebe
       // der Anspruch wirkungslos) oder ein zweiter Lauf desselben Plans einen zweiten Termin zur selben Notiz.
@@ -350,11 +363,11 @@ const eventCreate: CommandDescriptor = {
       if (note?.uid) throw new CoreError("noteAlreadyBound", `event.create: note ${notePath} is already bound to an event`, [notePath]);
     }
     const uid = `${newId("ev", ctx.rand)}@calendar-notes`;
-    const url = str(input["url"]);
+    const url = stringOr(input["url"], undefined);
     const newRaw = newEventIcs(
       {
-        uid, summary: title, start, end: str(input["end"]), allDay: typeof input["allDay"] === "boolean" ? input["allDay"] : undefined,
-        location: str(input["location"]), description: str(input["description"]),
+        uid, summary: title, start, end: stringOr(input["end"], undefined), allDay: typeof input["allDay"] === "boolean" ? input["allDay"] : undefined,
+        location: stringOr(input["location"], undefined), description: stringOr(input["description"], undefined),
         ...(url ? { url } : {}), ...(alarms.length ? { alarms } : {}),
       },
       { now: ctx.now },

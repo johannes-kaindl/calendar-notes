@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { scalarToString as str } from "../../../../code-kit/string-list";
 import { fmKeyFor, type FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
 import { frontmatterList, keepUserLinks, wikilinkDate, wikilinkPlainText } from "../../../../kit/frontmatter";
@@ -29,12 +30,6 @@ export interface PushHandEditsResult {
 const EVENT_SUPPORTED = ["title", "location", "url", "description", "start", "end"] as const;
 const CONTACT_SUPPORTED = ["email", "tel_cell", "tel_home", "tel_work", "org", "title", "note", "bday", "fn"] as const;
 
-function str(v: unknown): string | undefined {
-  if (v === undefined || v === null) return undefined;
-  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
-  return undefined;
-}
-
 function nullableStr(v: unknown): string | null {
   const s = str(v);
   return s === undefined || s === "" ? null : s;
@@ -52,6 +47,9 @@ const UNSENDABLE = "the value cannot be sent: a link without a date, an empty li
 /** Eine Abbildung (YAML-Objekt) ist kein Wert, den der Server führen kann. */
 const isObject = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** Ein Link, den `wikilinkPlainText` nicht auflöst (Klammer im Alias, Zeilenumbruch), ginge mit Klammern hinaus; führt der Server selbst solche Klammern, ist es sein Text. */
+const rawLink = (text: string, written: FmVal | undefined): boolean => text.includes("[[") && ![written].flat().some((w) => typeof w === "string" && w.includes("[["));
+
 /** Der Notizwert eines einwertigen Felds, wie er zum Server darf: nie mit eckigen Klammern. `undefined`: nicht sendbar (Datumsfeld mit Link ohne Datum, leerer Link,
  *  mehrere Werte), das Feld wird übersprungen, statt den Serverwert zu löschen. */
 function sendable(value: unknown, field: string, written: FmVal | undefined): unknown {
@@ -62,8 +60,11 @@ function sendable(value: unknown, field: string, written: FmVal | undefined): un
     return date !== value && date?.startsWith("--") && field !== "bday" ? undefined : date;
   }
   const text = wikilinkPlainText(unlinked([value], written === undefined ? undefined : [written].flat().map(String))[0]!);
-  return text === "" && value !== "" ? undefined : text;
+  return (text === "" && value !== "") || rawLink(text, written) ? undefined : text;
 }
+
+/** Ein gesetzter Wert, den die Abbildung nicht kennt: er geht nicht mit und muss in der Notiz bleiben. */
+const unmapped = (map: object | undefined, value: unknown): boolean => value !== undefined && value !== null && value !== "" && !(Object.values((map ?? {}) as Record<string, unknown>)).includes(value);
 
 function handEditedKeys(frontmatter: Record<string, unknown>, prevWritten: Record<string, FmVal>): string[] {
   const keys: string[] = [];
@@ -189,7 +190,7 @@ function planTodoHandEdits(ctx: CommandContext, frontmatter: Record<string, unkn
         const categories = unlinked(whole, prevWritten[fmKey]).map(wikilinkPlainText).filter((c) => c !== "");
         // Geleert wird nur, was in der Notiz leer ist: ein leerer Link oder ein einzelnes Komma löscht nichts.
         const emptied = raw === undefined || raw === null || raw === "" || (Array.isArray(raw) && raw.every((c) => c === null || c === ""));
-        const unsendable = [raw].flat().some(isObject) || (categories.length === 0 && !emptied);
+        const unsendable = [raw].flat().some(isObject) || (categories.length === 0 && !emptied) || categories.some((c) => rawLink(c, prevWritten[fmKey]));
         if (unsendable) skipped.push({ key: fmKey, reason: UNSENDABLE });
         else mutations.push({ kind: "categories", categories });
         break;
@@ -197,11 +198,13 @@ function planTodoHandEdits(ctx: CommandContext, frontmatter: Record<string, unkn
       case "status": {
         const s = reverseStatus(ctx.profile, beforeTodo.status, raw);
         if (s) mutations.push({ kind: "status", status: s });
+        else if (unmapped(ctx.profile.statusMap, raw)) skipped.push({ key: fmKey, reason: UNSENDABLE });
         break;
       }
       case "priority": {
         const p = reversePriority(ctx.profile, beforeTodo.priority, raw);
         if (p !== undefined) mutations.push({ kind: "priority", priority: p });
+        else if (unmapped(ctx.profile.priorityMap, raw)) skipped.push({ key: fmKey, reason: UNSENDABLE });
         break;
       }
     }
@@ -227,5 +230,5 @@ export function planPushHandEdits(ctx: CommandContext, frontmatter: Record<strin
   else if (ctx.profile.kind === "contact") plan = planContactHandEdits(ctx, frontmatter, prevWritten, keys, skipped);
   else if (ctx.profile.kind === "todo") plan = planTodoHandEdits(ctx, frontmatter, prevWritten, keys, skipped);
   else assertNever(ctx.profile.kind, "Hand-Edits");
-  return { plan, skipped };
+  return { plan: plan && skipped.length > 0 ? { ...plan, keep: skipped.map((s) => s.key) } : plan, skipped };
 }

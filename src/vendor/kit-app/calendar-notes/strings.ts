@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -142,6 +142,8 @@ export const EN: Record<string, string> = {
   "core.error.notVevent": "The data holds no event (VEVENT)",
   "core.error.notVtodo": "The data holds no task (VTODO)",
   "core.error.ownAddressNotAttendee": "Your own address is not an attendee of this event",
+  "core.error.attendeeNotFound": "Nobody with this address is an attendee of this event",
+  "core.error.placeholderUnresolved": "Nothing was changed: an address is a placeholder that the pseudonymizer cannot resolve (locked, not set up, or unknown)",
   "core.error.ownAddressUnknown": "Your own address is unknown — set it in the account settings",
   "core.error.profileNotFound": "No profile found for collection {0}",
   "core.error.timeRangeUtc": "The time range must be given as UTC timestamps (YYYYMMDDTHHMMSSZ)",
@@ -601,6 +603,8 @@ export const DE: Record<string, string> = {
   "core.error.notVevent": "Die Daten enthalten keinen Termin (VEVENT)",
   "core.error.notVtodo": "Die Daten enthalten keine Aufgabe (VTODO)",
   "core.error.ownAddressNotAttendee": "Deine eigene Adresse ist kein Teilnehmer dieses Termins",
+  "core.error.attendeeNotFound": "Niemand mit dieser Adresse nimmt an diesem Termin teil",
+  "core.error.placeholderUnresolved": "Nichts geändert: Eine Adresse ist ein Platzhalter, den der Pseudonymisierer nicht auflösen kann (gesperrt, nicht eingerichtet oder unbekannt)",
   "core.error.ownAddressUnknown": "Deine eigene Adresse ist unbekannt — trage sie in den Konto-Einstellungen ein",
   "core.error.profileNotFound": "Kein Profil für die Sammlung {0} gefunden",
   "core.error.timeRangeUtc": "Der Zeitraum muss als UTC-Zeitstempel angegeben werden (YYYYMMDDTHHMMSSZ)",

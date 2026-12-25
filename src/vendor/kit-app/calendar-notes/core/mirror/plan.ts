@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmVal, MappingProfile } from "./profile";
 import { toFrontmatter, type ManagedValues } from "./fields";
 import { mergeBody, userContent } from "./body";
 import { managedHash, fmEquals } from "./hash";
-import { keepUserLinks, losesUserLink } from "../../../../kit/frontmatter";
+import { keepUserLinks, losesUserLink, wikilinkPlainText } from "../../../../kit/frontmatter";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
 import { eventStatusValue, nextEventStatus } from "./event-status";
 import { fmKeyFor } from "./profile";
@@ -54,6 +54,8 @@ export interface UpsertInput {
   firstSync?: boolean;
   /** Nur beim Pseudonymisieren: die unersetzten Serverwerte. Ein Notizwert, der ihnen gleicht, ist Spiegelwert und wird beim ersten Abgleich ersetzt, sonst bliebe Klartext stehen. */
   plainValues?: ManagedValues;
+  /** Nur beim ersten Abgleich mit gespeichertem Rohtext: die Werte des zuletzt gesehenen Serverstands. Ein Notizwert, der ihnen gleicht, ist Spiegelwert. */
+  previousValues?: ManagedValues;
   /** Die Werte sind pseudonymisiert: ein selbst gesetzter Link, dessen Ziel noch einen Klarnamen trägt, bleibt stehen und wird in `linkKept` gemeldet (kein `handEdited`: der Neuaufbau verschont die Notiz deswegen nicht). */
   shielded?: boolean;
   /** Zeitpunkt des Anlegens fuer `{now}`/`{today}` in `onCreate`. Fehlt er, bleiben die Platzhalter stehen. */
@@ -68,6 +70,20 @@ function generatedOnCreate(onCreate: Record<string, FmVal>, now: Date | undefine
     out[k] = typeof v === "string" ? v.replaceAll("{now}", localIso(now)).replaceAll("{today}", localDate(now)) : v;
   }
   return out;
+}
+
+/** YAML ohne Anführungszeichen liest `[[Ziel]]` als Liste in einer Liste: für den Vergleich ist es der Link. */
+function unnest(v: unknown): unknown {
+  if (!Array.isArray(v)) return v;
+  const [inner] = v as unknown[];
+  if (v.length === 1 && Array.isArray(inner) && inner.length === 1 && typeof inner[0] === "string") return `[[${inner[0]}]]`;
+  return v.map(unnest);
+}
+
+/** Ein selbst gesetzter Link, dessen Text nur in der Schreibung vom Serverwert abweicht, bleibt stehen. */
+function sameButCase(current: unknown, incoming: FmVal): boolean {
+  if (typeof current !== "string" || typeof incoming !== "string" || !current.startsWith("[[")) return false;
+  return wikilinkPlainText(current).trim().toLowerCase() === incoming.trim().toLowerCase();
 }
 
 function isFilled(v: unknown): boolean {
@@ -102,10 +118,12 @@ export function planUpsert(i: UpsertInput): NotePlan {
     return { op: "create", path: i.path, uid: i.uid, ...rid, frontmatter: { ...generatedOnCreate(p.onCreate, i.now), ...set, ...statusFm }, body: mergeBody("", i.block, p.body), written, hash };
   }
 
-  const fm = i.existing.frontmatter;
+  const raw = i.existing.frontmatter;
+  const fm: Record<string, unknown> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, unnest(v)]));
   const effSet: Record<string, FmVal> = {};
   for (const [k, v] of Object.entries(set)) {
-    const next = keepUserLinks(fm[k], v, i.prevWritten?.[k]);
+    const linked = keepUserLinks(fm[k], v, i.prevWritten?.[k]);
+    const next = linked === v && sameButCase(fm[k], v) && !fmEquals(fm[k], i.prevWritten?.[k]) ? (fm[k] as string) : linked;
     if (!fmEquals(fm[k], next)) effSet[k] = next;
   }
   if (statusKey && p.eventStatusMap) {
@@ -117,9 +135,13 @@ export function planUpsert(i: UpsertInput): NotePlan {
   const effUnset = unset.filter((k) => Object.hasOwn(fm, k) && fm[k] !== undefined && (system.has(k) || (Object.hasOwn(i.prevWritten ?? {}, k) && fmEquals(fm[k], i.prevWritten![k], { linkAware: true }))));
   const kept: string[] = [];
   if (i.firstSync) {
+    // Die Absage gewinnt auch über einen Arbeitsstand (geplant, abgeschlossen); dass er ersetzt wurde, wird gemeldet.
+    const map = p.eventStatusMap;
+    if (statusKey && map && Object.hasOwn(effSet, statusKey) && isFilled(fm[statusKey]) && !Object.values(map).some((w) => w === fm[statusKey])) kept.push(statusKey);
     if (statusKey) system.add(statusKey);
     const plain = i.plainValues ? toFrontmatter(i.plainValues, p).set : {};
-    const mirrored = (k: string): boolean => plain[k] !== undefined && fmEquals(fm[k], plain[k], { linkAware: true });
+    const previous = i.previousValues ? toFrontmatter(i.previousValues, p).set : {};
+    const mirrored = (k: string): boolean => [plain[k], previous[k]].some((v) => v !== undefined && fmEquals(fm[k], v, { linkAware: true }));
     for (const k of Object.keys(effSet)) {
       if (system.has(k) || !isFilled(fm[k])) continue;
       if (mirrored(k)) continue;
@@ -134,17 +156,30 @@ export function planUpsert(i: UpsertInput): NotePlan {
   const newBody = mergeBody(i.existing.body, i.block, p.body);
   const bodyChanged = newBody !== i.existing.body;
   const handEdited: string[] = [];
+  const clear = i.shielded && i.plainValues ? toFrontmatter(i.plainValues, p).set : {};
   if (i.prevWritten) for (const [k, v] of Object.entries(i.prevWritten)) {
+    // Unter Schutz ist ein Link, dessen Text der Klarname ist, Spiegelwert: er wird ersetzt und verschont die Notiz beim Neuaufbau nicht.
+    if (clear[k] !== undefined && Object.hasOwn(effSet, k) && fmEquals(fm[k], clear[k], { linkAware: true })) continue;
     // Ein gleichwertiger Link ist keine Handänderung, außer der Plan ersetzt oder leert ihn (dann muss der Neuaufbau die Notiz verschonen).
     const lost = (Object.hasOwn(effSet, k) || effUnset.includes(k)) && losesUserLink(fm[k], effSet[k], v);
     if (lost || !fmEquals(fm[k], keepUserLinks(fm[k], v))) handEdited.push(k);
+  }
+  if (i.prevWritten && !i.firstSync) {
+    // Überschrieben oder am Server entfernt, ohne dass der Stand dieses Geräts den Wert erklärt: beides wird genannt.
+    for (const [k, v] of Object.entries(effSet)) {
+      if (system.has(k) || k === statusKey || Object.hasOwn(i.prevWritten, k) || !isFilled(fm[k]) || fmEquals(fm[k], v, { linkAware: true })) continue;
+      if (!(Object.hasOwn(p.onCreate, k) && fmEquals(fm[k], p.onCreate[k]))) kept.push(k);
+    }
+    // Ein Klartext-Spiegelwert unter Schutz ist kein Handwert: er wird ersetzt und verschont die Notiz nicht.
+    for (let n = kept.length - 1; n >= 0; n--) if (clear[kept[n]!] !== undefined && fmEquals(fm[kept[n]!], clear[kept[n]!], { linkAware: true })) kept.splice(n, 1);
+    for (const k of unset) if (!system.has(k) && Object.hasOwn(i.prevWritten, k) && isFilled(fm[k]) && !effUnset.includes(k)) kept.push(k);
   }
   for (const k of kept) if (!handEdited.includes(k)) handEdited.push(k);
   const linkKept = i.shielded ? [...new Set([...Object.keys(set), ...unset])].filter((k) => {
     if (effUnset.includes(k)) return false;
     const own = [i.prevWritten?.[k], set[k]].flat();
     // Jeder Link einzeln, auch mitten im Text; geprueft wird sein Ziel (vor dem Anzeigetext).
-    return [Object.hasOwn(effSet, k) ? effSet[k] : fm[k]].flat().some((v) => typeof v === "string" && !own.includes(v) && (v.match(/\[\[[^[\]\n]*\]\]/g) ?? []).some((link) => findPlaceholders(link.slice(2, -2).split("|")[0]!).length === 0));
+    return [Object.hasOwn(effSet, k) ? effSet[k] : fm[k]].flat().some((v) => typeof v === "string" && !own.includes(v) && (v.match(/\[\[[^[\]\n]*\]\]/g) ?? []).some((link) => findPlaceholders(link.slice(2, -2).split("|")[0]!.split("/").pop()!).length === 0));
   }) : [];
   const reported = linkKept.length > 0 ? { linkKept } : {};
   if (Object.keys(effSet).length === 0 && effUnset.length === 0 && !bodyChanged && kept.length === 0) {
@@ -152,7 +187,7 @@ export function planUpsert(i: UpsertInput): NotePlan {
     return { op: "skip", path: i.existing.path, uid: i.uid, ...rid, reason: "unchanged", written, hash, ...reported };
   }
   return { op: "update", path: i.existing.path, uid: i.uid, ...rid, set: effSet, unset: effUnset, ...(bodyChanged ? { body: newBody, zone: i.block } : {}), written, hash, handEdited, ...reported,
-    seen: Object.fromEntries([...Object.keys(effSet), ...effUnset].map((k) => [k, fm[k]])) };
+    seen: Object.fromEntries([...Object.keys(effSet), ...effUnset].map((k) => [k, raw[k]])) };
 }
 
 function uidOf(p: MappingProfile, n: ExistingNote): string {
@@ -163,12 +198,18 @@ function uidOf(p: MappingProfile, n: ExistingNote): string {
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const isTimestamp = (v: unknown): boolean => v instanceof Date || (typeof v === "string" && TIMESTAMP.test(v));
 
+/** Obsidian schreibt Links beim Umbenennen um: ein `series`-Link mit gleichem Anzeigetext ist keine Handänderung. */
+function renamedSeriesLink(p: MappingProfile, key: string, value: unknown, written: unknown): boolean {
+  if (key !== (fmKeyFor(p, "series") ?? "series") || typeof value !== "string" || typeof written !== "string") return false;
+  return value.startsWith("[[") && written.startsWith("[[") && wikilinkPlainText(value) === wikilinkPlainText(written);
+}
+
 /** Frontmatter, das nicht vom Abgleich stammt: eigene Felder und von Hand geänderte Werte. */
 function ownFields(p: MappingProfile, fm: Record<string, unknown>, written: Record<string, FmVal>): boolean {
   const system = new Set([p.uidField, p.sourceField, p.etagField, p.stateField, p.recurrenceIdField]);
   const statusKey = p.kind === "event" && p.eventStatusMap ? fmKeyFor(p, "status") : null;
   return Object.entries(fm).some(([k, v]) => {
-    if (system.has(k) || !isFilled(v)) return false;
+    if (system.has(k) || !isFilled(v) || renamedSeriesLink(p, k, v, written[k])) return false;
     // Zeitstempel setzen Linter: solange der Abgleich sie nicht selbst schreibt, sind sie kein eigener Inhalt.
     if ((k === "created" || k === "updated") && !Object.hasOwn(written, k) && isTimestamp(v)) return false;
     if (k === statusKey && Object.values(p.eventStatusMap ?? {}).some((s) => s === v)) return false;
@@ -183,7 +224,7 @@ function ownFields(p: MappingProfile, fm: Record<string, unknown>, written: Reco
 function changedByHand(p: MappingProfile, fm: Record<string, unknown>, written: Record<string, FmVal>): string[] {
   const system = new Set([p.uidField, p.sourceField, p.etagField, p.stateField, p.recurrenceIdField]);
   if (p.kind === "event" && p.eventStatusMap) system.add(fmKeyFor(p, "status") ?? "");
-  return Object.entries(written).filter(([k, v]) => !system.has(k) && isFilled(v) && !fmEquals(fm[k], keepUserLinks(fm[k], v))).map(([k]) => k);
+  return Object.entries(written).filter(([k, v]) => !system.has(k) && isFilled(v) && !renamedSeriesLink(p, k, fm[k], v) && !fmEquals(fm[k], keepUserLinks(fm[k], v))).map(([k]) => k);
 }
 
 /** `written`: der zuletzt geschriebene Stand dieser Notiz. Eine Notiz mit eigenem Inhalt (Text, Felder) oder mit Kopien gleicher Kennung wird nur markiert, nie weggelegt. */

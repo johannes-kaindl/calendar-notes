@@ -1,4 +1,4 @@
-// vendored from code-kit@0.140.0, src/ts/pure/similarity.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/similarity.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Two measures of how alike two short strings are. They answer different questions and are not interchangeable.
  *
  *  - {@link editDistance}: how many characters apart (a **typo**: "Projekte" / "Projkete").

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/obsidian/show-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/obsidian/show-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 import { copyToClipboard } from "./clipboard";
 
@@ -64,7 +64,8 @@ class ShowTextModal extends Modal {
     if (message !== undefined) for (const line of Array.isArray(message) ? message : [message]) contentEl.createEl("p", { text: line });
     const field = contentEl.createEl("textarea", {
       cls: "okit-show-text",
-      attr: { rows: String(opts.rows ?? 14), readonly: "readonly", spellcheck: "false", "aria-label": opts.title },
+      // `cols`: Schaltet Obsidian das Plugin ab, ist dessen styles.css weg, ein offener Dialog steht aber noch da. Mit SHOW_TEXT_CSS gilt die volle Breite.
+      attr: { rows: String(opts.rows ?? 14), cols: "60", readonly: "readonly", spellcheck: "false", "aria-label": opts.title },
     });
     field.value = opts.text;
     const btns = contentEl.createDiv({ cls: "modal-button-container" });

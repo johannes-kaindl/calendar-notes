@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/dav/requests.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/dav/requests.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { CoreError } from "../errors";
 import { escapeHtmlAttr } from "../../../../code-kit/html-escape";
 export const NS = {
@@ -29,12 +29,13 @@ export function syncCollectionBody(syncToken: string | undefined, props: string[
 
 const hrefTags = (hrefs: string[]) => hrefs.map((h) => `<d:href>${xmlEscape(h)}</d:href>`).join("");
 
-export function calendarMultigetBody(hrefs: string[]): string {
-  return `${HEAD}<c:calendar-multiget ${XMLNS}><d:prop><d:getetag/><c:calendar-data/></d:prop>${hrefTags(hrefs)}</c:calendar-multiget>`;
+/** `etagOnly`: nur nachfragen, ob es die Einträge gibt, ohne ihre Daten zu holen. */
+export function calendarMultigetBody(hrefs: string[], etagOnly = false): string {
+  return `${HEAD}<c:calendar-multiget ${XMLNS}><d:prop><d:getetag/>${etagOnly ? "" : "<c:calendar-data/>"}</d:prop>${hrefTags(hrefs)}</c:calendar-multiget>`;
 }
 
-export function addressbookMultigetBody(hrefs: string[]): string {
-  return `${HEAD}<cr:addressbook-multiget ${XMLNS}><d:prop><d:getetag/><cr:address-data/></d:prop>${hrefTags(hrefs)}</cr:addressbook-multiget>`;
+export function addressbookMultigetBody(hrefs: string[], etagOnly = false): string {
+  return `${HEAD}<cr:addressbook-multiget ${XMLNS}><d:prop><d:getetag/>${etagOnly ? "" : "<cr:address-data/>"}</d:prop>${hrefTags(hrefs)}</cr:addressbook-multiget>`;
 }
 
 const TIME_RANGE_TS = /^\d{8}T\d{6}Z$/;

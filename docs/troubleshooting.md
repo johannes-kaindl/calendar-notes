@@ -98,7 +98,7 @@ The text after the colon says what the server answered. Common cases:
 
 > No supported field changed — skipped: …
 
-**Cause:** editing the frontmatter of a mirrored note never writes to the server by itself; the next sync even overwrites it. **Write hand edits to the server** sends only supported fields, and reports the others as skipped.
+**Cause:** editing the frontmatter of a mirrored note never writes to the server by itself, and a value you changed is replaced when the entry changes on the server. **Write hand edits to the server** sends only supported fields, and reports the others as skipped.
 
 **Fix:** run **Write hand edits to the server**, review the diff and confirm. For anything else use the change commands.
 

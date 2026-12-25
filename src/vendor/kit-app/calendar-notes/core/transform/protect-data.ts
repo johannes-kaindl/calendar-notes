@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/transform/protect-data.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/transform/protect-data.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Termin und Kontakt gehen durch den Pseudonymizer, bevor aus ihnen Werte, Block, Dateiname und Prüfsumme werden (Welle 48, p-cal; Spec `2026-12-17-pseudonymisieren-design`).
 //
 // Rein: der Port `(req) => Promise<PortOutcome>` kommt hinein, die obsidian-Schicht bindet ihn an `pseudonymizeFor(app, mode, req)` (Kit, `obsidian/pseudonymizer-call`). Der Schalter
@@ -9,8 +9,9 @@
 // Zusagen: alles oder nichts (fehlt im Ergebnis ein gesendeter Teil, ist es `error/incomplete`); der Ausgang ist ein Wert, die Funktion wirft nie; das Original bleibt unverändert.
 import type { TransformEntity, TransformPart, TransformRequest, TransformResult } from "../../../../kit/pseudonymizer-source";
 import { errorMessage } from "../../../../code-kit/error-message";
+import { findPlaceholders } from "../../../../code-kit/placeholder";
 import type { ContactData, EventData } from "../ical";
-import { shapeAdr, unfoldLines } from "../../../../kit/vcard-raw-shape";
+import { shapeAdr, splitRaw, unfoldLines } from "../../../../kit/vcard-raw-shape";
 
 /** Der Ausgang des Ports; dieselbe Form wie `PseudonymizeOutcome` im Kit (src/core importiert nicht aus der obsidian-Schicht). */
 export type PortOutcome =
@@ -119,6 +120,98 @@ function socialHandles(raw: string): string[] {
   return out;
 }
 
+const LINE_BREAK = /\r\n?|\n/g;
+const breaksIn = (text: string): number => text.match(LINE_BREAK)?.length ?? 0;
+
+/** Die Wörter außerhalb der Platzhalter, mit Anzahl. */
+function openWords(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  let at = 0;
+  for (const p of [...findPlaceholders(text), { start: text.length, end: text.length }]) {
+    for (const [w] of text.slice(at, p.start).matchAll(/[\p{L}\p{N}]+/gu)) out.set(w, (out.get(w) ?? 0) + 1);
+    at = p.end;
+  }
+  return out;
+}
+
+/** Ob in `next` kein Wort offen steht, das in `shown` ersetzt ist. */
+function opensNothing(next: string, shown: string): boolean {
+  const seen = openWords(shown);
+  return [...openWords(next)].every(([w, n]) => n <= (seen.get(w) ?? 0));
+}
+
+/** Teilt `before` nur an den Umbrüchen, die im ersetzten Text `after` noch stehen: ein Wert, der über zwei Zeilen lief, bleibt ganz. `undefined`, wenn die Texte nicht zueinander passen. */
+function linesAround(before: string, after: string): string[] | undefined {
+  const lines: string[] = [];
+  const holders = findPlaceholders(after);
+  let line = 0;
+  let from = 0;
+  let at = 0;
+  for (let i = 0; i <= holders.length; i++) {
+    const h = holders[i];
+    const between = after.slice(at, h?.start ?? after.length);
+    const pos = i === 0 ? 0 : h === undefined ? before.length - between.length : before.indexOf(between, from);
+    if (pos < from || !before.startsWith(between, pos)) return undefined;
+    for (const m of between.matchAll(LINE_BREAK)) {
+      lines.push(before.slice(line, pos + m.index));
+      line = pos + m.index + m[0].length;
+    }
+    from = pos + between.length;
+    at = h?.end ?? at;
+  }
+  return [...lines, before.slice(line)];
+}
+
+/** Ob es sich lohnt, für die einzelnen Zeilen auf eine Entscheidung zu warten: bei einem wirklich neuen Wert, oder wenn jede Hälfte eines ersetzten Werts für sich erkannt wird (Straße und Ort einer Anschrift:
+ *  nach der Antwort bleibt der Umbruch). „Frau Anna⏎Muster“ oder eine IBAN über zwei Zeilen bleiben auch nach der Antwort verschmolzen. `ask`: die ersetzten Zeilen, `undefined`, wenn eine wartet. */
+async function answerHelps(merged: readonly TransformPart[], values: ReadonlyMap<string, string>, ask: (lines: string[]) => Promise<string[] | undefined>): Promise<boolean> {
+  for (const p of merged) {
+    const whole = linesAround(p.value, values.get(p.id) ?? "");
+    const shown = whole && await ask(whole);
+    if (whole === undefined || shown === undefined) return true;
+    let helps = true;
+    for (const [k, line] of whole.entries()) {
+      for (const half of breaksIn(line) > 0 ? line.split(LINE_BREAK).filter((x) => x !== "") : []) {
+        const own = await ask([half]);
+        if (own !== undefined && !opensNothing(own[0] ?? "", shown[k] ?? "")) helps = false;
+      }
+    }
+    if (helps) return true;
+  }
+  return false;
+}
+
+/** Ein bekannter Wert passt auch über einen Umbruch hinweg: „Thomas⏎Martin“ in einer Namensliste wird ein Platzhalter, wenn es einen Kontakt „Thomas Martin“ gibt, und beim Senden stünden beide in einer Zeile.
+ *  Solche Teile gehen noch einmal Zeile für Zeile durch die Erkennung. Das Ergebnis gilt nur, wenn dabei kein Wort offen steht, das vorher ersetzt war; der Schutz geht vor. Braucht eine
+ *  Zeile eine Entscheidung, wartet das ganze Objekt wie bei jedem neuen Wert. Unbeaufsichtigt nur, wenn die Antwort etwas nützt (`answerHelps`); sonst gilt das erste Ergebnis, und der Wert steht nach der
+ *  nächsten Änderung beim Server in einer Zeile. */
+async function keepBreaks(req: TransformRequest, values: Map<string, string>, port: ProtectPort): Promise<Exclude<PortOutcome, { kind: "pseudonymized" }> | undefined> {
+  const merged = req.parts.filter((p) => p.kind === "text" && breaksIn(values.get(p.id) ?? "") < breaksIn(p.value));
+  if (merged.length === 0) return undefined;
+  const linesOf = (id: string, lines: readonly string[]): TransformPart[] => lines.map((value, k): TransformPart => ({ id: `${id}/${String(k)}`, kind: "text", value })).filter((p) => p.value !== "");
+  const out = await port({ ...req, parts: merged.flatMap((p) => linesOf(p.id, p.value.split(LINE_BREAK))) });
+  if (out.kind === "wait" && out.reason === "deferred") {
+    const ask = async (lines: string[]): Promise<string[] | undefined> => {
+      const r = await port({ ...req, parts: linesOf("line", lines) });
+      const got = r.kind === "pseudonymized" ? new Map(r.result.parts.map((p) => [p.id, p.value])) : undefined;
+      return got && lines.map((_, k) => got.get(`line/${String(k)}`) ?? "");
+    };
+    if (!await answerHelps(merged, values, ask)) return undefined;
+  }
+  if (out.kind !== "pseudonymized") return out;
+  const lines = new Map(out.result.parts.map((p) => [p.id, p.value]));
+  for (const p of merged) {
+    let k = 0;
+    const line = (value: string): string | undefined => { const id = `${p.id}/${String(k++)}`; return value === "" ? "" : lines.get(id); };
+    const ends = p.value.match(LINE_BREAK) ?? [];
+    const own = p.value.split(LINE_BREAK).map(line);
+    if (own.some((v) => v === undefined)) continue;
+    const next = own.map((v, i) => `${v ?? ""}${ends[i] ?? ""}`).join("");
+    if (breaksIn(next) === breaksIn(p.value) && opensNothing(next, values.get(p.id) ?? "")) values.set(p.id, next);
+  }
+  return undefined;
+}
+
 /** Das Ergebnis für ein ganzes Objekt: ersetzte Daten je Notiz (in der Reihenfolge der Eingabe) und, wenn der Rohtext mitging, dessen ersetzte Form. */
 export type ProtectObjectOutcome =
   | { kind: "data"; items: (ContactData | EventData)[]; raw?: string; plain?: true }
@@ -126,7 +219,7 @@ export type ProtectObjectOutcome =
   | { kind: "error"; reason: string; message: string };
 
 /** Schickt ein ganzes Objekt (alle Notizen eines Termins samt Ausnahmen, oder einen Kontakt) und optional dessen Rohtext in EINER Anfrage durch den Pseudonymizer: ein Prüffenster, eine Entscheidung.
- *  Der Rohtext geht entfaltet mit (`unfoldLines`), die UIDs stehen in `keep` (eine UID wie `x@example.org` sähe sonst wie eine Adresse aus). `data` bleibt unverändert. */
+ *  Der Rohtext geht entfaltet mit (`unfoldLines`) und in Teilen (`splitRaw`: eine Beschreibung mit offenem Codeblock versteckte sonst die Teilnehmenden dahinter), die UIDs stehen in `keep` (eine UID wie `x@example.org` sähe sonst wie eine Adresse aus). `data` bleibt unverändert. */
 export async function protectObject(kind: ProtectKind, items: (ContactData | EventData)[], raw: string | undefined, port: ProtectPort, opts: { documentKey: string; interactive: boolean; title?: string }): Promise<ProtectObjectOutcome> {
   const copies = items.map((d) => structuredClone(d));
   const slots: Slot[] = [];
@@ -142,14 +235,19 @@ export async function protectObject(kind: ProtectKind, items: (ContactData | Eve
     for (const n of relatedNames(raw)) { entities.push({ name: n }); entities.push(...nameVariants(n)); }
     for (const n of socialHandles(raw)) entities.push({ name: n });
   }
+  // Ein schon ersetzter Text (Neuaufbau eines gespeicherten Standes) nennt Platzhalter als Namen; als bekannte Namen gemeldet gälten sie als neue Werte, die eine Entscheidung brauchen.
+  const fresh = (v: string | undefined): v is string => v !== undefined && findPlaceholders(v).length === 0;
+  const people = entities.flatMap(({ name, email, ...e }) => (fresh(name) || fresh(email) ? [{ ...e, ...(fresh(name) ? { name } : {}), ...(fresh(email) ? { email } : {}) }] : []));
   if (slots.length === 0 && (rawText === undefined || rawText === "")) return { kind: "data", items };
 
   const parts: TransformPart[] = slots.map((s) => ({ id: s.id, kind: s.kind, value: s.value }));
-  if (rawText !== undefined && rawText !== "") parts.push({ id: "raw", kind: "text", value: rawText });
+  const split = rawText === undefined || rawText === "" ? undefined : splitRaw(rawText);
+  const rawIds = (split?.parts ?? []).map((_, i) => (i === 0 ? "raw" : `raw.${String(i)}`));
+  split?.parts.forEach((value, i) => { if (value !== "") parts.push({ id: rawIds[i] as string, kind: "text", value }); });
   const keep = [...new Set(items.map((d) => d.uid).filter((u) => u !== ""))];
   const req: TransformRequest = {
     caller: PROTECT_CALLER, documentKey: opts.documentKey, interactive: opts.interactive,
-    ...(opts.title !== undefined ? { title: opts.title } : {}), parts, entities, keep,
+    ...(opts.title !== undefined ? { title: opts.title } : {}), parts, entities: people, keep,
   };
   let out: PortOutcome;
   try {
@@ -164,8 +262,18 @@ export async function protectObject(kind: ProtectKind, items: (ContactData | Eve
     case "pseudonymized": {
       const values = new Map(out.result.parts.map((p) => [p.id, p.value]));
       for (const p of parts) if (typeof values.get(p.id) !== "string") return { kind: "error", reason: "incomplete", message: "The pseudonymizer result is missing a part that was sent." };
+      let again: Awaited<ReturnType<typeof keepBreaks>>;
+      try {
+        again = await keepBreaks(req, values, port);
+      } catch (e) {
+        return { kind: "error", reason: "threw", message: errorMessage(e) };
+      }
+      if (again?.kind === "error") return { kind: "error", reason: again.reason, message: again.message };
+      if (again !== undefined) return { kind: "wait", reason: again.reason, message: again.kind === "wait" ? again.message : "The pseudonymizer was no longer ready for the second request." };
+      const nextRaw = split?.join(rawIds.map((id) => values.get(id) ?? ""));
+      if (split !== undefined && nextRaw === undefined) return { kind: "error", reason: "incomplete", message: "The pseudonymizer changed the lines of the stored text." };
       for (const s of slots) s.set(values.get(s.id) as string);
-      return { kind: "data", items: copies, ...(rawText !== undefined && rawText !== "" ? { raw: values.get("raw") as string } : {}) };
+      return { kind: "data", items: copies, ...(nextRaw !== undefined ? { raw: nextRaw } : {}) };
     }
     default: return { kind: "error", reason: "unknown-outcome", message: "Unknown pseudonymizer outcome." };
   }

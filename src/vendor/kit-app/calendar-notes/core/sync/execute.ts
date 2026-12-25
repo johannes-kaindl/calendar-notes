@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { CommandPlan } from "../commands/types";
 import { deleteObject, getObject, headEtag, putObject } from "../dav/client";
 import { DavError } from "../dav/types";
@@ -9,11 +9,12 @@ import type { NotePlan } from "../mirror/plan";
 import { keepFailed } from "./keep-failed";
 import { windowFor } from "../mirror/window";
 import { effectiveProfile, sourceOf, type PluginSettings } from "../settings";
-import type { SyncDeps } from "./types";
+import type { RestorePort, SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
-import { findPlaceholders } from "../../../../code-kit/placeholder";
+import type { CollectionState } from "../state/collection-state";
+import { findPlaceholders, PLACEHOLDER_ID_ALPHABET } from "../../../../code-kit/placeholder";
 import type { CollectionConfig } from "../settings";
-import { unshapeAdr } from "../../../../kit/vcard-raw-shape";
+import { bytesDamaged, foldLines, mapRawValues, openBreaks, unfoldLines, unshapeAdr } from "../../../../kit/vcard-raw-shape";
 
 /** Neutrale Fehlercodes statt deutschsprachiger Strings (`src/core/**` bleibt i18n-frei) —
  *  die Obsidian-Schicht uebersetzt ueber `execute.error.<code>` (s. `obsidian/execute-i18n.ts`). */
@@ -42,6 +43,24 @@ function resolve(deps: SyncDeps, settings: PluginSettings, plan: CommandPlan): R
 }
 
 /**
+ * Was beim Senden übersprungen wurde, überschreibt der Nachzug nicht: die Schlüssel fallen aus den Plänen, und ihr Stand
+ * (`written`) bleibt der alte, damit sie weiter als Handänderung gelten.
+ */
+function keepUnsent(result: ReturnType<typeof applyDelta>, before: CollectionState, keep: string[]): void {
+  for (const plan of result.plans) {
+    if (plan.op !== "update") continue;
+    for (const k of keep) { delete plan.set[k]; delete plan.seen?.[k]; }
+    plan.unset = plan.unset.filter((k) => !keep.includes(k));
+    const hp = result.origin.get(plan);
+    const rid = plan.recurrenceId ?? "";
+    const old = hp === undefined ? undefined : before.objects[hp]?.notes[rid]?.written;
+    const next = hp === undefined ? undefined : result.state.objects[hp]?.notes[rid];
+    if (!old || !next) continue;
+    for (const k of keep) if (Object.hasOwn(old, k)) next.written[k] = old[k]!;
+  }
+}
+
+/**
  * Fragt genau EIN Objekt frisch vom Server ab und speist es als gezielten
  * (Ein-Objekt-)Delta durch `applyDelta` — statt eines vollen Collection-Sync-Laufs
  * nach jedem Kommando. Fehlt das Objekt (404 → geloescht), wird es als `deleted`
@@ -64,8 +83,10 @@ export async function resyncObject(
   collectionId: string,
   href: string,
   claim?: { path: string; uid: string },
+  keep: string[] = [],
+  targetSource?: string,
 ): Promise<{ plans: NotePlan[]; error?: string }> {
-  const col = settings.collections.find((c) => c.id === collectionId);
+  const col = settings.collections.find((c) => c.id === collectionId && (targetSource === undefined || sourceOf(c) === targetSource));
   // Fix M7 (Review-Runde 3): fruehere Version gab hier `{ plans: [] }` OHNE `error` zurueck —
   // der Aufrufer (`executeCommandPlanLocked`) liest `!resync.error` als `resynced: true` und
   // haette einen fehlgeschlagenen Resync faelschlich als Erfolg gemeldet. Dieselben neutralen
@@ -123,6 +144,7 @@ export async function resyncObject(
   // `emit("changed", …)` AUSSERHALB des try-Blocks — s. selber Kommentar in `service.ts`
   // (Fix-Runde 1, Punkt 1): ein werfender Listener darf nicht als Resync-Fehler dieses
   // Plans gezaehlt werden, obwohl `executor.execute(plan)` erfolgreich war.
+  if (keep.length > 0) keepUnsent(applyResult, state, keep);
   const execErrors: string[] = [];
   const failed = new Set<NotePlan>();
   for (const plan of applyResult.plans) {
@@ -194,22 +216,105 @@ export async function executeCommandPlans(deps: SyncDeps, settings: PluginSettin
   }
 }
 
-/** Text, der zum Server geht: Platzhalter aus dem Pseudonymisieren werden vorher zurückgesetzt. Bleibt einer unauflösbar, wird nichts gesendet (ein Platzhalter im Adressbuch wäre ein Datenverlust beim Anbieter).
- *  Gilt in jeder Stellung, auch in „Aus“: eine Notiz kann aus einer früheren Stellung Platzhalter tragen (Neuaufbau übersprungen, Stellung gewechselt). Die Rücknahme läuft dann wie in „Verlangt“. */
-export function releaseForServer(deps: SyncDeps, col: CollectionConfig | undefined, text: string): { ok: true; text: string } | { ok: false } {
-  // Ohne Sammlung (Einladung eines verwaisten Ziels) gilt „Aus“: ein Text mit Platzhaltern geht nur zurückgesetzt hinaus.
+type Released = { ok: true; text: string } | { ok: false };
+
+const FIELD_WORD = "(?:mail|telefon|adresse|nummer|phone|address|iban|number)";
+const ID = `[${PLACEHOLDER_ID_ALPHABET}]{10}`;
+/** Ein Platzhalter ohne Blick auf das Zeichen davor und danach; Gruppe 1 ist die Nummer am Ende. Ohne `u`: mit `i` zusammen läse es fremde Zeichen als s und k. */
+const PLACEHOLDER_ANYWHERE = new RegExp(`(?:(?:person|organisation)_${ID}(?:_${FIELD_WORD})?|${FIELD_WORD}_${ID})(_(?:[1-9][0-9]|[2-9]))?`, "gi");
+
+/** Setzt Platzhalter zurück, an denen links oder rechts ein Wort klebt („Person_…s Geburtstag“, „Musterweg 12½“, „müller@example.org“): die Erkennung setzt sie selbst an solche Stellen, `findPlaceholders`
+ *  liest sie dort nicht. Ersetzt wird nur, was der Pseudonymizer kennt; eine Kennung hat immer zehn Zeichen, ist also nie der Anfang einer längeren. */
+function revealGlued(text: string, restore: (raw: string) => string | undefined): string {
+  let clean: Set<number> | undefined;
+  let out = "";
+  let done = 0;
+  PLACEHOLDER_ANYWHERE.lastIndex = 0;
+  for (let m = PLACEHOLDER_ANYWHERE.exec(text); m !== null; m = PLACEHOLDER_ANYWHERE.exec(text)) {
+    clean ??= new Set(findPlaceholders(text).map((p) => p.start));
+    if (clean.has(m.index)) continue;
+    // „_20“ vor weiteren Ziffern („_2026“) ist keine Nummer des Platzhalters; „_15“ vor „Uhr“ ist nur dann eine, wenn der Pseudonymizer sie kennt.
+    const short = m[1] === undefined ? m[0] : m[0].slice(0, -m[1].length);
+    let raw = m[1] !== undefined && /\d/.test(text.charAt(m.index + m[0].length)) ? short : m[0];
+    let value = restore(raw);
+    if ((value === undefined || value === raw) && raw !== short) value = restore(raw = short);
+    if (value === undefined || value === raw) { PLACEHOLDER_ANYWHERE.lastIndex = m.index + 1; continue; }
+    out += text.slice(done, m.index) + value;
+    done = m.index + raw.length;
+    PLACEHOLDER_ANYWHERE.lastIndex = done;
+  }
+  return out + text.slice(done);
+}
+
+/** Fragt den Rückweg; „Aus“ läuft dabei wie „Verlangt“. */
+function askBack(deps: SyncDeps, col: CollectionConfig | undefined, text: string): ReturnType<RestorePort> | undefined {
   const mode = col?.pseudonymize ?? "off";
-  if (mode === "off" && findPlaceholders(text).length === 0) return { ok: true, text };
-  const port = deps.restorePort?.(mode === "off" ? "required" : mode);
-  if (port === undefined) return findPlaceholders(text).length === 0 ? { ok: true, text } : { ok: false };
-  const r = port(text);
-  return r.kind === "release" ? { ok: true, text: unshapeAdr(r.text) } : { ok: false };
+  return deps.restorePort?.(mode === "off" ? "required" : mode)(text);
+}
+
+/** Setzt die Platzhalter EINES Textes zurück (ein Feldwert, eine Adresse; nicht der Rohtext, dafür `revealRaw`). Bleibt einer unauflösbar, ist das Ergebnis `ok: false`.
+ *  Gilt in jeder Stellung, auch in „Aus“: eine Notiz kann aus einer früheren Stellung Platzhalter tragen (Neuaufbau übersprungen, Stellung gewechselt). Die Rücknahme läuft dann wie in „Verlangt“.
+ *  Ohne Sammlung (Einladung eines verwaisten Ziels) gilt „Aus“. */
+export function revealText(deps: SyncDeps, col: CollectionConfig | undefined, text: string): Released {
+  const restore = (t: string): string | undefined => { const r = askBack(deps, col, t); return r?.kind === "release" ? r.text : undefined; };
+  const free = revealGlued(text, restore);
+  if (findPlaceholders(free).length === 0) return { ok: true, text: free };
+  const out = restore(free);
+  return out === undefined ? { ok: false } : { ok: true, text: out };
+}
+
+/** Wie `revealText` für den Rohtext eines Objekts. Gelesen wird entfaltet, je Parameter und Wert, mit echten Umbrüchen: eine Faltung mitten im Platzhalter und das `n` von `\n` davor verdeckten ihn sonst, und ein
+ *  Name mit Komma oder Doppelpunkt stünde ohne Anführungszeichen im Parameter. Ohne Platzhalter kommt der Text zurück, wie er war. */
+export function revealRaw(deps: SyncDeps, col: CollectionConfig | undefined, raw: string): Released {
+  const flat = unfoldLines(raw);
+  const lines = mapRawValues(flat, (value) => { const r = revealText(deps, col, value); return r.ok ? r.text : undefined; });
+  if (lines === undefined) return { ok: false };
+  const text = unshapeAdr(lines);
+  return { ok: true, text: text === flat ? raw : foldLines(text) };
+}
+
+const LOOKALIKE = `(?:person|organisation|${FIELD_WORD})_(${ID})`;
+const GLUED = new RegExp(`([\\p{L}\\p{N}_])(?=${LOOKALIKE})`, "giu");
+/** Jede Stelle, auch überlappend: `address` besteht selbst aus Zeichen einer Kennung. */
+const ANYWHERE = new RegExp(`(?=(${LOOKALIKE}))`, "giu");
+
+/** Ob in `text` nach `revealText` noch etwas steht, das ein Platzhalter ist oder wie einer aussieht, auch wenn davor oder dahinter etwas klebt. Geklebte Wörter wie „Email_abgesendet“ oder
+ *  „Rechnungsnummer_2026041234“ sind keine: eine Kennung hat Ziffern und Buchstaben. Klebt nur dahinter etwas, hält der Text dort an, wo pseudonymisiert wird, und überall bei `Person_` und
+ *  `Organisation_` in der Schreibweise des Pseudonymizers. Ausgenommen ist eine längere Kennung, deren Rest noch eine Ziffer trägt (ein Link mit „mail_5f3a9c2b1d8e…“, „Auftragsnummer_A2026123456.pdf“), wenn
+ *  der Pseudonymizer bereit ist und sie nicht kennt. Grenze: Fehlt auf diesem Gerät noch die Tabelle eines anderen, geht so auch ein echter Platzhalter mit angeklebter Ziffer hinaus („Telefon_…2“). */
+function looksReplaced(deps: SyncDeps, col: CollectionConfig | undefined, text: string): boolean {
+  const mixed = (id: string): boolean => /\d/.test(id) && /[a-z]/i.test(id);
+  if (findPlaceholders(text).length > 0 || findPlaceholders(text.replace(GLUED, "$1 ")).some((p) => mixed(p.id))) return true;
+  const on = (col?.pseudonymize ?? "off") !== "off";
+  return [...text.matchAll(ANYWHERE)].some((m) => {
+    const [, whole = "", id = ""] = m;
+    if (!mixed(id)) return false;
+    if (/^(?:Person|Organisation)_[0-9a-z]+$/.test(whole)) return true;
+    if (!on) return false;
+    if (!/^[\p{L}\p{N}_]*[0-9]/u.test(text.slice(m.index + whole.length))) return true;
+    const r = askBack(deps, col, whole);
+    return r?.kind !== "hold" || r.reason !== "unknown";
+  });
+}
+
+/** Text, der zum Server geht: Platzhalter aus dem Pseudonymisieren werden vorher zurückgesetzt. Bleibt einer stehen, wird nichts gesendet (ein Platzhalter im Adressbuch wäre ein Datenverlust beim Anbieter);
+ *  das gilt auch für den Platzhalter einer vergessenen Person und für alles, was nur so aussieht. */
+export function releaseForServer(deps: SyncDeps, col: CollectionConfig | undefined, text: string): Released {
+  const r = revealText(deps, col, text);
+  return r.ok && !looksReplaced(deps, col, r.text) ? r : { ok: false };
+}
+
+/** `releaseForServer` für den Rohtext eines Objekts. */
+export function releaseRawForServer(deps: SyncDeps, col: CollectionConfig | undefined, raw: string): Released {
+  if (bytesDamaged(raw)) return { ok: false }; // das Foto käme mit anderen Bytes an; der nächste Abgleich holt es neu (`healBytes`)
+  const r = revealRaw(deps, col, raw);
+  return r.ok && !looksReplaced(deps, col, openBreaks(unfoldLines(r.text))) ? r : { ok: false };
 }
 
 /** Der Plan, wie die Einladung ihn hinausschickt: Text UND Empfänger zurückgesetzt. `undefined`: etwas bleibt Platzhalter, dann geht nichts hinaus. */
 export function releaseInvite(deps: SyncDeps, col: CollectionConfig | undefined, plan: CommandPlan): CommandPlan | undefined {
   if (!plan.invite) return undefined;
-  const raw = releaseForServer(deps, col, plan.newRaw);
+  const raw = releaseRawForServer(deps, col, plan.newRaw);
   if (!raw.ok) return undefined;
   const attendees: string[] = [];
   for (const address of plan.invite.attendees) {
@@ -240,13 +345,13 @@ async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings
       }
       return { ok: false, conflict: false, error: "transport-error" };
     }
-    const resync = await resyncObject(deps, settings, collectionId, plan.hrefForPut);
+    const resync = await resyncObject(deps, settings, collectionId, plan.hrefForPut, undefined, [], plan.target.source);
     return { ok: true, uid: targetUid, etag: res.etag, resynced: !resync.error, ...(resync.error ? { resyncError: resync.error } : {}) };
   }
 
   const putOpts = plan.createsNew ? { ifNoneMatch: true as const } : { ifMatch: plan.etag ?? "" };
-  const col = settings.collections.find((c) => c.id === collectionId);
-  const released = releaseForServer(deps, col, plan.newRaw);
+  const col = settings.collections.find((c) => sourceOf(c) === plan.target.source);
+  const released = releaseRawForServer(deps, col, plan.newRaw);
   if (!released.ok) return { ok: false, conflict: false, error: "placeholder-unresolved" };
   let res;
   try {
@@ -264,7 +369,7 @@ async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings
 
   // Bei einer Erstanlage aus einer Vault-Notiz bekommt der Resync gesagt, welche Notiz zu
   // der neuen UID gehoert — sie traegt sie ja noch nicht.
-  const resync = await resyncObject(deps, settings, collectionId, plan.hrefForPut, plan.claimsNote);
+  const resync = await resyncObject(deps, settings, collectionId, plan.hrefForPut, plan.claimsNote, plan.keep, plan.target.source);
   const uid = resync.plans[0]?.uid ?? targetUid;
   return { ok: true, uid, etag: res.etag, resynced: !resync.error, ...(resync.error ? { resyncError: resync.error } : {}) };
 }

@@ -20,14 +20,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Known limits
 
-With **Pseudonymize** on. The next version removes them.
+With **Pseudonymize** on:
 
 - A placeholder with something stuck directly behind it (`Person_…s`) is not recognized and is sent to the server as it is.
 - “Remove attendee” removes nobody although it says so, “Add attendee” can enter a person twice, and answering an invitation fails.
 - All-day events and contacts with a birthday cannot be changed; nothing is sent.
 - When an all-day event drops out of the sync range (90 days back by default), its note goes to the trash instead of being archived. Notes with text of your own stay, but are marked as deleted. The event on the server is not touched.
 - A repeating event with a time of day whose series ends on a plain date is not stopped: a change sends a broken end date to the server.
-- Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored, which can differ from the one your provider had.
+- Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored, which can differ from the one your provider had. A line break inside a name or address can get lost or be added.
 
 ## [0.17.1] — 2026-12-22
 

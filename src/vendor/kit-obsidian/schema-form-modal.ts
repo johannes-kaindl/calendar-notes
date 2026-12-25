@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/obsidian/schema-form-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/obsidian/schema-form-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** schema-form-modal — Formular aus einem `ObjectSchema` (code-kit `validate-input`), Ergebnis als Wert (seit Welle 49, k-obs).
  *
  *  `pickSchemaForm(app, opts)` / `new SchemaFormModal(app, opts).pick()` öffnet das Fenster und liefert das geprüfte Objekt oder `null` (Abbruch, Esc, Klick daneben).

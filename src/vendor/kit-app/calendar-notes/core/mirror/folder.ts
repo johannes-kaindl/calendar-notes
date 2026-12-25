@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/folder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/folder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Ordner einer NEUEN Notiz: Vorlage des Profils mit Platzhaltern (`{fn}`, `{year}`, die des Dateinamens) und Unterordner je Status. Vorhandene Notizen ziehen nie um.
 // Werte vom Server sind fremd: jedes eingesetzte Stück wird wie ein Dateiname bereinigt, `.`/`..` und führende Punkte fallen weg, ein Ausbruch aus dem Ordner ist so nicht möglich.
 import { buildFilename } from "../../../../code-kit/filename-template";

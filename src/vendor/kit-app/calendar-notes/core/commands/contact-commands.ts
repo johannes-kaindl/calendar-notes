@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/commands/contact-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/contact-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { stringOr } from "../../../../code-kit/read-value";
 import { parseContact, type ContactData } from "../ical";
 import { applyContactMutation, newContactVcf, type ContactMutation } from "../ical";
 import { newId } from "../settings";
@@ -57,10 +58,6 @@ function planForContactMutations(id: string, ctx: CommandContext, mutations: Con
   };
 }
 
-function str(v: unknown): string | undefined {
-  return typeof v === "string" ? v : undefined;
-}
-
 function parseIndex(v: unknown): number | "new" {
   if (v === undefined || v === "new") return "new";
   const n = typeof v === "number" ? v : Number(v);
@@ -85,11 +82,11 @@ const contactSetName: CommandDescriptor = {
   },
   appliesTo: appliesToExistingContact,
   plan(input, ctx) {
-    const fn = str(input["fn"]);
+    const fn = stringOr(input["fn"], undefined);
     if (!fn) throw new CoreError("fieldMissing", "contact.set-name: fn is missing", ["contact.set-name", "fn"]);
     const mutations: ContactMutation[] = [{ kind: "fn", fn }];
-    const given = str(input["given"]);
-    const family = str(input["family"]);
+    const given = stringOr(input["given"], undefined);
+    const family = stringOr(input["family"], undefined);
     if (given !== undefined || family !== undefined) {
       const beforeContact = parseContact(ctx.raw ?? "");
       mutations.push({ kind: "n", n: { ...beforeContact.n, given: given ?? beforeContact.n?.given, family: family ?? beforeContact.n?.family } });
@@ -117,7 +114,7 @@ const contactSetEmail: CommandDescriptor = {
   },
   appliesTo: appliesToExistingContact,
   plan(input, ctx) {
-    const value = str(input["value"]);
+    const value = stringOr(input["value"], undefined);
     if (!value) throw new CoreError("fieldMissing", "contact.set-email: value is missing", ["contact.set-email", "value"]);
     const index = parseIndex(input["index"]);
     checkIndex(ctx, "email", index);
@@ -168,7 +165,7 @@ const contactSetPhone: CommandDescriptor = {
   },
   appliesTo: appliesToExistingContact,
   plan(input, ctx) {
-    const value = str(input["value"]);
+    const value = stringOr(input["value"], undefined);
     if (!value) throw new CoreError("fieldMissing", "contact.set-phone: value is missing", ["contact.set-phone", "value"]);
     const index = parseIndex(input["index"]);
     checkIndex(ctx, "tel", index);
@@ -230,7 +227,7 @@ const contactSetTitle: CommandDescriptor = {
   schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
   appliesTo: appliesToExistingContact,
   plan(input, ctx) {
-    const title = str(input["title"]);
+    const title = stringOr(input["title"], undefined);
     if (!title) throw new CoreError("fieldMissing", "contact.set-title: title is missing", ["contact.set-title", "title"]);
     const plan = planForContactMutations("contact.set-title", ctx, [{ kind: "title", title }]);
     plan.summary = `Job title changed: "${title}"`;
@@ -262,7 +259,7 @@ const contactSetNote: CommandDescriptor = {
   schema: { type: "object", properties: { note: { type: "string", format: "multiline" } }, required: ["note"] },
   appliesTo: appliesToExistingContact,
   plan(input, ctx) {
-    const note = str(input["note"]);
+    const note = stringOr(input["note"], undefined);
     if (!note) throw new CoreError("fieldMissing", "contact.set-note: note is missing", ["contact.set-note", "note"]);
     const plan = planForContactMutations("contact.set-note", ctx, [{ kind: "note", note }]);
     plan.summary = "Note changed";
@@ -294,7 +291,7 @@ const contactSetBirthday: CommandDescriptor = {
   schema: { type: "object", properties: { bday: { type: "string", format: "date" } }, required: ["bday"] },
   appliesTo: appliesToExistingContact,
   plan(input, ctx) {
-    const bday = str(input["bday"]);
+    const bday = stringOr(input["bday"], undefined);
     if (!bday) throw new CoreError("fieldMissing", "contact.set-birthday: bday is missing", ["contact.set-birthday", "bday"]);
     const plan = planForContactMutations("contact.set-birthday", ctx, [{ kind: "bday", bday }]);
     plan.summary = `Birthday changed: ${bday}`;
@@ -332,10 +329,10 @@ const contactCreate: CommandDescriptor = {
   },
   appliesTo: appliesToNewContact,
   plan(input, ctx) {
-    const fn = str(input["fn"]);
+    const fn = stringOr(input["fn"], undefined);
     if (!fn) throw new CoreError("fieldMissing", "contact.create: fn is missing", ["contact.create", "fn"]);
     const uid = `${newId("ct", ctx.rand)}@calendar-notes`;
-    const newRaw = newContactVcf({ uid, fn, email: str(input["email"]), tel: str(input["tel"]), org: str(input["org"]) }, { now: ctx.now });
+    const newRaw = newContactVcf({ uid, fn, email: stringOr(input["email"], undefined), tel: stringOr(input["tel"], undefined), org: stringOr(input["org"], undefined) }, { now: ctx.now });
     const afterContact = parseContact(newRaw);
     const diff = diffContactFields(undefined, afterContact);
     return {

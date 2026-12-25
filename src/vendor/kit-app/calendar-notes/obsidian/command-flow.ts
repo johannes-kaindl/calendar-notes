@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
@@ -8,7 +8,7 @@ import { hrefPath, resolveHref } from "../core/dav/url";
 import { listEtags } from "../core/dav/sync";
 import { effectiveProfile, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { ObjectState } from "../core/state/collection-state";
-import { executeCommandPlan, executeCommandPlans, releaseForServer, releaseInvite, resyncObject, type ExecuteResult } from "../core/sync/execute";
+import { executeCommandPlan, executeCommandPlans, releaseInvite, resyncObject, revealText, type ExecuteResult } from "../core/sync/execute";
 import { baseCollectionOf } from "../core/sync/service";
 import { classifyTodos, type ClassifiedTodo, type TodoNoteState } from "../core/sync/todo-collect";
 import { nichtUebertragbareKeys, planTodoCreate } from "../core/commands/todo-commands";
@@ -135,7 +135,7 @@ export class CommandFlow {
       return;
     }
     const target: CommandTarget = { kind, source: sourceOf(collection), new: true };
-    const ctx: CommandContext = buildCommandContext({ app: this.app, settings, now: this.deps.now(), profile, collection, account, target });
+    const ctx: CommandContext = buildCommandContext({ app: this.app, deps: this.deps, settings, now: this.deps.now(), profile, collection, account, target });
     const descriptor = findCommand(kind === "event" ? "event.create" : "contact.create");
     if (!descriptor) {
       new Notice(t("notice.notCommandTarget"));
@@ -382,7 +382,7 @@ export class CommandFlow {
         ? { kind: "todo", source, href: resolveHref(col.href, n.href), uid: n.uid }
         : { kind: "todo", source, new: true };
     return buildCommandContext({
-      app: this.app, settings, now: this.deps.now(), profile, collection: col, account, target,
+      app: this.app, deps: this.deps, settings, now: this.deps.now(), profile, collection: col, account, target,
       ...(raw !== undefined ? { raw } : {}),
       ...(etag !== undefined ? { etag } : {}),
     });
@@ -404,7 +404,10 @@ export class CommandFlow {
 
   private bauTodoCreate(a: TodoSyncAuswahl, settings: PluginSettings): CommandPlan | null {
     const ctx = this.ctxFuer(a, settings);
-    return ctx ? planTodoCreate(ctx, a.note.note.frontmatter, a.note.note.path) : null;
+    if (!ctx) return null;
+    const plan = planTodoCreate(ctx, a.note.note.frontmatter, a.note.note.path);
+    if (plan.keep) new Notice(t("notice.handEditsPartly", plan.keep.join(", ")));
+    return plan;
   }
 
   // ── gemeinsame Bausteine ─────────────────────────────────────────────────
@@ -460,7 +463,7 @@ export class CommandFlow {
     }
     const target: CommandTarget = { kind: profile.kind, source: ft.source, href, uid: obj.uid };
     const ctx: CommandContext = buildCommandContext({
-      app: this.app, settings, now: this.deps.now(), profile, collection, account, target,
+      app: this.app, deps: this.deps, settings, now: this.deps.now(), profile, collection, account, target,
       raw: obj.raw, etag: obj.etag, history: obj.history,
     });
     return { ctx, file, account, collection, obj, rid };
@@ -573,7 +576,7 @@ export class CommandFlow {
     };
     // Vorschau und Diff zeigen bei einer pseudonymisierenden Sammlung den Klartext, soweit der Rückweg ihn hergibt (sonst bleiben die Platzhalter stehen).
     const col = this.deps.settings().collections.find((c) => sourceOf(c) === plan.target.source);
-    const reveal = (text: string): string => { const r = releaseForServer(this.deps, col, text); return r.ok ? r.text : text; };
+    const reveal = (text: string): string => { const r = revealText(this.deps, col, text); return r.ok ? r.text : text; };
     const outcome = await openPlanPreview(this.app, planPreviewOptions(plan, { execute: onExecute, canRetry: onRetry !== undefined, ...(hint ? { hint } : {}) }), reveal);
     if (outcome === "retry") onRetry?.();
   }

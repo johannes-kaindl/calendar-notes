@@ -1,12 +1,16 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/command-context.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/command-context.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import type { CommandContext, CommandTarget } from "../core/commands/types";
 import type { MappingProfile } from "../core/mirror/profile";
 import type { Account, CollectionConfig, PluginSettings } from "../core/settings";
+import { revealText } from "../core/sync/execute";
+import type { SyncDeps } from "../core/sync/types";
+import { restoreDataLines } from "../../../kit/vcard-raw-shape";
 import { buildAttendeeIndex } from "./plugin-host";
 
 export interface CommandContextInput {
   app: App;
+  deps: SyncDeps;
   settings: PluginSettings;
   now: Date;
   profile: MappingProfile;
@@ -28,7 +32,8 @@ export interface CommandContextInput {
  * braucht und beide Aufrufer ohnehin schon das volle `ObjectState` in der Hand haben.
  */
 export function buildCommandContext(input: CommandContextInput): CommandContext {
-  const { app, settings, now, profile, collection, account, target, raw, etag, history } = input;
+  const { app, deps, settings, now, profile, collection, account, target, raw, etag, history } = input;
+  const reveal = (text: string): string | undefined => { const r = revealText(deps, collection, text); return r.ok ? r.text : undefined; };
   return {
     now,
     rand: Math.random,
@@ -36,12 +41,15 @@ export function buildCommandContext(input: CommandContextInput): CommandContext 
     collection,
     account,
     target,
-    ...(raw !== undefined ? { raw } : {}),
+    // Ein Befehl vor dem ersten Abgleich nach dem Update träfe sonst auf einen Platzhalter im Serienende, und die Kalenderbibliothek machte daraus ein kaputtes Datum, das kein Rückweg mehr erkennt.
+    ...(raw !== undefined ? { raw: restoreDataLines(raw, reveal) } : {}),
     ...(etag !== undefined ? { etag } : {}),
     ...(history !== undefined ? { history } : {}),
     ...(account.scheduling ? { scheduling: account.scheduling } : {}),
     resolveContact: buildAttendeeIndex(app, settings),
+    reveal,
     noteInfo: (path: string) => {
+      // `getAbstractFileByPath`: „exists“ meint jeden Eintrag, auch einen Ordner an diesem Pfad.
       const file = app.vault.getAbstractFileByPath(path);
       if (!file) return { exists: false };
       const uid: unknown = app.metadataCache.getCache(path)?.frontmatter?.[profile.uidField];

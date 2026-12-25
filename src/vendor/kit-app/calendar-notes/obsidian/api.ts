@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { collectContacts, collectEvents, findByUid, type CollectionStateEntry } from "../core/api/read";
 import {
@@ -26,7 +26,7 @@ import { validateInput } from "../core/commands/schema";
 import type { CommandContext, CommandPlan, CommandTarget } from "../core/commands/types";
 import { resolveHref } from "../core/dav/url";
 import { effectiveProfile, sourceOf, type Account, type PluginSettings } from "../core/settings";
-import { executeCommandPlan, releaseForServer, releaseInvite } from "../core/sync/execute";
+import { executeCommandPlan, releaseInvite, revealRaw } from "../core/sync/execute";
 import type { SyncEvents } from "../core/sync/events";
 import type { SyncDeps } from "../core/sync/types";
 import { buildCommandContext } from "./command-context";
@@ -75,7 +75,7 @@ function revealStates(deps: SyncDeps, settings: PluginSettings, entries: Collect
     const objects = { ...entry.state.objects };
     for (const [hp, obj] of Object.entries(objects)) {
       if (!wants(kind, obj.uid, entry.collection.id)) continue;
-      const released = releaseForServer(deps, entry.collection, obj.raw);
+      const released = revealRaw(deps, entry.collection, obj.raw);
       if (!released.ok) return { error: "placeholder-unresolved" };
       objects[hp] = { ...obj, raw: released.text };
     }
@@ -116,9 +116,9 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     return account ? { account, settings } : undefined;
   }
 
-  async function resolveCreateTarget(collectionId: string): Promise<{ ctx: CommandContext } | ApiError> {
+  async function resolveCreateTarget(collectionId: string, source?: string): Promise<{ ctx: CommandContext } | ApiError> {
     const settings = deps.settings();
-    const collection = settings.collections.find((c) => c.id === collectionId);
+    const collection = settings.collections.find((c) => c.id === collectionId && (source === undefined || sourceOf(c) === source));
     if (!collection) return { error: "collection-not-found" };
     // Fix M8 (Review-Runde 3): eine deaktivierte Sammlung ist fuer Schreibvorgaenge kein
     // gueltiges Ziel — s. `loadStates()` oben (Lesen) und `docs/API.md`.
@@ -132,7 +132,7 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     // nicht debuggen kann.
     if (profile.kind === "todo") return { error: "unsupported-kind" };
     const target: CommandTarget = { kind: profile.kind, source: sourceOf(collection), new: true };
-    const ctx = buildCommandContext({ app, settings, now: deps.now(), profile, collection, account, target });
+    const ctx = buildCommandContext({ app, deps, settings, now: deps.now(), profile, collection, account, target });
     return { ctx };
   }
 
@@ -155,7 +155,7 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     const [hp, obj] = entry;
     const href = resolveHref(collection.href, hp);
     const target: CommandTarget = { kind: profile.kind, source, href, uid: obj.uid };
-    const ctx = buildCommandContext({ app, settings, now: deps.now(), profile, collection, account, target, raw: obj.raw, etag: obj.etag, history: obj.history });
+    const ctx = buildCommandContext({ app, deps, settings, now: deps.now(), profile, collection, account, target, raw: obj.raw, etag: obj.etag, history: obj.history });
     return { ctx };
   }
 
@@ -218,7 +218,7 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     }
     // An eine vorhandene Notiz gebunden: der Resync schreibt genau diese, nicht den Namen, den er sonst wuerde.
     if (plan.claimsNote) return [plan.claimsNote.path];
-    const collection = settings.collections.find((c) => c.id === targetRef.collectionId);
+    const collection = settings.collections.find((c) => c.id === targetRef.collectionId && (targetRef.source === undefined || sourceOf(c) === targetRef.source));
     const profile = collection ? effectiveProfile(settings, collection) : undefined;
     if (!profile) return [];
     const data = profile.kind === "contact" ? parseContact(plan.newRaw) : profile.kind === "event" ? primaryEvent(parseEvents(plan.newRaw)) : undefined;
@@ -229,6 +229,7 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     const target = { ...profile, folder: noteFolder(profile, data, values) };
     for (let n = 1; n < 100; n++) {
       const path = notePath(target, base, n === 1 ? undefined : n);
+      // `getAbstractFileByPath`: Belegungsprobe, auch ein Ordner belegt den Namen (`getFileByPath` sähe ihn nicht).
       if (!app.vault.getAbstractFileByPath(path)) return [path];
     }
     return [notePath(target, base)];
@@ -264,6 +265,13 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     events: (q?: EventsQuery) => readEvents(q, !host.stored),
     contacts: (q?: ContactsQuery) => readContacts(q, !host.stored),
     get: (ref: { uid: string; source?: string }) => readOne(ref, !host.stored),
+
+    collections() {
+      const settings = deps.settings();
+      return settings.collections
+        .filter((c) => c.enabled && effectiveProfile(settings, c)?.kind === "contact")
+        .map((c) => ({ collectionId: c.id, source: sourceOf(c), displayName: c.displayName, pseudonymize: c.pseudonymize ?? "off" }));
+    },
 
     commands() {
       // title/description UEBERSETZT (aktuelle UI-Sprache); titleKey/descriptionKey daneben
@@ -301,7 +309,7 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
         const validation = validateInput(descriptor.schema, input);
         if (!validation.ok) return { error: `validation: ${validation.errors.join("; ")}` };
         const isCreate = "new" in targetRef;
-        const resolved = isCreate ? await resolveCreateTarget(targetRef.collectionId) : await resolveExistingTarget(targetRef.uid, targetRef.source);
+        const resolved = isCreate ? await resolveCreateTarget(targetRef.collectionId, targetRef.source) : await resolveExistingTarget(targetRef.uid, targetRef.source);
         if ("error" in resolved) return resolved;
         const { ctx } = resolved;
         if (!descriptor.appliesTo(ctx)) return { error: "command-not-applicable" };

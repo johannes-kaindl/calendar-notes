@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/todo-reverse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/todo-reverse.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { nonEmptyUntrimmed as str } from "../../../../code-kit/read-value";
 import type { VtodoStatus } from "../ical";
 import type { MappingProfile } from "./profile";
 import { statusValue, priorityValue } from "./todo-values";
@@ -12,10 +13,6 @@ const KANDIDATEN: readonly VtodoStatus[] = ["NEEDS-ACTION", "IN-PROCESS", "COMPL
 /** RFC 5545 3.8.1.9 — Repraesentanten je Klasse. Nur bei echtem Wechsel gesetzt; ein bereits
  *  passender Zahlenwert bleibt unangetastet (sonst springt eine 2 grundlos auf die 1). */
 const REPRAESENTANT = { high: 1, normal: 5, low: 9 } as const;
-
-function str(v: unknown): string | undefined {
-  return typeof v === "string" && v.length > 0 ? v : undefined;
-}
 
 /**
  * Frontmatter-Statuswert → VTODO-Zustand, **bewahrend**.

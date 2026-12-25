@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/obsidian/replace-file-safely.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/obsidian/replace-file-safely.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Eine Datei ersetzen, ohne sie zerstören zu können (Welle 36, h2b, Bestellung 13; gehoben aus `device-files.ts`, Welle 36, kp1b, Teil D).
 //
 // Messung (REGISTRY „Eine Datei ersetzen, ohne sie zerstören zu können“, gemessen an Obsidian 1.13.7): `adapter.writeBinary` kürzt das Ziel auf 0 Bytes, bevor es die ersten Bytes liefert, und `adapter.rename`
@@ -16,9 +16,9 @@
 // - **Wirft nie.** Jeder Fehler (auch des Adapters) kommt als `{ ok: false, message }`; nach einem Fehler vor Schritt 3 ist die Zieldatei unberührt, scheitert Schritt 3, kommt die alte Fassung zurück.
 // - **Der Ordner wird angelegt** (`ensureDir`, auch mehrstufig), bevor etwas geschrieben wird.
 // - **Leere Bytes werden geschrieben, wie sie sind.** Ob eine leere Datei sinnvoll ist, entscheidet der Aufrufer (`createDeviceFiles` lehnt sie ab).
-import { normalizePath, type DataAdapter } from "obsidian";
+import { normalizePath, Platform, type DataAdapter } from "obsidian";
 import { errorMessage } from "../code-kit/error-message";
-import { vaultDirname } from "../kit/vault-path";
+import { assertWritableName, vaultDirname } from "../kit/vault-path";
 import { ensureDir } from "../code-kit/ensure-dir";
 import { bytesEqual } from "../code-kit/bytes-equal";
 
@@ -48,6 +48,12 @@ async function quietly(job: () => Promise<unknown>): Promise<void> {
 export const REPLACE_TMP_SUFFIX = ".tmp";
 export const REPLACE_PREV_SUFFIX = ".prev";
 
+/** Ist diese Umbenennung ein Schritt des Ersetzens (die Fassung geht beiseite, kommt zurück oder rückt an ihren Platz)? Wer am `rename`-Ereignis etwas
+ *  mitführt, das zum Pfad einer Datei gehört, übergeht sie: die Datei heißt danach wie vorher. */
+export function isReplaceRename(from: string, to: string): boolean {
+  return to === `${from}${REPLACE_PREV_SUFFIX}` || from === `${to}${REPLACE_PREV_SUFFIX}` || from === `${to}${REPLACE_TMP_SUFFIX}`;
+}
+
 function failure(e: unknown): ReplaceFileResult {
   const code = (e as { code?: unknown } | null)?.code;
   return { ok: false, message: errorMessage(e), ...(typeof code === "string" ? { errorCode: code } : {}) };
@@ -60,6 +66,7 @@ export async function replaceFileSafely(adapter: ReplaceFileAdapter, path: strin
   const tmp = `${path}${REPLACE_TMP_SUFFIX}`;
   const prev = `${path}${REPLACE_PREV_SUFFIX}`;
   try {
+    assertWritableName(path, Platform.isWin); // das Zurücklesen in Schritt 1 fände den Verlust nicht, es liest denselben Datenstrom
     if (onlyNew && ((await adapter.exists(path)) || (await adapter.exists(prev)))) return exists;
     const dir = vaultDirname(path);
     if (dir !== "") await ensureDir(adapter, dir);

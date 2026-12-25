@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/pure/calendar-notes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/pure/calendar-notes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vertrag zwischen `calendar-notes` (Anbieter der API) und seinen Abnehmern `mailstone` (Mail-Transport) und `pseudonymizer` (Kontakte, unten): EINE Quelle statt zweier Kopien, Muster
  *  `pure/endpoint-source`. Träger: calendar-notes `core/commands/imip.ts` (`ImipMessage`), `core/api/types.ts` (`MailTransport`) und
  *  `obsidian/plugin-host.ts` (`isMailTransport`); mailstone `core/api/calendar-notes-transport.ts` (Kopie) und
@@ -55,7 +55,7 @@ export function isCalendarNotesMailApi(v: unknown): v is CalendarNotesMailApi {
 
 /** Konsumenten-Ausschnitt „erkannte Person als Kontakt anlegen oder ergänzen“ (pseudonymizer). Gelesen wird mit
  *  `readPluginApi(app, CALENDAR_NOTES_PLUGIN_ID, isCalendarNotesContactsApi)`, bei jedem Gebrauch frisch. Geschrieben wird nur über `plan` und, nach Bestätigung,
- *  `execute`; calendar-notes besitzt das Anlegen. Die API nennt keine Sammlungen: der Abnehmer kennt sie nur aus den Kontakten (`collectionId`, `source`). */
+ *  `execute`; calendar-notes besitzt das Anlegen. Die Sammlungen nennt `collections()` (auch leere); ältere calendar-notes-Stände haben die Methode nicht, dann kennt der Abnehmer sie nur aus den Kontakten (`contactCollections`). */
 export interface CnContact {
   uid: string;
   source: string;
@@ -65,12 +65,21 @@ export interface CnContact {
 export interface CnError { error: string }
 export interface CnPlan { summary: string; diff: { field: string; before?: string; after?: string }[] }
 export type CnExecuteResult = { ok: true; resynced?: boolean } | { ok: false; conflict?: boolean; error?: string };
-export type CnTargetRef = { uid: string; source: string } | { new: true; collectionId: string };
+export type CnTargetRef = { uid: string; source: string } | { new: true; collectionId: string; source?: string };
+/** Eine aktive Kontakt-Sammlung. `source` (`accountId/collectionId`) ist eindeutig und gehört mit in das Ziel eines neuen Kontakts. */
+export interface CnContactCollection {
+  collectionId: string;
+  source: string;
+  displayName: string;
+  pseudonymize: "off" | "if-available" | "required";
+}
 
 export interface CalendarNotesContactsApi {
   version?: number;
   apiVersion?: number;
   contacts(q?: { query?: string; collectionId?: string }): Promise<CnContact[] | CnError>;
+  /** Additiv zur API 1: fehlt bei älteren Ständen, die Formprüfung verlangt sie nicht. */
+  collections?(): CnContactCollection[];
   plan(commandId: string, input: Record<string, unknown>, target: CnTargetRef): Promise<CnPlan | CnError>;
   execute(plan: CnPlan): Promise<CnExecuteResult | CnError>;
 }

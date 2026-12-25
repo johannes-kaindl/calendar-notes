@@ -1,22 +1,23 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
 import { parseEvents, type EventData } from "../ical";
 import { parseTodos, type TodoData } from "../ical";
 import { eventOccursWithin } from "../ical";
-import { contactValues, eventValues, type AttendeeResolver } from "./fields";
+import { contactValues, eventValues, type AttendeeResolver, type ManagedValues } from "./fields";
 import { BrokenZoneError, renderContactBlock, renderEventBlock } from "./body";
 import { renderTodoBlock, todoInWindow, todoValues } from "./todo-values";
 import { noteBasename, notePath } from "./filename";
 import { firstFreeName } from "../../../../code-kit/filename-policy";
 import { planUpsert, planRemoval, planArchive, type ExistingNote, type NotePlan } from "./plan";
 import { fmKeyFor, type MappingProfile, type ProfileKind } from "./profile";
-import type { Window } from "./window";
+import { DAY, type Window } from "./window";
 import { upsertObject, removeObject, withSnapshot, type CollectionState, type RunInfo } from "../state/collection-state";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
 import { sha256HexUtf8 } from "../../../../code-kit/sha256";
 import { assertNever } from "./kind";
+import { dataLine, unfoldLines } from "../../../../kit/vcard-raw-shape";
 import { noteFolder } from "./folder";
 import { expandSeries, type Series } from "./occurrences";
 import { errorMessage } from "../../../../code-kit/error-message";
@@ -69,6 +70,8 @@ export interface ApplyResult {
   state: CollectionState;
   errors: { href: string; message: string }[];
   counts: RunInfo["counts"];
+  /** Ein Objekt wurde nicht übernommen und behält seinen alten ETag: der Stand der Sammlung darf nicht vorrücken. */
+  retry: boolean;
 }
 
 function freePath(profile: MappingProfile, base: string, uid: string, lookup: NoteLookup, taken: Set<string>): string {
@@ -116,6 +119,28 @@ export function objectInWindow(kind: ProfileKind, raw: string, w: Window | undef
   if (kind === "event") return eventOccursWithin(raw, w.start, w.end);
   if (kind === "todo") return parseTodos(raw).some((t) => todoInWindow(t, w));
   return assertNever(kind, "Zeitfenster");
+}
+
+/** Ein Zeitraum, in dem kein Termin liegt. */
+const NEVER: Window = { start: new Date("0001-01-01T00:00:00Z"), end: new Date("0001-01-02T00:00:00Z") };
+/** Die Zeilen, die bestimmen, wann ein Termin liegt. Ein Platzhalter in `GEO` oder `SEQUENCE` ändert daran nichts. */
+const WHEN_LINE = /^(?:DTSTART|DTEND|DURATION|RRULE|EXRULE|RDATE|EXDATE|RECURRENCE-ID)[;:]/i;
+
+/** Ob der gespeicherte Termin SICHER im Fenster liegt. `objectInWindow` sagt im Zweifel ja (unlesbares Datum, nicht berechenbare Serie), damit niemand Ungelesenes weglässt. Hier hängt am Ja das
+ *  Löschen der Notiz, also gilt der Zweifel umgekehrt: was sich nicht lesen lässt, gilt nie als am Server gelöscht.
+ *  Am Rand rechnen Server und Plugin verschieden (ein ganztägiger Termin nach UTC oder nach Ortszeit, ein Ende genau auf der Grenze): dort ist ein Termin eher gewandert, sicher ist erst, was einen Tag weiter innen liegt.
+ *  Nur Termine werden nach Zeitraum abgeholt; für jede andere Art gibt es hier kein sicheres Ja. */
+export function surelyInWindow(kind: ProfileKind, raw: string, range: Window | undefined): boolean {
+  if (!range || kind !== "event") return false;
+  const w: Window = { start: new Date(range.start.getTime() + DAY), end: new Date(range.end.getTime() - DAY) };
+  try {
+    if (!objectInWindow(kind, raw, w)) return false;
+    if (unfoldLines(raw).split(/\r?\n/).some((line) => WHEN_LINE.test(line) && dataLine(line) === "unreadable")) return false;
+    if (eventOccursWithin(raw, NEVER.start, NEVER.end)) return false;
+    return !parseEvents(raw).some((e) => e.rrule !== undefined) || expandSeries(raw, w) !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 export function applyDelta(i: ApplyInput): ApplyResult {
@@ -168,6 +193,19 @@ export function applyDelta(i: ApplyInput): ApplyResult {
   };
   const eventValuesOf = (e: EventData, shielded: boolean): ReturnType<typeof eventValues> =>
     eventValues(e, { resolveAttendee: shielded ? shieldedResolver : i.resolveAttendee, attendeeLinks: i.profile.attendeeLinks, externAttendees: fmKeyFor(i.profile, "attendees_extern") !== null });
+  /** Was der zuletzt gesehene Rohtext für diese Kennung ergab; `undefined`, wenn er sie nicht (lesbar) enthält. */
+  const valuesAt = (raw: string, rid: string | undefined): ManagedValues | undefined => {
+    try {
+      if (kind === "contact") return contactValues(parseContact(raw));
+      if (kind === "todo") { const td = parseTodos(raw)[0]; return td ? todoValues(td, i.profile) : undefined; }
+      const e = parseEvents(raw).find((x) => x.recurrenceId === rid);
+      return e ? eventValuesOf(e, false) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  // Nur was der Nutzer reparieren kann (unlesbares Frontmatter, beschädigte Zone); ein kaputtes Serverobjekt darf den Stand nicht festhalten.
+  let retry = false;
   for (const obj of i.delta.changed) {
     const hp = hrefPath(obj.href);
     try {
@@ -212,8 +250,12 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           items.unshift({ ...masterItem, data: { ...data, start: "", end: undefined }, values: { ...masterItem.values, start: null, end: null, allday: null, tzid: null } });
         }
       } else if (kind === "todo") {
-        for (const td of parseTodos(obj.data)) {
-          items.push({ data: td, uid: td.uid, values: todoValues(td, i.profile), block: renderTodoBlock(td) });
+        const todos = parseTodos(obj.data);
+        for (const td of todos) {
+          const values = todoValues(td, i.profile);
+          // Mehrere VTODO (wiederkehrend mit Ausnahme) treffen dieselbe Notiz: was einer Ausnahme fehlt, darf nicht leeren, was der Master trägt.
+          if (todos.length > 1) for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
+          items.push({ data: td, uid: td.uid, values, block: renderTodoBlock(td) });
         }
       } else {
         assertNever(kind, "Notiz-Plan");
@@ -256,6 +298,15 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           continue;
         }
         const prevNote = state.objects[hp]?.notes[from ?? rid];
+        // Unlesbares Frontmatter sieht wie keines aus: die Notiz am gespeicherten Pfad bleibt, sonst entstünde bei jeder Serveränderung eine zweite.
+        const stuck = !existing && prevNote ? i.lookup.byPath(prevNote.path) : undefined;
+        if (stuck && Object.keys(stuck.frontmatter).length === 0 && /^\uFEFF?---\r?\n/.test(stuck.raw ?? "")) {
+          retry = true;
+          errors.push({ href: obj.href, message: `${stuck.path}: unreadable frontmatter, note left alone` });
+          counts.errors++;
+          erroredHps.add(hp);
+          continue;
+        }
         const occurrence = series !== undefined && rid !== "";
         // Ausnahme vor dem Zeitraum: wie ein vergangenes Vorkommen behandeln (unten archivieren), nichts neu anlegen.
         if (occurrence && instant((it.data as EventData).start) < i.expand!.range.start.getTime()) {
@@ -288,6 +339,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         // Die Notiz gewinnt, solange der erste Abgleich aussteht: nach einer Adoption (State mit `hash: ""`) und ohne jeden Eintrag, denn der Stand liegt je Gerät
         // und wird nicht synchronisiert (weiteres Gerät, verlorener State-Ordner). Ohne Vergleichsstand ist nicht zu unterscheiden, was am Feld von Hand kam.
         const firstSync = existing !== undefined && (prevNote === undefined || prevNote.hash === "");
+        const oldRaw = i.state.objects[hp]?.raw;
+        const previousValues = firstSync && prevNote && oldRaw && oldRaw !== obj.data ? valuesAt(oldRaw, it.recurrenceId) : undefined;
         let pl: NotePlan;
         try {
           pl = planUpsert({
@@ -304,11 +357,14 @@ export function applyDelta(i: ApplyInput): ApplyResult {
             state: "live",
             now: i.now,
             ...(it.shielded ? { shielded: true } : {}),
-            ...(firstSync ? { firstSync, ...(it.plain ? { plainValues: occurrence && plainSeriesTitle ? { ...it.plain, series: `[[x|${plainSeriesTitle.replace(/[[\]|]/g, " ")}]]` } : it.plain } : {}) } : {}),
+            ...(previousValues ? { previousValues } : {}),
+            ...(firstSync ? { firstSync } : {}),
+            ...(it.plain ? { plainValues: occurrence && plainSeriesTitle ? { ...it.plain, series: `[[x|${plainSeriesTitle.replace(/[[\]|]/g, " ")}]]` } : it.plain } : {}),
           });
         } catch (e) {
           // Beschaedigte Zone: diese Notiz wird nicht geschrieben (kein Plan, kein neuer etag), alle anderen laufen weiter.
           if (!(e instanceof BrokenZoneError)) throw e;
+          retry = true;
           errors.push({ href: obj.href, message: `${path}: ${e.message}` });
           counts.errors++;
           erroredHps.add(hp);
@@ -357,14 +413,26 @@ export function applyDelta(i: ApplyInput): ApplyResult {
       erroredHps.add(hp);
     }
   }
+  // Gleiche UID unter neuem href: die Notiz gehört schon dem anderen Objekt. Es kann in diesem Lauf gekommen sein (`taken`) oder in einem früheren, wenn der Server erst jetzt sagt, dass es den alten Pfad nicht
+  // mehr gibt. Als Besitzer zählt nur, was er noch nennt (etag im Schnappschuss): ein gewandertes Objekt bleibt im Stand liegen und hielte die Notiz sonst für immer.
+  let sameUid: Map<string, string[]> | undefined;
+  const ownedElsewhere = (hp: string, uid: string): ReadonlySet<string> => {
+    if (sameUid === undefined) {
+      sameUid = new Map();
+      for (const [other, o] of Object.entries(state.objects)) if (i.delta.snapshot.etags[other] !== undefined) sameUid.set(o.uid, [...(sameUid.get(o.uid) ?? []), other]);
+    }
+    const others = (sameUid.get(uid) ?? []).filter((other) => other !== hp);
+    return others.length === 0 ? taken : new Set([...taken, ...others.flatMap((other) => Object.values(state.objects[other]?.notes ?? {}).map((n) => n.path))]);
+  };
   for (const href of i.delta.deleted) {
     const hp = hrefPath(href);
     const os = state.objects[hp];
     if (!os) continue;
+    const owned = ownedElsewhere(hp, os.uid);
     for (const [rid, n] of Object.entries(os.notes)) {
-      if (taken.has(n.path)) continue; // gleiche UID unter neuem href: die Notiz gehört schon dem geänderten Objekt
+      if (owned.has(n.path)) continue;
       const note = noteOf(os, rid, n.path);
-      if (note && (taken.has(note.path) || pastOccurrence(os, rid, note))) continue;
+      if (note && (owned.has(note.path) || pastOccurrence(os, rid, note))) continue;
       if (note) push(removal(i.profile, os, rid, note), hp);
       else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
     }
@@ -386,12 +454,13 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     const hp = hrefPath(href);
     const os = state.objects[hp];
     if (!os) continue;
-    const stillInWindow = i.timeWindow !== undefined && objectInWindow(kind, os.raw, i.timeWindow);
+    const owned = ownedElsewhere(hp, os.uid);
+    const stillInWindow = surelyInWindow(kind, os.raw, i.timeWindow);
     if (stillInWindow) {
       for (const [rid, n] of Object.entries(os.notes)) {
-        if (taken.has(n.path)) continue;
+        if (owned.has(n.path)) continue;
         const note = noteOf(os, rid, n.path);
-        if (note && (taken.has(note.path) || pastOccurrence(os, rid, note))) continue;
+        if (note && (owned.has(note.path) || pastOccurrence(os, rid, note))) continue;
         if (note) push(removal(i.profile, os, rid, note), hp);
         else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
       }
@@ -399,9 +468,9 @@ export function applyDelta(i: ApplyInput): ApplyResult {
       continue;
     }
     for (const [rid, n] of Object.entries(os.notes)) {
-      if (taken.has(n.path)) continue; // gleiche UID unter neuem href: die Notiz gehört schon dem geänderten Objekt
+      if (owned.has(n.path)) continue;
       const note = noteOf(os, rid, n.path);
-      if (note && (taken.has(note.path) || pastOccurrence(os, rid, note))) continue;
+      if (note && (owned.has(note.path) || pastOccurrence(os, rid, note))) continue;
       if (note) push(planArchive(i.profile, note), hp);
       else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
     }
@@ -413,5 +482,5 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     else delete snapshot.etags[hp];
   }
   state = withSnapshot(state, snapshot);
-  return { plans, origin, movedFrom, state, errors, counts };
+  return { plans, origin, movedFrom, state, errors, counts, retry };
 }

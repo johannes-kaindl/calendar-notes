@@ -1,4 +1,4 @@
-// vendored from code-kit@0.140.0, src/ts/pure/time-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.145.0, src/ts/pure/time-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // New in code-kit (Welle 48, E26). Shapes: vault-crews `core/panel-view-model.ts` `formatRelative` and `core/heartbeat.ts`
 // (`parseIntervalMinutes`, `dueTeams`), koda-agent `core/prompt/now.ts` (`renderNow`, `renderLocalDate`), read in obsidian-kit
 // `src/apps/`. The clock is a parameter; no `Date.now()` here.

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { TFile, getFrontMatterInfo, parseYaml, type App } from "obsidian";
 import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -105,6 +105,7 @@ export class VaultNoteLookup implements NoteLookup {
    *  muss als "belegt" gelten, sonst ueberschreibt die Kollisions-Suffixierung
    *  (`freePath` in core/mirror/apply.ts) eine fremde Notiz. */
   exists(path: string): boolean {
+    // `getAbstractFileByPath`: Belegungsprobe, auch ein Ordner belegt den Namen (`getFileByPath` sähe ihn nicht).
     return this.app.vault.getAbstractFileByPath(path) != null;
   }
 
@@ -166,6 +167,12 @@ function fieldsOf(raw: string, path: string): unknown {
   }
 }
 
+/** `vault.read` und der Cache lassen ein BOM weg, `processFrontMatter` liest die Datei roh, findet den Block dann nicht und jeder Lauf scheitert mit „changed“. */
+async function dropBom(app: App, file: TFile): Promise<void> {
+  const raw = await app.vault.adapter?.read?.(file.path);
+  if (raw?.charCodeAt(0) === 0xfeff) await app.vault.process(file, (data) => (data.charCodeAt(0) === 0xfeff ? data.slice(1) : data));
+}
+
 function fileAt(app: App, path: string): TFile {
   const f = app.vault.getFileByPath(path);
   if (!f) throw new Error(`Notiz nicht gefunden: ${path}`);
@@ -212,6 +219,7 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
             const data = await app.vault.read(file);
             mergeBody(data.slice(getFrontMatterInfo(data).contentStart), zone, "block");
           }
+          await dropBom(app, file);
           await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
             assertUnchanged(fm, plan.seen, plan.path);
             for (const [k, v] of Object.entries(plan.set)) fm[k] = v;
@@ -229,6 +237,7 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
         }
         case "archive": {
           const file = fileAt(app, plan.path);
+          await dropBom(app, file);
           await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
             for (const [k, v] of Object.entries(plan.set)) fm[k] = v;
           });
@@ -249,6 +258,7 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
             await app.fileManager.trashFile(file);
             return;
           }
+          await dropBom(app, file);
           await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
             for (const [k, v] of Object.entries(plan.set ?? {})) fm[k] = v;
           });

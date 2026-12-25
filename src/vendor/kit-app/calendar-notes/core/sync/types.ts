@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { NotePlan } from "../mirror/plan";
 import type { NoteLookup } from "../mirror/apply";
 import type { MappingProfile } from "../mirror/profile";
@@ -78,7 +78,8 @@ export interface SyncDeps {
   restorePort?(mode: PseudonymizeMode): RestorePort;
 }
 
-export type RestorePort = (text: string) => { kind: "release"; text: string } | { kind: "hold"; unknown: string[]; message: string };
+/** `reason: "unknown"`: der Pseudonymizer ist bereit und kennt den Platzhalter nicht. Ohne `reason` gilt der Rückweg als nicht bereit. */
+export type RestorePort = (text: string) => { kind: "release"; text: string } | { kind: "hold"; reason?: string; unknown: string[]; message: string };
 
 export interface CollectionRunResult {
   collectionId: string;

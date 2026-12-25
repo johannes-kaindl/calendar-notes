@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — yaml_lite: flache Skalare + einfache Listen. Kein obsidian-Import.
 //
 // Gehoben aus vault-rag/src/frontmatter.ts (Serialisier-/Parse-Pfad); die smart-apply-
@@ -157,6 +157,25 @@ function splitComment(rest: string): { value: string; comment: string } {
   return { value: rest, comment: "" };
 }
 
+/** Schlüsselzeile auf Spalte 0: Buchstaben und Ziffern jeder Schrift (auch zerlegt geschriebene Umlaute), wie Obsidians YAML-Leser. */
+const KEY_LINE = /^([\p{L}\p{N}_][\p{L}\p{M}\p{N}_ .-]*?):[ \t]*(.*)$/u;
+
+/** Index der Zeile, in der ein auf Zeile `at` offener Quote-Wert schließt; `at`, wenn er dort schon schließt oder nirgends sauber.
+ *  Maßgeblich ist die erste Quote: steht dahinter mehr als Leerraum oder ein Kommentar, ist der Wert kaputt (vergessene Quote), und es wird nichts übersprungen. */
+function quoteEnd(lines: string[], at: number, rest: string): number {
+  const value = rest.trim();
+  const q = value[0];
+  if (q !== '"' && q !== "'") return at;
+  const closing = q === '"' ? /^(?:[^"\\]|\\.)*"/ : /^(?:[^']|'')*'/;
+  for (let j = at; j < lines.length; j++) {
+    const segment = j === at ? value.slice(1) : (lines[j] ?? "");
+    const found = closing.exec(segment);
+    if (found === null) continue;
+    return /^[ \t]*(?:#.*)?$/.test(segment.slice(found[0].length)) ? j : at;
+  }
+  return at;
+}
+
 export function parseFrontmatter(text: string, opts?: { comments?: boolean }): ParsedFrontmatter {
   const extractComments = opts?.comments ?? false;
   const span = locateFrontmatter(text);
@@ -170,7 +189,7 @@ export function parseFrontmatter(text: string, opts?: { comments?: boolean }): P
   let i = 0;
   while (i < lines.length) {
     const line = lines[i] ?? "";
-    const kv = /^([A-Za-z0-9_][\w .-]*?):[ \t]*(.*)$/.exec(line);
+    const kv = KEY_LINE.exec(line);
     if (!kv) { i++; continue; }
     const key = (kv[1] ?? "").trim();
     let rest = kv[2] ?? "";
@@ -201,7 +220,8 @@ export function parseFrontmatter(text: string, opts?: { comments?: boolean }): P
     }
     data[key] = unquote(rest);
     order.push(key);
-    i++;
+    // Folgezeilen eines mehrzeiligen Quote-Werts sind Teil des Werts, keine Schlüssel. Gelesen wird weiter nur die erste Zeile.
+    i = quoteEnd(lines, i, rest) + 1;
   }
   return { data, order, body, comments };
 }

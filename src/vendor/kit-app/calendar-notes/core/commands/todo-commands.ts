@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/commands/todo-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/todo-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { TodoData } from "../ical";
 import { frontmatterList, wikilinkDate, wikilinkPlainText } from "../../../../kit/frontmatter";
 import { parseTodos, primaryTodo } from "../ical";
@@ -80,7 +80,14 @@ const single = (v: unknown): unknown => (Array.isArray(v) && v.length === 1 ? v[
 
 function text(value: unknown): string | undefined {
   const v = single(value);
-  return typeof v === "string" && v.length > 0 ? wikilinkPlainText(v) : undefined;
+  const plain = typeof v === "string" && v.length > 0 ? wikilinkPlainText(v) : undefined;
+  return plain?.includes("[[") ? undefined : plain;
+}
+
+/** Ein Titel, den kein Klartext-Leser auflöst, geht ohne Klammern statt leer; die Notiz behält ihn (`keep`). */
+function stripped(value: unknown): string {
+  const v = single(value);
+  return typeof v === "string" ? wikilinkPlainText(v).replace(/\[\[|\]\]/g, "") : "";
 }
 
 /** Datumsfeld: ein Link ohne Datum gilt als nicht gesetzt (er würde beim Bau des VTODO werfen). */
@@ -112,13 +119,14 @@ export function planTodoCreate(ctx: CommandContext, frontmatter: Record<string, 
   const status = reverseStatus(ctx.profile, undefined, fmWert(ctx, frontmatter, "status"));
   const prio = reversePriority(ctx.profile, undefined, fmWert(ctx, frontmatter, "priority"));
   const kategorien = fmWert(ctx, frontmatter, "categories");
-  const categories = frontmatterList(kategorien).map(wikilinkPlainText).filter((c) => c !== "");
+  const categories = frontmatterList(kategorien).map(wikilinkPlainText).filter((c) => c !== "" && !c.includes("[["));
   const due = datum(fmWert(ctx, frontmatter, "due"));
   const start = datum(fmWert(ctx, frontmatter, "start"));
+  const title = text(fmWert(ctx, frontmatter, "title"));
   const beschreibung = text(fmWert(ctx, frontmatter, "description"));
   const newRaw = newTodoIcs({
     uid,
-    summary: text(fmWert(ctx, frontmatter, "title")) ?? "",
+    summary: title ?? stripped(fmWert(ctx, frontmatter, "title")),
     ...(due !== undefined ? { due } : {}),
     ...(start !== undefined ? { start } : {}),
     ...(beschreibung !== undefined ? { description: beschreibung } : {}),
@@ -128,7 +136,16 @@ export function planTodoCreate(ctx: CommandContext, frontmatter: Record<string, 
   }, { now: ctx.now });
   const after = primaryTodo(parseTodos(newRaw));
   if (!after) throw new Error("planTodoCreate: the generated ICS holds no VTODO");
+  // Gefüllt, aber nicht sendbar (Datumsfeld mit Link ohne Datum, Abbildung, mehrere Werte): wird genannt und bleibt in der Notiz.
+  const sent = { title, due, start, description: beschreibung, categories: categories.length > 0 ? categories : undefined };
+  const keep = (Object.keys(sent) as (keyof typeof sent)[]).flatMap((field) => {
+    const key = fmKeyFor(ctx.profile, field);
+    const value = key === null ? undefined : frontmatter[key];
+    const filled = value !== undefined && value !== null && value !== "" && !(Array.isArray(value) && value.length === 0);
+    return key !== null && filled && sent[field] === undefined ? [key] : [];
+  });
   return {
+    ...(keep.length > 0 ? { keep } : {}),
     commandId: "todo.create", target: ctx.target,
     summary: "Create task on the server", summaryKey: "plan.todo.create.summary", summaryArgs: [],
     diff: diffTodoFields(undefined, after), newRaw,

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.164.7, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.169.0, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/secret-setting.ts
 //
 // Die Geheimnis-Zeile (Welle 42, Einstellungs-Angleichung K3): maskiertes Feld mit Zeigen-Knopf, Ablage im Schlüsselbund. Eigenes Modul neben `secrets`, damit der Schlüsselbund-Zugang ohne
@@ -131,7 +131,8 @@ export function applySecretSetting(setting: Setting, o: SecretSettingOptions): (
       const message = fillText(texts.deleteFailed, { message: result.error });
       const failedClear = (e: unknown): void => { keep(fillText(texts.clearCopyFailed, { message: errorMessage(e) })); };
       // Vor `keep`: dessen Entwurf merkt sich den dann gespeicherten Wert.
-      try { void Promise.resolve(o.onClearFailed?.()).catch(failedClear); } catch (e) { failedClear(e); }
+      // Über eine async-Funktion: auch ein sofortiger Wurf kommt als Ablehnung an, also nach `keep(message)` (sonst verdeckte dieses den Hinweis).
+      void (async () => { await o.onClearFailed?.(); })().catch(failedClear);
       keep(message);
       return;
     }
