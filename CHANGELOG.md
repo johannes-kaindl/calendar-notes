@@ -4,6 +4,45 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+**Update all devices that share a vault.** A device with an earlier version writes notes in the old way again.
+
+### Security
+
+- **Versions 0.16.0 to 0.18.0 could hand a clear name to a language model or the command line although the collection was set to "Required" or "If available".** The tools for a model (`list_events`, `list_contacts`, `get_item`) and the command line were affected, in two cases:
+  - Names with a semicolon, two or more commas or a backslash (`Sample; Kim`, `Sample, Kim, Dr.`). The note showed the placeholder, but the stored copy kept the name.
+  - Names that begin or end with something other than a letter or a digit (`'Kim Sample'`, `Kim Sample (Sales)`, `Kim Sample 😀`). They stood in clear text in the note as well, even after you had confirmed them.
+- After the update, the tools and the command line leave out the entries of such a collection until a sync has read them again and replaced the names. The first sync does that if the pseudonymizer is ready. It takes about as long as a rebuild, ends the undo history of these entries and may ask you about names once more. A note you have edited by hand is not rewritten; the sync lists it. A note you have deleted is not created again. If you no longer use the pseudonymizer, rebuild the collection or set it to "Off".
+- The settings, the preview and a message after a sync you started yourself say how many entries wait for the pseudonymizer. The tools for a model and the command line name the number of entries they leave out, and no longer show the file name of a note that was created in clear text.
+- More spellings of a name are recognized in the text of an entry: further first names, the nickname, `Sample, Kim, Dr.` and names with brackets.
+
+### Changed
+
+- Text from the server (titles, descriptions, places, names) is written so that it stays text in your notes, in the properties and between the two markers. In rare places the plugin adds an invisible character for this. It is not sent to the server and does not count as a hand edit.
+- The first sync after the update goes through the existing notes of each collection once, even without a connection. It changes only these places, also in notes you have edited by hand. A preview changes nothing.
+- If `data.json` cannot be read, for example because it is damaged or only half written, the plugin does not start and leaves the file as it is. A notice names the file and offers **Start over with default settings**, which keeps the damaged file under a new name. As soon as a readable version arrives, the plugin starts by itself.
+- If a setting could not be saved, for example because the disk is full, a notice says so.
+- With "If available", nothing is written in clear text while the pseudonymizer cannot read its own settings. The entries wait on the server.
+- The question before deleting an account says that the stored password is cleared from the keychain on this device.
+
+### Fixed
+
+- With pseudonymizing on, changing the note of a contact could cut it off at a comma, in Obsidian and after a second change at the provider too. A company or category with a comma or semicolon in its value no longer arrives split in two.
+- A semicolon in a contact no longer gains a backslash with every change made in Obsidian, and an address or company with one keeps its parts. Notes that still show such a backslash are corrected by the first sync. Backslashes that earlier versions have already written to the server stay.
+- A note no longer goes to the trash while its entry is still on the server under a new address.
+- A change that the server lists but does not deliver is no longer lost. The entry is requested on its own, and if that fails the sync names it and asks again next time. Contacts that went missing this way come back with the next sync; for calendars and tasks, rebuild the collection once.
+- A large address book whose server answers in pages is read to the end.
+- Contacts deleted on the server are also removed when the stored sync state has expired.
+- A value you changed by hand stays when the server briefly fails to list an unchanged entry, and after a rebuild that could not read every entry.
+- Changing an entry no longer fails with a conflict on servers that compress their answers, and the task comparison no longer reports one when the server spells an address differently (`%40` instead of `@`).
+- A new note is written in one step. Before, a failure in between left a note without its ID.
+
+### Known limits
+
+- A note whose block between the markers is damaged or there twice stays as it is until you repair it.
+- The file name of an existing note does not change. If it was made from a clear name, rename the note yourself.
+- The note of a past event outside the sync range that already carries a clear name keeps it, also after a rebuild. To replace it, raise **Days back** so that the range covers the event, and sync by hand after something has changed in that calendar.
+- A company whose name differs from the name of the contact stays in clear text, because nothing marks it as a person.
+
 ## [0.18.0] — 2026-12-25
 
 ### Added
