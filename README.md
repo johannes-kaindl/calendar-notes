@@ -69,7 +69,7 @@ Repository: [git.jkaindl.de/jkaindl/calendar-notes](https://git.jkaindl.de/jkain
 
 ### Setup: account → discovery → collections → profile
 
-<img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/preview.png" width="584" alt="The preview dialog “Preview — 8 change(s)” after discovery: “Kalender: 3 created”, “Aufgaben: 3 created”, “Kontakte: 2 created” and “Create: 8”, with the buttons “Close” and “Run now” — nothing is written yet">
+<img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/preview.png" width="584" alt="The dialog “Preview” after discovery: a card with the heading “8 change(s)”, one line each for “Kalender: 3 created”, “Aufgaben: 3 created” and “Kontakte: 2 created”, below it the group “Create: 8”, with the buttons “Close” and “Run now” — nothing is written yet">
 
 1. **Settings → Calendar and Contact Notes → Connection → + (Add account).** Enter a name, the server's base URL and your username, then **Test connection and find calendars**. The password goes into Obsidian's own secret storage — see [Security](#security--privacy).
 2. Successful discovery adds every calendar and address book the server reports under **Calendars & address books**, each with a **Mirror as notes** toggle (off by default) and a **Profile** dropdown. Turn on the ones you want mirrored.

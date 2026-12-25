@@ -71,7 +71,7 @@ Repository: [git.jkaindl.de/jkaindl/calendar-notes](https://git.jkaindl.de/jkain
 
 ### Einrichtung: Konto → Discovery → Sammlungen → Profil
 
-<img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/preview.png" width="584" alt="Der Vorschau-Dialog „Preview — 8 change(s)“ nach der Discovery: „Kalender: 3 created“, „Aufgaben: 3 created“, „Kontakte: 2 created“ und „Create: 8“, mit den Knöpfen „Close“ und „Run now“ — es wird noch nichts geschrieben">
+<img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/preview.png" width="584" alt="Der Dialog „Preview“ nach der Discovery: eine Karte mit der Überschrift „8 change(s)“, je eine Zeile für „Kalender: 3 created“, „Aufgaben: 3 created“ und „Kontakte: 2 created“, darunter die Gruppe „Create: 8“, mit den Knöpfen „Close“ und „Run now“ — es wird noch nichts geschrieben">
 
 1. **Einstellungen → Calendar and Contact Notes → Verbindung → + (Konto hinzufügen).** Name, Server-Basis-URL und Benutzername eintragen, dann **Verbindung prüfen und Kalender suchen**. Das Passwort landet im eigenen Schlüsselbund von Obsidian — siehe [Sicherheit](#sicherheit--datenschutz).
 2. Eine erfolgreiche Discovery trägt jeden vom Server gemeldeten Kalender und jedes Adressbuch unter **Kalender & Adressbücher** ein, jeweils mit einem **Als Notizen spiegeln**-Schalter (standardmäßig aus) und einem **Profil**-Dropdown. Die gewünschten Sammlungen einschalten.
