@@ -144,7 +144,9 @@ The setting applies to items that arrive from then on. To bring existing notes i
 - Attendees are linked to contact notes only when both are pseudonymized.
 - A link you set yourself in a mirrored field stays when the server sends the same text, even if its target still carries a name; the sync lists such notes.
 - A birthday is not shown in pseudonymized notes. It stays in the plugin's stored copy, so that writing back does not delete it at the provider.
-- Parts the recognition does not find stay as they are (for example a lone place name); check what matters to you.
+- **A company stays in clear text if its name differs from the name of the contact**, in the note, in the stored copy and for a model, with **Required** too: nothing marks it as a person. The same goes for other parts the recognition does not find, for example a lone place name. Check what matters to you. A name you replace once in a note with **Pseudonymize selection** is known from then on; a rebuild then replaces it in the existing notes.
+- **Versions 0.16.0 to 0.18.0 could hand a clear name to a language model or the command line**, with **Required** too, in two cases. A name with a semicolon, two or more commas or a backslash stood in clear text in the stored copy although the note showed a placeholder. A name that begins or ends with something other than a letter or a digit (`'Kim Sample'`, `Kim Sample (Sales)`, `Kim Sample 😀`) stood in clear text in the note as well, even after you had confirmed it. A later version leaves such entries out of those answers until a sync has replaced the names; the first sync does that if the pseudonymizer is ready, and it may ask you about these names once more. A note you have edited by hand is not rewritten; the sync lists it.
+- **The file name of an existing note does not change.** If it was made from a clear name, before you switched pseudonymizing on or by one of these versions, the name stays readable there. Rename the note yourself; the sync still finds it.
 
 Known limits with pseudonymized events and contacts:
 
@@ -152,11 +154,11 @@ Known limits with pseudonymized events and contacts:
 - A company or category that you fill with a placeholder arrives split in two if the value behind it contains a comma or semicolon (`Muster, Anna`).
 - Names, addresses and numbers go back to the server in the spelling the pseudonymizer stored first. If a value appears in several spellings, all of them arrive in that one: a meeting ID written once with and once without spaces, for example. A phone number in brackets can lose a bracket.
 - When a known name, address or number runs across a line break, it can reach the server in one line after a change. `_Name_` arrives as `*Name*`.
-- Names inside code (single backticks or a code block) stay readable, in the note too. A line that starts with three backticks or `~~~` and has no closing line turns the rest of a description into a code block.
+- In the text of an event or contact, names inside code (single backticks or a code block), a tag (`#Kim`), a formula, a comment or a link address stay readable, in the note too. A line that starts with three backticks or `~~~` and has no closing line turns the rest of a description into a code block.
 - In the plugin's stored copy of an event, two kinds of names can stay readable although the note shows a placeholder: names after a code block at the very start of a description, and a participant's name that contains quotation marks, a caret or a line break.
 - While the form for adding or removing an attendee is open, the real address stands in its text field. Obsidian keeps an unencrypted copy of the visible window outside the vault, and the address can end up in it.
 - While the pseudonymizer is locked, an event or contact whose text contains a code that looks like a placeholder, such as a link with `mail_5f3a9c2b1d8e`, cannot be changed. Unlock it and try again.
-- **Rebuild a collection from the server…** replaces past events outside the sync range without asking. A past event with a name you were never asked about, or every past event if the pseudonymizer is locked during the rebuild, is then hidden from the command line and from tools of other plugins until you rebuild again.
+- **Rebuild a collection from the server…** replaces past events outside the sync range without asking. A past event with a name you were never asked about is then hidden from the command line and from tools of other plugins until you rebuild again; if the pseudonymizer is locked during the rebuild, every past event is hidden until a sync runs while it is ready.
 
 ### Folders for new notes
 
