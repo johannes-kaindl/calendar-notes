@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/pure/image-generation-api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/pure/image-generation-api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Verbraucher-Vertrag der vollen Provider-API v1 von `local-image-generator` (`app.plugins.plugins["local-image-generator"].api`), W47 D11.
  *
  *  **Warum neben `image-gen-provider`:** Das sind zwei Gesichter desselben Objekts mit verschiedenen Fragen. `image-gen-provider` (`version`, `generateImage`) ist der

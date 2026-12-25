@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/setting-status.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/obsidian/setting-status.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { Setting } from "obsidian";
 import { buildStatus, paintStatus, type StatusPhase } from "./status-indicator";
 
@@ -42,10 +42,11 @@ export function settingStatusBlock(setting: Setting, key = "main"): (lines: read
   };
 }
 
-/** Styles des Statusblocks; nur Theme-Variablen. Die Zeile bricht um, der Block steht unter Name und Bedienelement. */
+/** Styles des Statusblocks; nur Theme-Variablen. Die Zeile bricht um, der Block steht unter Name und Bedienelement; reicht die Breite nicht für 12em Text neben dem Bedienelement, rückt das Bedienelement darunter. */
 export const SETTING_STATUS_CSS = `
 .okit-setting-status-host { flex-wrap: wrap; }
-.okit-setting-status-host > .setting-item-info { flex: 1 1 0; }
+.okit-setting-status-host > .setting-item-info { flex: 1 1 12em; }
+.okit-setting-status-host > .setting-item-control { flex: 0 1 auto; margin-inline-start: auto; }
 .okit-setting-status { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--size-4-1); margin-top: var(--size-4-1); }
 .okit-setting-status:empty { display: none; }
 .okit-setting-status .okit-status-label { overflow-wrap: anywhere; }

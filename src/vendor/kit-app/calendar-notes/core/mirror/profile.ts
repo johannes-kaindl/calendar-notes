@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeVaultDir } from "../../../../kit/vault-path";
 export type ProfileKind = "contact" | "event" | "todo";
 export type FmScalar = string | number | boolean;

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/show-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/obsidian/show-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 import { copyToClipboard } from "./clipboard";
 
@@ -57,6 +57,7 @@ class ShowTextModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("okit-titled-modal");
     const { opts, contentEl } = this;
     this.titleEl.setText(opts.title);
     const message = opts.message;

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/snapshot-private.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/obsidian/snapshot-private.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Klartext, der nicht in Obsidians Fenster-Abzug geraten darf (Welle 48). Obsidian schreibt beim Fokusverlust und beim Beenden das sichtbare Fenster unverschlüsselt nach `<Profil>/snapshots/`,
 // außerhalb des Vaults. Am Text kopiert es nur das Licht-DOM: Elemente samt Attributen, Textknoten, bei `input` (und ab 1.16 bei `textarea`) den Wert. **Nicht kopiert** werden Shadow Roots
 // (gemessen 1.15.1 und 1.16.1 in Zweitinstanzen mit Gegenprobe; 1.16.1 ersetzt Elemente mit Shadow Root durch einen leeren Platzhalter).
@@ -18,6 +18,26 @@ export function setPrivateText(el: HTMLElement, shown: string, light: string): v
     root = el.attachShadow({ mode: "open" });
   }
   root.textContent = shown;
+}
+
+// Drucken (Welle 50): die Rendering-Engine zeichnet Shadow Roots auch beim PDF-Export. Ein Abschnitt, der erst lose gerendert und dann eingehängt wird, ist beim Zeichnen nicht als Druckbaum erkennbar.
+// Deshalb ist der Klartext von sich aus `hidden` und die Ersatzfassung (`slot`) sichtbar; erst die `::part`-Regeln in `TEXT_SWAP_CSS` kehren das unter `@media screen` um. Fehlt das CSS (Druckfenster ohne Plugin-Stile),
+// bleibt die Ersatzfassung stehen: im Zweifel Platzhalter, nie Klartext. Ein Blatt im Shadow Root trägt nicht: beim Wechsel ins Popout-Fenster wirft Chromium `adoptedStyleSheets` ab (gemessen 1.16.2).
+
+/** Wie `setPrivateText`, aber Gedrucktes zeigt immer `light`, egal wann das Element ins Druckdokument kommt. Braucht die `::part`-Regeln aus `TEXT_SWAP_CSS` in den Stilen des Plugins, sonst bleibt `light` stehen. */
+export function setScreenPrivateText(el: HTMLElement, shown: string, light: string): void {
+  setPrivateText(el, shown, light);
+  const root = el.shadowRoot;
+  if (root === null || root === undefined || shown === light) return;
+  root.textContent = "";
+  const plain = createSpan();
+  plain.textContent = shown;
+  plain.hidden = true;
+  plain.setAttribute("part", "plain");
+  const slot = createEl("slot");
+  slot.setAttribute("part", "light");
+  root.appendChild(plain);
+  root.appendChild(slot);
 }
 
 /** Ein `span` in `parent`, dessen Text nur im Shadow Root steht. */

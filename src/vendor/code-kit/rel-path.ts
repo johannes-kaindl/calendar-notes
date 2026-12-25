@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/pure/rel-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.140.0, src/ts/pure/rel-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The segment rules of a relative path that must stay inside a root (a vault, a sync folder, an export folder): no `..`
  *  that leaves it, no absolute path, no empty or `.` segment that makes two spellings of one file, no `\` that one platform
  *  reads as a separator and another as a name, no NUL. String logic only — it never touches a file system and never decodes
@@ -172,4 +172,17 @@ export function movedPath(path: string, moves: ReadonlyMap<string, string>): str
     if (to !== undefined) return pathAfterRename(path, folder, to) ?? path;
   }
   return path;
+}
+
+/** The raster formats vision models and OCR read. SVG is left out on purpose: it is text, no vision endpoint takes it as `image_url`
+ *  ({@link isSvgPath} asks for it). From koda-agent `core/tools/images.ts` (Welle 50). */
+const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+
+export function isImagePath(path: string): boolean {
+  return IMAGE_EXTENSIONS.has(splitFileName(path).ext);
+}
+
+/** Whether the path ends in `.svg`, any case. From drawpad `core/markers.ts` (Welle 50). */
+export function isSvgPath(path: string): boolean {
+  return /\.svg$/i.test(path);
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/pure/vault-crews-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/pure/vault-crews-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* VERTRAG v1, EINGEFROREN von Anfang an (Spec vault-crews „Plugin-API für vault-crews“, 2026-11-14, von Johannes freigegeben; Bau in Welle 40): `CrewsApiError`, `CrewInfo`, `CrewRunTicket`,
  * `CrewRunSummary`, `CrewRunProgress` und `VaultCrewsApi` gelten wie gebaut als Vertrag der Plugin-API v1; geändert werden sie nur ADDITIV oder als v2 mit Übergang (`apiVersion: 2`,
  * `isVaultCrewsApi` nimmt beide, das Kit bedient beide, bis das Plugin v1 abkündigt). Additiv heißt je Typ (dieselbe Tabelle wie bei `pseudonymizer-source.ts`, `filename-sanitizer-source.ts` und
@@ -87,6 +87,10 @@ export interface CrewRunSummary {
   durationS: number;
 }
 export interface CrewRunProgress { ticket: string; crewId: string; taskIndex: number; taskTotal: number }
+/** Art einer Crew-Datei: ein Team (`teams/`) oder eine Persona (`agents/`). */
+export type CrewFileKind = "team" | "agent";
+/** Ergebnis von `validate`: `errors` sind Anzeigetexte in der Sprache der Oberfläche, je Zeile ein Feld. */
+export interface CrewValidation { valid: boolean; errors: string[] }
 
 export interface VaultCrewsApi {
   apiVersion: 1;
@@ -97,6 +101,10 @@ export interface VaultCrewsApi {
   abort(ticket: string): Promise<{ aborted: boolean } | CrewsApiError>;
   on(event: "finished", cb: (summary: CrewRunSummary) => void): () => void;
   on(event: "progress", cb: (progress: CrewRunProgress) => void): () => void;
+  /** Additiv (optional, vor dem Aufruf prüfen): prüft den Text einer Crew-Datei wie der Lauf, ohne ihn zu schreiben. `path` ist der Zielpfad im Crew-Ordner und nennt die Fehlerstelle. */
+  validate?(file: { kind: CrewFileKind; path: string; content: string }): Promise<CrewValidation | CrewsApiError>;
+  /** Additiv: Vorlage für eine neue Crew-Datei (Text samt Frontmatter); die Team-Vorlage nennt die Persona der Agenten-Vorlage. */
+  template?(kind: CrewFileKind, lang?: "de" | "en"): string;
 }
 
 const METHODS = ["list", "status", "run", "wait", "abort", "on"] as const;

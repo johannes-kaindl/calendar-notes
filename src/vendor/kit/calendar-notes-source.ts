@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.161.4, src/pure/calendar-notes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-/** Vertrag zwischen `calendar-notes` (Anbieter der API) und `mailstone` (Mail-Transport): EINE Quelle statt zweier Kopien, Muster
+// vendored from obsidian-kit@0.164.7, src/pure/calendar-notes-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+/** Vertrag zwischen `calendar-notes` (Anbieter der API) und seinen Abnehmern `mailstone` (Mail-Transport) und `pseudonymizer` (Kontakte, unten): EINE Quelle statt zweier Kopien, Muster
  *  `pure/endpoint-source`. Träger: calendar-notes `core/commands/imip.ts` (`ImipMessage`), `core/api/types.ts` (`MailTransport`) und
  *  `obsidian/plugin-host.ts` (`isMailTransport`); mailstone `core/api/calendar-notes-transport.ts` (Kopie) und
  *  `obsidian/calendar-notes-bridge.ts` (Guard). Die Kopie stammt aus der Zeit getrennter Repos, der Grund ist entfallen. Dass der Guard
@@ -51,4 +51,44 @@ export function isCalendarNotesMailApi(v: unknown): v is CalendarNotesMailApi {
   const o = v as Record<string, unknown>;
   return (o.apiVersion ?? o.version) === CALENDAR_NOTES_API_VERSION
     && typeof o.registerMailTransport === "function" && typeof o.unregisterMailTransport === "function";
+}
+
+/** Konsumenten-Ausschnitt „erkannte Person als Kontakt anlegen oder ergänzen“ (pseudonymizer). Gelesen wird mit
+ *  `readPluginApi(app, CALENDAR_NOTES_PLUGIN_ID, isCalendarNotesContactsApi)`, bei jedem Gebrauch frisch. Geschrieben wird nur über `plan` und, nach Bestätigung,
+ *  `execute`; calendar-notes besitzt das Anlegen. Die API nennt keine Sammlungen: der Abnehmer kennt sie nur aus den Kontakten (`collectionId`, `source`). */
+export interface CnContact {
+  uid: string;
+  source: string;
+  collectionId: string;
+  data: { fn: string; emails: { value: string }[]; tels: { value: string }[] };
+}
+export interface CnError { error: string }
+export interface CnPlan { summary: string; diff: { field: string; before?: string; after?: string }[] }
+export type CnExecuteResult = { ok: true; resynced?: boolean } | { ok: false; conflict?: boolean; error?: string };
+export type CnTargetRef = { uid: string; source: string } | { new: true; collectionId: string };
+
+export interface CalendarNotesContactsApi {
+  version?: number;
+  apiVersion?: number;
+  contacts(q?: { query?: string; collectionId?: string }): Promise<CnContact[] | CnError>;
+  plan(commandId: string, input: Record<string, unknown>, target: CnTargetRef): Promise<CnPlan | CnError>;
+  execute(plan: CnPlan): Promise<CnExecuteResult | CnError>;
+}
+
+/** Form-Prüfung statt Vertrauen. `apiVersion` gewinnt, wo es da ist. */
+export function isCalendarNotesContactsApi(v: unknown): v is CalendarNotesContactsApi {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return (o.apiVersion ?? o.version) === CALENDAR_NOTES_API_VERSION && ["contacts", "plan", "execute"].every((m) => typeof o[m] === "function");
+}
+
+/** Sammlungen, die aus den Kontakten bekannt sind, je `source` einmal. */
+export function contactCollections(contacts: readonly CnContact[]): { source: string; collectionId: string; count: number }[] {
+  const out = new Map<string, { source: string; collectionId: string; count: number }>();
+  for (const c of contacts) {
+    const had = out.get(c.source);
+    if (had) had.count += 1;
+    else out.set(c.source, { source: c.source, collectionId: c.collectionId, count: 1 });
+  }
+  return [...out.values()];
 }

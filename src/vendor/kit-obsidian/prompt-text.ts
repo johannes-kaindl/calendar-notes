@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/prompt-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/obsidian/prompt-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { App, ButtonComponent, Modal } from "obsidian";
 
 /** Texteingabe-Dialog hinter einer Promise-Fassade (Gegenstück zu `confirmAction` und `askChoice`, die Knopfdialoge sind).
@@ -75,6 +75,7 @@ class PromptTextModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("okit-titled-modal");
     const { opts, contentEl } = this;
     this.titleEl.setText(opts.title);
     const message = opts.message;

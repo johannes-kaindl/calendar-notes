@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { fmKeyFor, type FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
+import { frontmatterList, keepUserLinks, wikilinkDate, wikilinkPlainText } from "../../../../kit/frontmatter";
 import { parseEvents, primaryEvent } from "../ical";
 import { parseTodos, primaryTodo } from "../ical";
 import { applyTodoMutation, type TodoMutation } from "../ical";
@@ -39,13 +40,38 @@ function nullableStr(v: unknown): string | null {
   return s === undefined || s === "" ? null : s;
 }
 
+/** Ein Link, dessen Text der Server schon als Klartext führt, wird als dieser Klartext gesendet. */
+function unlinked(values: string[], written: FmVal | undefined): string[] {
+  const plain = Array.isArray(written) ? written : [];
+  return values.map((v) => plain.find((w) => fmEquals(keepUserLinks(v, w), v)) ?? v);
+}
+
+const DATE_FIELDS = new Set(["start", "end", "due", "bday"]);
+const UNSENDABLE = "the value cannot be sent: a link without a date, an empty link, a nested value or a list where one value belongs";
+
+/** Eine Abbildung (YAML-Objekt) ist kein Wert, den der Server führen kann. */
+const isObject = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Der Notizwert eines einwertigen Felds, wie er zum Server darf: nie mit eckigen Klammern. `undefined`: nicht sendbar (Datumsfeld mit Link ohne Datum, leerer Link,
+ *  mehrere Werte), das Feld wird übersprungen, statt den Serverwert zu löschen. */
+function sendable(value: unknown, field: string, written: FmVal | undefined): unknown {
+  if (Array.isArray(value)) return value.length === 0 ? null : value.length === 1 ? sendable(value[0], field, written) : undefined;
+  if (typeof value !== "string") return isObject(value) ? undefined : value;
+  if (DATE_FIELDS.has(field)) {
+    const date = wikilinkDate(value) ?? undefined;
+    return date !== value && date?.startsWith("--") && field !== "bday" ? undefined : date;
+  }
+  const text = wikilinkPlainText(unlinked([value], written === undefined ? undefined : [written].flat().map(String))[0]!);
+  return text === "" && value !== "" ? undefined : text;
+}
+
 function handEditedKeys(frontmatter: Record<string, unknown>, prevWritten: Record<string, FmVal>): string[] {
   const keys: string[] = [];
-  for (const [k, v] of Object.entries(prevWritten)) if (!fmEquals(frontmatter[k], v)) keys.push(k);
+  for (const [k, v] of Object.entries(prevWritten)) if (!fmEquals(frontmatter[k], keepUserLinks(frontmatter[k], v))) keys.push(k);
   return keys;
 }
 
-function planEventHandEdits(ctx: CommandContext, frontmatter: Record<string, unknown>, keys: string[], skipped: SkippedField[]): CommandPlan | null {
+function planEventHandEdits(ctx: CommandContext, frontmatter: Record<string, unknown>, prevWritten: Record<string, FmVal>, keys: string[], skipped: SkippedField[]): CommandPlan | null {
   const before = ctx.raw;
   if (before === undefined) throw new CoreError("noRaw", "push-hand-edits: no raw data available", ["push-hand-edits"]);
   const beforeEv = primaryEvent(parseEvents(before));
@@ -55,7 +81,8 @@ function planEventHandEdits(ctx: CommandContext, frontmatter: Record<string, unk
   for (const fmKey of keys) {
     const sf = EVENT_SUPPORTED.find((f) => fmKeyFor(ctx.profile, f) === fmKey);
     if (!sf) { skipped.push({ key: fmKey, reason: "kein unterstuetztes Server-Feld fuer dieses Frontmatter-Feld" }); continue; }
-    const raw = frontmatter[fmKey];
+    const raw = sendable(frontmatter[fmKey], sf, prevWritten[fmKey]);
+    if (raw === undefined && frontmatter[fmKey] !== undefined) { skipped.push({ key: fmKey, reason: UNSENDABLE }); continue; }
     switch (sf) {
       case "title": mutations.push({ kind: "summary", summary: str(raw) ?? "" }); break;
       case "location": mutations.push({ kind: "location", location: nullableStr(raw) }); break;
@@ -79,7 +106,7 @@ function planEventHandEdits(ctx: CommandContext, frontmatter: Record<string, unk
   };
 }
 
-function planContactHandEdits(ctx: CommandContext, frontmatter: Record<string, unknown>, keys: string[], skipped: SkippedField[]): CommandPlan | null {
+function planContactHandEdits(ctx: CommandContext, frontmatter: Record<string, unknown>, prevWritten: Record<string, FmVal>, keys: string[], skipped: SkippedField[]): CommandPlan | null {
   const before = ctx.raw;
   if (before === undefined) throw new CoreError("noRaw", "push-hand-edits: no raw data available", ["push-hand-edits"]);
   const beforeContact = parseContact(before);
@@ -87,7 +114,8 @@ function planContactHandEdits(ctx: CommandContext, frontmatter: Record<string, u
   for (const fmKey of keys) {
     const sf = CONTACT_SUPPORTED.find((f) => fmKeyFor(ctx.profile, f) === fmKey);
     if (!sf) { skipped.push({ key: fmKey, reason: "kein unterstuetztes Server-Feld fuer dieses Frontmatter-Feld" }); continue; }
-    const raw = frontmatter[fmKey];
+    const raw = sendable(frontmatter[fmKey], sf, prevWritten[fmKey]);
+    if (raw === undefined && frontmatter[fmKey] !== undefined) { skipped.push({ key: fmKey, reason: UNSENDABLE }); continue; }
     switch (sf) {
       case "fn": mutations.push({ kind: "fn", fn: str(raw) ?? "" }); break;
       case "title": mutations.push({ kind: "title", title: nullableStr(raw) }); break;
@@ -138,7 +166,7 @@ function planContactHandEdits(ctx: CommandContext, frontmatter: Record<string, u
  * jemand nur den Status auf einen Wert, der weiter zum Server passt, ist das Ergebnis `null`
  * ohne `skipped`-Eintrag — nichts uebersprungen, nichts zu tun.
  */
-function planTodoHandEdits(ctx: CommandContext, frontmatter: Record<string, unknown>, keys: string[], skipped: SkippedField[]): CommandPlan | null {
+function planTodoHandEdits(ctx: CommandContext, frontmatter: Record<string, unknown>, prevWritten: Record<string, FmVal>, keys: string[], skipped: SkippedField[]): CommandPlan | null {
   const before = ctx.raw;
   if (before === undefined) throw new CoreError("noRaw", "push-hand-edits: no raw data available", ["push-hand-edits"]);
   const beforeTodo = primaryTodo(parseTodos(before));
@@ -147,13 +175,25 @@ function planTodoHandEdits(ctx: CommandContext, frontmatter: Record<string, unkn
   for (const fmKey of keys) {
     const sf = todoServerFeld(ctx.profile, fmKey);
     if (!sf) { skipped.push({ key: fmKey, reason: "kein unterstuetztes Server-Feld fuer dieses Frontmatter-Feld" }); continue; }
-    const raw = frontmatter[fmKey];
+    const raw = sf === "categories" ? frontmatter[fmKey] : sendable(frontmatter[fmKey], sf, prevWritten[fmKey]);
+    if (raw === undefined && frontmatter[fmKey] !== undefined) { skipped.push({ key: fmKey, reason: UNSENDABLE }); continue; }
     switch (sf) {
       case "title": mutations.push({ kind: "summary", summary: str(raw) ?? "" }); break;
       case "description": mutations.push({ kind: "description", description: nullableStr(raw) }); break;
       case "due": mutations.push({ kind: "due", due: nullableStr(raw) }); break;
       case "start": mutations.push({ kind: "start", start: nullableStr(raw) }); break;
-      case "categories": mutations.push({ kind: "categories", categories: Array.isArray(raw) ? raw.map(String) : [] }); break;
+      case "categories": {
+        // Ein ganzer Text, den der Server so als eine Kategorie führt („Müller, Söhne“), wird nicht zerlegt.
+        const written = [prevWritten[fmKey]].flat().map(String);
+        const whole = typeof raw === "string" && written.includes(raw) ? [raw] : frontmatterList(raw);
+        const categories = unlinked(whole, prevWritten[fmKey]).map(wikilinkPlainText).filter((c) => c !== "");
+        // Geleert wird nur, was in der Notiz leer ist: ein leerer Link oder ein einzelnes Komma löscht nichts.
+        const emptied = raw === undefined || raw === null || raw === "" || (Array.isArray(raw) && raw.every((c) => c === null || c === ""));
+        const unsendable = [raw].flat().some(isObject) || (categories.length === 0 && !emptied);
+        if (unsendable) skipped.push({ key: fmKey, reason: UNSENDABLE });
+        else mutations.push({ kind: "categories", categories });
+        break;
+      }
       case "status": {
         const s = reverseStatus(ctx.profile, beforeTodo.status, raw);
         if (s) mutations.push({ kind: "status", status: s });
@@ -183,9 +223,9 @@ export function planPushHandEdits(ctx: CommandContext, frontmatter: Record<strin
   const skipped: SkippedField[] = [];
   if (keys.length === 0) return { plan: null, skipped };
   let plan: CommandPlan | null;
-  if (ctx.profile.kind === "event") plan = planEventHandEdits(ctx, frontmatter, keys, skipped);
-  else if (ctx.profile.kind === "contact") plan = planContactHandEdits(ctx, frontmatter, keys, skipped);
-  else if (ctx.profile.kind === "todo") plan = planTodoHandEdits(ctx, frontmatter, keys, skipped);
+  if (ctx.profile.kind === "event") plan = planEventHandEdits(ctx, frontmatter, prevWritten, keys, skipped);
+  else if (ctx.profile.kind === "contact") plan = planContactHandEdits(ctx, frontmatter, prevWritten, keys, skipped);
+  else if (ctx.profile.kind === "todo") plan = planTodoHandEdits(ctx, frontmatter, prevWritten, keys, skipped);
   else assertNever(ctx.profile.kind, "Hand-Edits");
   return { plan, skipped };
 }

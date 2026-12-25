@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/path-reservation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/obsidian/path-reservation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizePath, type App, type TFile } from "obsidian";
 import { errorMessage } from "../code-kit/error-message";
 
@@ -10,7 +10,7 @@ import { errorMessage } from "../code-kit/error-message";
  *  - Schlüssel ohne Groß-/Kleinschreibung (ein Dateisystem wie macOS unterscheidet sie nicht).
  *  - Die Tabelle hängt über `Symbol.for("obsidian-kit.path-reservations")` am `app.vault`, gilt also auch zwischen Plugins mit eigener vendorter Kopie. **Ihre Form (`Map<string, Promise<void>>`) ist
  *    deshalb ein Vertrag zwischen Kit-Ständen und wird nie geändert**; ein anderer Bedarf bekommt ein neues Symbol.
- *  Benannte Grenze: ein Schreiber, der `vault.create` selbst ruft, sieht die Reservierung nicht. Träger: `createExclusive` (unten), `createNote` (`create-note`), `createAttachmentFile` (`panel-accept`). */
+ *  Benannte Grenze: ein Schreiber, der `vault.create` selbst ruft, sieht die Reservierung nicht. Träger: `createExclusive` (unten), `createNote` (`create-note`), `createAttachmentFile` (`panel-accept`); Verschieber halten Ausgang und Ziel (`note-folder`, `acquirePaths`). */
 
 const KEY = Symbol.for("obsidian-kit.path-reservations");
 
@@ -36,6 +36,20 @@ export function reservePath(app: App, path: string): (() => void) | null {
 /** Wird `path` gerade angelegt: ein Versprechen, das mit der Freigabe erfüllt wird; sonst `null`. */
 export function pathReserved(app: App, path: string): Promise<void> | null {
   return table(app).get(path.toLowerCase()) ?? null;
+}
+
+/** Reserviert alle `paths` (ohne Groß-/Kleinschreibung je einmal) auf einmal; die Rückgabe gibt sie frei. Ist einer belegt, wartet sie, **ohne selbst etwas zu halten**, und prüft dann alle neu.
+ *  Wer schon einen der Pfade hält, ruft das nicht (er wartete auf sich selbst). */
+export async function acquirePaths(app: App, paths: readonly string[]): Promise<() => void> {
+  const wanted = [...new Map(paths.map((p) => [p.toLowerCase(), p])).values()];
+  for (;;) {
+    const busy = wanted.map((p) => pathReserved(app, p)).find((waiting) => waiting !== null);
+    if (busy === undefined || busy === null) break;
+    await busy;
+  }
+  // Ohne `await` seit der Prüfung: jede Reservierung gelingt.
+  const releases = wanted.map((p) => reservePath(app, p));
+  return () => { for (const release of releases) release?.(); };
 }
 
 /** Legt `path` mit `data` an, ohne je zu überschreiben oder zu nummerieren: fester Pfad (Welle 49, Bestellung u-a, für Schreiber, deren Name feststeht; wer nummerieren will, nimmt `createNote`).

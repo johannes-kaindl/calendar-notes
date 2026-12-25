@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncSnapshot } from "../dav/sync";
 import type { FmVal } from "../mirror/profile";
 
@@ -35,6 +35,8 @@ export interface CollectionState {
   /** Objekte (`hrefPath`), die der Import-Filter gerade überspringt, und die Filterwerte, unter denen das gilt. */
   filtered?: string[];
   filterKey?: string;
+  /** Objekte (href-Pfad), deren Neuaufbau am Schreiben gescheitert ist: der nächste Lauf holt sie nach und verschont dabei wie der Neuaufbau. */
+  rebuildOpen?: string[];
   /** Zeitraum, für den die Serien zuletzt aufgelöst wurden (nur mit „Notiz je Vorkommen“). */
   expandKey?: string;
 }
@@ -115,6 +117,7 @@ export function parseState(json: unknown, source: string): CollectionState {
     ...(j["lastRun"] ? { lastRun: j["lastRun"] as RunInfo } : {}),
     ...(Array.isArray(j["filtered"]) ? { filtered: j["filtered"].filter((h): h is string => typeof h === "string") } : {}),
     ...(typeof j["filterKey"] === "string" ? { filterKey: j["filterKey"] } : {}),
+    ...(Array.isArray(j["rebuildOpen"]) ? { rebuildOpen: j["rebuildOpen"].filter((h): h is string => typeof h === "string") } : {}),
     ...(typeof j["expandKey"] === "string" ? { expandKey: j["expandKey"] } : {}),
   };
 }

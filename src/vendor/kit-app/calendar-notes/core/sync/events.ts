@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/core/sync/events.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/core/sync/events.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Emitter kommt aus code-kit `typed-emitter` (Kopierfamilie mit mailstone), hier bleiben nur die Payload-Typen. Ein
 // werfender Listener stoppt weder die anderen noch den Aufrufer (SyncService, executeCommandPlan) — ein Fremdplugin-Callback
 // (`api.on(...)`) soll den eigenen Sync-/Kommando-Lauf nicht kippen koennen.

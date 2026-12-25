@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
@@ -190,6 +190,8 @@ export class CommandFlow {
       new Notice(skipped.length > 0 ? t("notice.handEditsSkipped", skipped.map((s) => s.key).join(", ")) : t("notice.handEditsNone"));
       return;
     }
+    // Auch neben einem Plan wird genannt, was nicht mitgeht: der nächste Abgleich überschreibt es sonst ohne ein Wort.
+    if (skipped.length > 0) new Notice(t("notice.handEditsPartly", skipped.map((s) => s.key).join(", ")));
     await this.openPreview(plan, resolved, () => this.fireAndForget(this.runPushHandEdits(true), t("op.pushHandEdits")));
   }
 
@@ -395,7 +397,9 @@ export class CommandFlow {
     if (!obj) return null;
     const ctx = this.ctxFuer(a, settings, obj.raw, obj.etag);
     if (!ctx) return null;
-    return planPushHandEdits(ctx, n.frontmatter, n.prevWritten).plan;
+    const { plan, skipped } = planPushHandEdits(ctx, n.frontmatter, n.prevWritten);
+    if (skipped.length > 0) new Notice(t("notice.handEditsPartly", skipped.map((s) => s.key).join(", ")));
+    return plan;
   }
 
   private bauTodoCreate(a: TodoSyncAuswahl, settings: PluginSettings): CommandPlan | null {

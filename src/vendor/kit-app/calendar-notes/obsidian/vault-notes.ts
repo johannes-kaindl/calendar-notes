@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.161.4, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { TFile, getFrontMatterInfo, type App } from "obsidian";
+// vendored from obsidian-kit@0.164.7, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { TFile, getFrontMatterInfo, parseYaml, type App } from "obsidian";
 import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
 import type { MappingProfile } from "../core/mirror/profile";
 import type { PlanExecutor } from "../core/sync/types";
+import { mergeBody } from "../core/mirror/body";
 import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
 import { ensureVaultFolder } from "../../../kit-obsidian/vault-folder";
 import { locateFrontmatter } from "../../../kit/frontmatter";
@@ -82,11 +83,7 @@ export class VaultNoteLookup implements NoteLookup {
     for (const path of targets) {
       const file = this.app.vault.getFileByPath(path);
       if (!file) continue;
-      const cache = this.app.metadataCache.getFileCache(file);
-      const frontmatter = cache?.frontmatter ?? {};
-      const raw = await this.app.vault.cachedRead(file);
-      const body = stripFrontmatter(raw, cache?.frontmatterPosition?.end.offset);
-      this.primed.set(path, { path, frontmatter, body });
+      this.primed.set(path, asNote(this.app, file, path, await this.app.vault.cachedRead(file)));
     }
   }
 
@@ -142,10 +139,47 @@ export function stripFrontmatter(raw: string, end: number | undefined): string {
   return span ? raw.slice(span.bodyFrom) : raw;
 }
 
+/** Die Notiz, wie der Spiegel sie sieht. Einlesen und die Pruefung vor dem Papierkorb rechnen gleich. */
+function asNote(app: App, file: TFile, path: string, raw: string): ExistingNote {
+  const cache = app.metadataCache.getFileCache(file);
+  return { path, frontmatter: cache?.frontmatter ?? {}, body: stripFrontmatter(raw, cache?.frontmatterPosition?.end.offset), raw };
+}
+
+/** Obsidian speichert einen offenen Editor erst nach rund zwei Sekunden: ohne dies laese der Vergleich vor dem Papierkorb den alten Text. */
+async function saveOpenViews(app: App, file: TFile): Promise<void> {
+  const views: { save?: () => Promise<void> }[] = [];
+  app.workspace?.iterateAllLeaves((leaf) => {
+    const view = leaf.view as unknown as { file?: TFile | null; save?: () => Promise<void> };
+    if (view.file === file) views.push(view);
+  });
+  for (const view of views) await view.save?.();
+}
+
+/** Die Felder, wie sie in der Datei stehen. Ein Block, den Obsidian nicht liest (offenes Anfuehrungszeichen), sieht im Cache wie „keine Felder“ aus und wirft hier. */
+function fieldsOf(raw: string, path: string): unknown {
+  const info = getFrontMatterInfo(raw);
+  if (!info.exists) return {};
+  try {
+    return (parseYaml(info.frontmatter) as unknown) ?? {};
+  } catch {
+    throw new Error(`Note has unreadable frontmatter, left alone: ${path}`);
+  }
+}
+
 function fileAt(app: App, path: string): TFile {
   const f = app.vault.getFileByPath(path);
   if (!f) throw new Error(`Notiz nicht gefunden: ${path}`);
   return f;
+}
+
+/** Seit dem Einlesen getippt (oder per Sync geaendert): dieser Plan schreibt nichts, der Stand rueckt nicht vor und der naechste Lauf plant auf dem neuen Inhalt. */
+function changedSinceRead(path: string): Error {
+  return new Error(`Note changed during the sync, nothing written: ${path}`);
+}
+
+/** Vor dem ersten Schreiben in `processFrontMatter`: ein Wurf dort laesst die Datei unberuehrt. */
+function assertUnchanged(fm: Record<string, unknown>, seen: Record<string, unknown> | undefined, path: string): void {
+  for (const [k, v] of Object.entries(seen ?? {})) if (JSON.stringify(fm[k]) !== JSON.stringify(v)) throw changedSinceRead(path);
 }
 
 /** Fuehrt einen `NotePlan` gegen den Vault aus. `create`/`update`/`archive`/`delete:mark`
@@ -172,16 +206,24 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
         }
         case "update": {
           const file = fileAt(app, plan.path);
+          const zone = plan.zone;
+          // Vorab, damit eine inzwischen beschaedigte Zone auch keine Felder schreibt (`mergeBody` wirft).
+          if (zone !== undefined) {
+            const data = await app.vault.read(file);
+            mergeBody(data.slice(getFrontMatterInfo(data).contentStart), zone, "block");
+          }
           await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+            assertUnchanged(fm, plan.seen, plan.path);
             for (const [k, v] of Object.entries(plan.set)) fm[k] = v;
             for (const k of plan.unset) delete fm[k];
           });
-          if (plan.body !== undefined) {
-            const body = plan.body;
-            // `body` (M2a-Vertrag) traegt NIE Frontmatter — die YAML-Zeilen des Ziel-Textes
-            // (frisch geschrieben von `processFrontMatter` oben) muessen erhalten bleiben,
-            // sonst ueberschreibt dieser Call sie stumm.
-            await app.vault.process(file, (data) => data.slice(0, getFrontMatterInfo(data).contentStart) + body);
+          if (zone !== undefined) {
+            // Nur die Zone, gemischt in den Text von jetzt: der beim Einlesen gelesene Text ist veraltet. Die YAML-Zeilen davor bleiben
+            // stehen. Eine inzwischen beschaedigte Zone wirft (`BrokenZoneError`), dann bleibt der Text unberuehrt.
+            await app.vault.process(file, (data) => {
+              const from = getFrontMatterInfo(data).contentStart;
+              return data.slice(0, from) + mergeBody(data.slice(from), zone, "block");
+            });
           }
           return;
         }
@@ -195,6 +237,15 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
         case "delete": {
           const file = fileAt(app, plan.path);
           if (plan.mode === "trash") {
+            const read = plan.read;
+            if (read) {
+              await saveOpenViews(app, file);
+              const raw = await app.vault.read(file);
+              // Rohtext gegen Rohtext: der `metadataCache` haengt hinter der Datei her.
+              if (raw !== read.raw) throw changedSinceRead(plan.path);
+              // War der Cache schon beim Einlesen alt, ist der Rohtext beide Male gleich: die Felder der Entscheidung muessen die der Datei sein.
+              if (JSON.stringify(fieldsOf(raw, plan.path)) !== JSON.stringify(read.frontmatter)) throw changedSinceRead(plan.path);
+            }
             await app.fileManager.trashFile(file);
             return;
           }

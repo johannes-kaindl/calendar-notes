@@ -1,4 +1,4 @@
-// vendored from code-kit@0.131.1, src/ts/pure/dav.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.140.0, src/ts/pure/dav.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** A CalDAV/CardDAV client over an injected {@link DavTransport}: discovery, refresh, scheduling addresses, sync
  *  (`sync-collection` with an ETag comparison as fallback), `GET`/`PUT`/`DELETE` with `If-Match`. It opens no connection
  *  and stores nothing; XML parsing comes from `dav-xml`.
@@ -9,8 +9,10 @@
  *  later runs pass it as `hosts` and a newly named host throws `unknownHost`. A transport that follows redirects decides for
  *  itself what it sends along.
  *
- *  **Sync never forgets an object:** what the server listed but did not deliver is left out of the snapshot, and the token
- *  and ctag do not advance, so the next run asks again.
+ *  **Sync does not silently forget an object:** what the server listed but did not deliver is left out of the snapshot, and
+ *  the token and ctag do not advance, so the next run asks again. After {@link DAV_SKIP_AFTER} runs without delivery of the
+ *  same ETag the object is given up: it is reported in `skipped`, token and ctag advance, and every later run
+ *  still asks for it once more, in a request of its own whose failure has no consequence.
  *
  *  Origin: obsidian-kit `apps/calendar-notes/core/dav/{types,transport,url,client,discovery,refresh,scheduling,sync}.ts`
  *  (Welle 48). Pure, no I/O, linear. */
@@ -188,11 +190,22 @@ export interface DiscoveryResult {
   warnings: string[];
 }
 export interface SchedulingInfo { outbox?: string; inbox?: string; addresses: string[] }
-export interface SyncSnapshot { syncToken?: string; ctag?: string; etags: Record<string, string> }
+/** Runs without delivery after which an object is given up. */
+export const DAV_SKIP_AFTER = 3;
+export interface SyncSnapshot {
+  syncToken?: string;
+  ctag?: string;
+  etags: Record<string, string>;
+  /** Objects listed but not delivered, by path; persist it with the rest, or the count starts again every run.
+   *  The ETag kept in `etags` for a given-up object ({@link DAV_SKIP_AFTER}) does not mean that its content is held. */
+  failures?: Record<string, { etag: string; runs: number }>;
+}
 export interface SyncDelta {
   changed: DavObject[];
   deleted: string[];
   outOfWindow: string[];
+  /** URLs of the objects currently given up ({@link DAV_SKIP_AFTER}): the caller has no current content of them. */
+  skipped: string[];
   snapshot: SyncSnapshot;
   strategy: "sync-collection" | "etag-diff";
   unchanged: boolean;
@@ -385,23 +398,50 @@ export function createDavClient(parseXml: XmlParse): DavClient {
     return (await listing(t, col, opts)).etags;
   }
 
-  /** Fetches `wanted`; a path the server does not deliver keeps its previous ETag (or none) in `etags`. */
+  /** Fetches `wanted`; a path the server does not deliver keeps its previous ETag (or none) in `etags` and counts in
+   *  `failures`. At {@link DAV_SKIP_AFTER} it keeps the listed ETag instead and no longer holds the run back; such an object is
+   *  asked for again in every run. */
   async function fetchChanged(
     t: DavTransport, col: DavCollection, wanted: string[], etags: Record<string, string>,
-    before: Record<string, string>, batchSize: number | undefined,
+    before: Record<string, string>, failures: NonNullable<SyncSnapshot["failures"]>, batchSize: number | undefined,
   ): Promise<{ changed: DavObject[]; complete: boolean }> {
     const changed = wanted.length ? await multiget(t, col, wanted, batchSize) : [];
     const got = new Set(changed.map((o) => decoded(hrefPath(o.href))));
+    const asked = new Set(wanted.map((u) => hrefPath(u)));
+    const again = Object.entries(failures).filter(([p, f]) => !asked.has(p) && f.runs >= DAV_SKIP_AFTER).map(([p]) => resolveHref(col.href, p));
+    if (again.length) {
+      // its own request: what was given up must not take the rest of the run down with it
+      const late = await multiget(t, col, again, batchSize).catch(() => []);
+      for (const o of late) got.add(decoded(hrefPath(o.href)));
+      changed.push(...late);
+    }
     let complete = true;
-    for (const url of wanted) {
+    for (const url of [...wanted, ...again]) {
       const path = hrefPath(url);
-      if (got.has(decoded(path))) continue;
+      if (got.has(decoded(path))) {
+        delete failures[path];
+        continue;
+      }
+      const etag = etags[path] ?? "";
+      const known = failures[path];
+      // a full refetch (lost token) that leaves out what is already held is not a failed delivery
+      if (known === undefined && etag !== "" && before[path] === etag) continue;
+      const runs = known?.etag === etag ? Math.min(known.runs + 1, DAV_SKIP_AFTER) : 1;
+      failures[path] = { etag, runs };
+      if (runs >= DAV_SKIP_AFTER) continue;
       complete = false;
       const old = before[path];
       if (old === undefined) delete etags[path];
       else etags[path] = old;
     }
     return { changed, complete };
+  }
+
+  /** Puts `failures` into the snapshot and names the given-up objects. */
+  function withFailures(col: DavCollection, snapshot: SyncSnapshot, failures: NonNullable<SyncSnapshot["failures"]>): string[] {
+    const entries = Object.entries(failures);
+    if (entries.length) snapshot.failures = failures;
+    return entries.filter(([, f]) => f.runs >= DAV_SKIP_AFTER).map(([path]) => resolveHref(col.href, path));
   }
 
   async function viaSyncCollection(t: DavTransport, col: DavCollection, prev: SyncSnapshot | undefined, opts: SyncOptions): Promise<SyncDelta | undefined> {
@@ -411,6 +451,7 @@ export function createDavClient(parseXml: XmlParse): DavClient {
     const ms = parse(res.text, `REPORT sync-collection ${col.href}`);
     const before = prev?.etags ?? {};
     const etags: Record<string, string> = { ...before };
+    const failures = { ...prev?.failures };
     const toFetch: string[] = [];
     const deleted: string[] = [];
     const listed = new Set<string>();
@@ -422,6 +463,7 @@ export function createDavClient(parseXml: XmlParse): DavClient {
       listed.add(path);
       if (r.status === 507) truncated = true; // RFC 6578 section 3.6
       if (r.status === 404) {
+        delete failures[path];
         if (path in etags) { delete etags[path]; deleted.push(abs); }
         continue;
       }
@@ -435,19 +477,26 @@ export function createDavClient(parseXml: XmlParse): DavClient {
       for (const path of Object.keys(before)) {
         if (!listed.has(path) && path in etags) { delete etags[path]; deleted.push(resolveHref(col.href, path)); }
       }
+      for (const path of Object.keys(failures)) if (!listed.has(path)) delete failures[path];
     }
-    const { changed, complete } = await fetchChanged(t, col, toFetch, etags, before, opts.batchSize);
+    const { changed, complete } = await fetchChanged(t, col, toFetch, etags, before, failures, opts.batchSize);
     const snapshot: SyncSnapshot = { etags };
     const token = complete ? (ms.syncToken ?? prev?.syncToken) : prev?.syncToken;
     if (token) snapshot.syncToken = token;
     if (complete && col.ctag) snapshot.ctag = col.ctag;
-    return { changed, deleted, outOfWindow: [], snapshot, strategy: "sync-collection", unchanged: changed.length === 0 && deleted.length === 0 };
+    const skipped = withFailures(col, snapshot, failures);
+    return { changed, deleted, outOfWindow: [], skipped, snapshot, strategy: "sync-collection", unchanged: changed.length === 0 && deleted.length === 0 };
   }
 
   /** `refetchAll` (after a lost token): every object is loaded again, `prev` still says what was deleted. */
   async function viaEtagDiff(t: DavTransport, col: DavCollection, prev: SyncSnapshot | undefined, opts: SyncOptions, refetchAll = false): Promise<SyncDelta> {
     if (!refetchAll && col.ctag && prev?.ctag === col.ctag) {
-      return { changed: [], deleted: [], outOfWindow: [], snapshot: { ...prev, etags: { ...prev.etags } }, strategy: "etag-diff", unchanged: true };
+      const snapshot: SyncSnapshot = { ...prev, etags: { ...prev.etags } };
+      const failures = { ...prev.failures };
+      delete snapshot.failures;
+      const { changed } = await fetchChanged(t, col, [], snapshot.etags, snapshot.etags, failures, opts.batchSize);
+      const skipped = withFailures(col, snapshot, failures);
+      return { changed, deleted: [], outOfWindow: [], skipped, snapshot, strategy: "etag-diff", unchanged: changed.length === 0 };
     }
     const { etags: current, untagged } = await listing(t, col, opts);
     const before = prev?.etags ?? {};
@@ -462,10 +511,12 @@ export function createDavClient(parseXml: XmlParse): DavClient {
     // A windowed listing cannot tell a deletion from an object that left the window.
     const deleted = opts.timeRange ? [] : gone;
     const outOfWindow = opts.timeRange ? gone : [];
-    const { changed, complete } = await fetchChanged(t, col, toFetch, etags, before, opts.batchSize);
+    const failures = Object.fromEntries(Object.entries(prev?.failures ?? {}).filter(([p]) => p in current || untagged.has(p)));
+    const { changed, complete } = await fetchChanged(t, col, toFetch, etags, before, failures, opts.batchSize);
     const snapshot: SyncSnapshot = { etags };
     if (complete && col.ctag) snapshot.ctag = col.ctag;
-    return { changed, deleted, outOfWindow, snapshot, strategy: "etag-diff", unchanged: changed.length === 0 && deleted.length === 0 };
+    const skipped = withFailures(col, snapshot, failures);
+    return { changed, deleted, outOfWindow, skipped, snapshot, strategy: "etag-diff", unchanged: changed.length === 0 && deleted.length === 0 };
   }
 
   async function syncCollection(t: DavTransport, col: DavCollection, prev: SyncSnapshot | undefined, opts: SyncOptions = {}): Promise<SyncDelta> {

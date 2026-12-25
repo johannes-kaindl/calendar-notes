@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.161.4, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.164.7, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/secret-setting.ts
 //
 // Die Geheimnis-Zeile (Welle 42, Einstellungs-Angleichung K3): maskiertes Feld mit Zeigen-Knopf, Ablage im Schlüsselbund. Eigenes Modul neben `secrets`, damit der Schlüsselbund-Zugang ohne
@@ -38,6 +38,8 @@ export interface SecretSettingTexts {
   deleteFailed: string;
   /** `{message}`. */
   applyFailed: string;
+  /** `{message}`; `onClearFailed` scheiterte, die Kopie des Trägers liegt noch. */
+  clearCopyFailed: string;
 }
 
 export const SECRET_SETTING_TEXTS_EN: SecretSettingTexts = {
@@ -48,6 +50,7 @@ export const SECRET_SETTING_TEXTS_EN: SecretSettingTexts = {
   saveFailed: "Not stored in the keychain: {message}. Your input stays in the field.",
   deleteFailed: "The keychain entry could not be removed: {message}",
   applyFailed: "Stored in the keychain, but applying it failed: {message}",
+  clearCopyFailed: "The value could not be removed from the settings file either: {message}",
 };
 
 export const SECRET_SETTING_TEXTS_DE: SecretSettingTexts = {
@@ -58,6 +61,7 @@ export const SECRET_SETTING_TEXTS_DE: SecretSettingTexts = {
   saveFailed: "Nicht im Schlüsselbund gespeichert: {message}. Deine Eingabe bleibt im Feld.",
   deleteFailed: "Der Eintrag im Schlüsselbund ließ sich nicht löschen: {message}",
   applyFailed: "Im Schlüsselbund gespeichert, aber das Übernehmen scheiterte: {message}",
+  clearCopyFailed: "Auch aus der Einstellungsdatei ließ sich der Wert nicht entfernen: {message}",
 };
 
 /** Die Texte von `lang` (Vorgabe Englisch), die angegebenen Felder ersetzt. */
@@ -78,6 +82,8 @@ export interface SecretSettingOptions {
   value?: () => string;
   /** Der Wert, den der Schlüsselbund jetzt hat (`""` nach dem Löschen). */
   onChange?: (value: string) => void | Promise<void>;
+  /** Das Feld wurde geleert, der Schlüsselbund ließ den Eintrag aber nicht löschen (`onChange` kommt dann nicht). Für Träger, die außer dem Eintrag noch eine eigene Kopie halten (Klartext-Altwert in `data.json`): hier wird sie geleert. Der Eintrag kann beim nächsten Laden wiederkommen. */
+  onClearFailed?: () => void | Promise<void>;
   placeholder?: string;
   lang?: "en" | "de";
   texts?: Partial<SecretSettingTexts>;
@@ -121,7 +127,14 @@ export function applySecretSetting(setting: Setting, o: SecretSettingOptions): (
     dirty = false;
     const result = persistSecretValue(text, o.store, o.id);
     if (result.state === "kept") { keep(fillText(texts.saveFailed, { message: result.error ?? "" })); return; }
-    if (result.error !== undefined) { keep(fillText(texts.deleteFailed, { message: result.error })); return; }
+    if (result.error !== undefined) {
+      const message = fillText(texts.deleteFailed, { message: result.error });
+      const failedClear = (e: unknown): void => { keep(fillText(texts.clearCopyFailed, { message: errorMessage(e) })); };
+      // Vor `keep`: dessen Entwurf merkt sich den dann gespeicherten Wert.
+      try { void Promise.resolve(o.onClearFailed?.()).catch(failedClear); } catch (e) { failedClear(e); }
+      keep(message);
+      return;
+    }
     unsaved.delete(o.id);
     report("");
     const failed = (e: unknown): void => { keep(fillText(texts.applyFailed, { message: errorMessage(e) })); };
