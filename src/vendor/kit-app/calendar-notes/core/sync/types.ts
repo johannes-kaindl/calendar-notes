@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { NotePlan } from "../mirror/plan";
 import type { NoteLookup } from "../mirror/apply";
 import type { MappingProfile } from "../mirror/profile";
@@ -27,6 +27,8 @@ export interface Notifier {
    *  deutschsprachigen Literale enthalten (kein i18n-Import, `check:pure`). Der Aufrufer
    *  (`plugin-host.ts`) formatiert mit `t("notice.handEdited", count)`. */
   handEdited(count: number): void;
+  /** Einträge, die auf den Pseudonymizer warten: nach jedem Abgleich von Hand, sonst nur, wenn neue dazukamen, denen eine Entscheidung fehlt. */
+  waiting?(count: number): void;
 }
 
 export interface SecretStore {
@@ -42,7 +44,7 @@ export interface StateStore {
 }
 
 export interface PlanExecutor {
-  execute(plan: NotePlan): Promise<void>;
+  execute(plan: NotePlan, profile: MappingProfile): Promise<void>;
 }
 
 export interface SyncDeps {
@@ -62,6 +64,9 @@ export interface SyncDeps {
    */
   lookupFor(profile: MappingProfile, extraPaths?: string[]): Promise<NoteLookup>;
   executor: PlanExecutor;
+  /** Stellt fremden Text in den vorhandenen Notizen ruhig (`quietZone`), gleich aus welcher Sammlung: auch vergangene Termine und Notizen, deren Eintrag oder Sammlung es nicht mehr gibt. Braucht keinen Server und
+   *  fasst kein Feld an. `false`: eine Notiz ließ sich nicht schreiben, der nächste Lauf versucht es noch einmal. */
+  quietNotes?(profile: MappingProfile): Promise<boolean>;
   notify: Notifier;
   now(): Date;
   resolveAttendee?(): AttendeeResolver | undefined; // aus Kontakt-Index (E-Mail -> Pfad)
@@ -91,6 +96,8 @@ export interface CollectionRunResult {
   error?: string;
   /** Objekte, die auf den Pseudonymizer warten (nichts geschrieben, der nächste Abgleich holt sie nach), und Objekte, die im Klartext weiterliefen („Wenn verfügbar“ ohne Plugin). */
   waiting?: { href: string; reason: string }[];
+  /** Seit dem letzten Lauf kamen Einträge dazu, denen eine Entscheidung fehlt; von selbst fragt kein Lauf danach. */
+  newUndecided?: true;
   plainCount?: number;
   handEdited: { path: string; keys: string[] }[];
   strategy?: string;

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/obsidian/pseudonymizer-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/pseudonymizer-call.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Verbraucher-Aufruf der Pseudonymisierungs-API (Welle 36, kp1b, Teil B; Bestellung 14 der Design-Linie pseudonymizer, Spec 2026-11-18 § 8.7).
 //
 // Wer Text hinausgibt oder schreibt (mailstone, koda-agent, ein Export), ruft `pseudonymizeFor` vor dem Schreiben und `restoreFor` vor dem Anzeigen oder Senden. Beide kapseln den Schalter
@@ -23,6 +23,10 @@
 //   Platzhalter frei, einen mit Platzhaltern nicht (`hold`, die gefundenen Platzhalter in `unknown`, ohne Doppelte, in der Reihenfolge des Textes). Die Grammatik wird nicht nachgebaut (ein Plugin ohne
 //   `pseudonymizer` kennt sie sonst nicht).
 // - **`restoreFor` mit bereitem Plugin, Fehlerwert:** `locked` und `not-ready` behalten ihren Grund (`hold/locked`, `hold/not-ready`), jeder andere Fehlerwert ist `hold/error`.
+//
+// - **Ein Pseudonymizer, der auf seine Einstellungen wartet (`pluginWaits`), zählt überall als `not-ready`** (Welle 50): `pseudonymizeFor` wartet auch in „Wenn verfügbar“, `restoreFor` hält in jeder Stellung einen Text mit Platzhaltern
+//   zurück und lässt einen ohne durch. Er ist eingerichtet, nur gerade nicht ansprechbar; Klartext wäre ein Ausweichen, das niemand gewählt hat. Das macht seine Schnittstelle selbst (`waitingPseudonymizer`: „bereit“, jede Anfrage abgelehnt),
+//   damit auch Verbraucher mit einem älteren Kit nicht ausweichen. Wer nur `status()` fragt und nichts schickt, fragt `pluginWaits` dazu.
 //
 // - **`message` ist Anzeige und folgt der Sprache (Standard Englisch, `opts.strings.lang: "de"` für Deutsch; `pseudonymizer-call-strings.ts`, Welle 36, kp1c).** Tragend sind `kind`, `reason` und `unknown`; die `message` einer
 //   Antwort der Plugin-API reicht der Aufruf unverändert durch.

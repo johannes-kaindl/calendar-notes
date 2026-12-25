@@ -1,22 +1,27 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
-import { syncCollection, type SyncDelta } from "../dav/sync";
+import { syncCollection, type ServerDelta, type SyncSnapshot } from "../dav/sync";
 import type { NotePlan } from "../mirror/plan";
+import type { MappingProfile } from "../mirror/profile";
 import { keepCollectionMark, keepFailed } from "./keep-failed";
 import { hrefPath, resolveHref } from "../dav/url";
 import { applyDelta, surelyInWindow } from "../mirror/apply";
-import { healBytes, settleMissing } from "./missing";
-import { expandKeyOf, filterDelta, filterKeyOf, reexpandSnapshot, refilterSnapshot } from "./filter";
-import { protectDelta, protectStored } from "../transform/protect-delta";
+import { healBytes, recallLost, settleMissing } from "./missing";
+import { expandKeyOf, filterDelta, filterKeyOf, markReread, reexpandSnapshot, refilterSnapshot, rereadDue, rereadMarked, stampRead } from "./filter";
+import { answers, protectDelta, protectStored } from "../transform/protect-delta";
 import { healDataLines } from "../transform/heal-data-lines";
-import { revealText } from "./execute";
+import { revealRaw, revealText } from "./execute";
 import { windowFor, toDavTimeRange, type Window } from "../mirror/window";
 import { effectiveProfile, collectionSupports, sourceOf, type CollectionConfig, type PluginSettings } from "../settings";
 import { countEventComposition } from "../state/composition";
-import { removeObject, withRun, type CollectionState, type RunInfo } from "../state/collection-state";
+import { removeObject, withRun, type CollectionState, type ObjectState, type RunInfo } from "../state/collection-state";
 import type { CollectionRunResult, RunResult, SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
+import { decodePercent } from "../../../../kit/link-target";
+
+/** 1: Abfragen in Backticks und Codeblöcken. Kommt eine Form dazu, wird die Zahl erhöht: dann sieht der nächste Abgleich die Notizen noch einmal durch. */
+const QUIET_AS = 1;
 
 function zeroCounts(): RunInfo["counts"] {
   return { created: 0, updated: 0, skipped: 0, archived: 0, deleted: 0, errors: 0 };
@@ -25,6 +30,11 @@ function zeroCounts(): RunInfo["counts"] {
 function errorStringOf(applyErrors: { href: string; message: string }[], execErrors: { path: string; message: string }[]): string | undefined {
   const parts = [...applyErrors.map((e) => `${e.href}: ${e.message}`), ...execErrors.map((e) => `${e.path}: ${e.message}`)];
   return parts.length ? parts.join("; ") : undefined;
+}
+
+/** Die ersten Einträge einer Meldung beim Namen: an ihm findet man den kaputten Eintrag am Server. */
+function namesOf(paths: readonly string[]): string {
+  return [...paths.slice(0, 3).map((p) => decodePercent(p.split("/").pop() ?? p)), ...(paths.length > 3 ? ["…"] : [])].join(", ");
 }
 
 function skipped(collectionId: string, dryRun: boolean, reason: NonNullable<CollectionRunResult["skippedReason"]>): CollectionRunResult {
@@ -93,6 +103,7 @@ export class SyncService {
       }
       const finishedAt = this.deps.now().toISOString();
       this.notifyHandEdited(collections);
+      this.notifyWaiting(collections, opts?.interactive ?? false);
       const result: RunResult = { startedAt, finishedAt, collections };
       this.last = result;
       return result;
@@ -113,6 +124,7 @@ export class SyncService {
       const result = col ? await this.processCollection(col, dryRun, opts?.interactive ?? false, opts?.rebuild ?? false) : skipped(collectionId, dryRun, "no-profile");
       const finishedAt = this.deps.now().toISOString();
       this.notifyHandEdited([result]);
+      this.notifyWaiting([result], opts?.interactive ?? false);
       this.last = { startedAt, finishedAt, collections: [result] };
       return result;
     } finally {
@@ -123,6 +135,20 @@ export class SyncService {
   private notifyHandEdited(results: CollectionRunResult[]): void {
     const total = results.reduce((n, r) => n + r.handEdited.length, 0);
     if (total > 0) this.deps.notify.handEdited(total);
+  }
+
+  /** Was wartet, fehlt Werkzeugen und Kommandozeile, und in der Notiz steht noch der alte Stand. Ein Lauf von selbst sagt es nur, wenn neue Einträge dazukamen, denen eine Entscheidung fehlt: sonst käme die Meldung mit jedem Intervall. */
+  private notifyWaiting(results: CollectionRunResult[], interactive: boolean): void {
+    if (!interactive && !results.some((r) => r.newUndecided)) return;
+    const total = results.reduce((n, r) => n + (r.counts.waiting ?? 0), 0);
+    if (total > 0) this.deps.notify.waiting?.(total);
+  }
+
+  /** Vorhandene Notizen schreibt der Abgleich erst, wenn sich am Server etwas ändert. Deshalb sieht der erste Lauf sie einmal selbst durch, vor jeder Anfrage: ohne Netz gilt es genauso. Einmal und nicht jedes Mal, sonst schriebe
+   *  er gegen ein Werkzeug an, das unsichtbare Zeichen entfernt. */
+  private async quietOnce(state: CollectionState, profile: MappingProfile, dryRun: boolean): Promise<CollectionState> {
+    if (dryRun || state.quietAs === QUIET_AS || !this.deps.quietNotes) return state;
+    return (await this.deps.quietNotes(profile)) ? { ...state, quietAs: QUIET_AS } : state;
   }
 
   private async processCollection(col: CollectionConfig, dryRun: boolean, interactive = false, rebuild = false): Promise<CollectionRunResult> {
@@ -136,10 +162,16 @@ export class SyncService {
     if (secret === null || secret === "") return skipped(col.id, dryRun, "no-secret");
 
     const source = sourceOf(col);
-    const stored = await this.deps.stateStore.load(source);
+    const stored = await this.quietOnce(await this.deps.stateStore.load(source), profile, dryRun);
     // Der Filter gilt nur für Termine; ein Neuaufbau beginnt ohne die alte Merkliste.
     const filter = profile.kind === "event" ? col : { ...col, skipRecurring: false, skipTitles: [] };
-    const refiltered = refilterSnapshot(stored, filterKeyOf(filter));
+    const mode = col.pseudonymize ?? "off";
+    const protectPort = mode === "off" ? undefined : this.deps.protectPort?.(mode);
+    const marked = markReread(stored, profile, mode);
+    const reread = rereadDue(marked.state).length > 0 && await answers(protectPort) ? rereadMarked(marked.state, marked.snapshot) : marked;
+    // `retry`: ein Lauf, der nicht alles holte, hat den Eintrag schon in `rebuildOpen` vermerkt.
+    const onlyReread = new Set(rebuild ? [] : (reread.state.rebuildOpen ?? []).filter((hp) => reread.state.objects[hp]?.retry === true || !stored.rebuildOpen?.includes(hp)));
+    const refiltered = refilterSnapshot({ ...reread.state, snapshot: reread.snapshot }, filterKeyOf(filter));
     let state = refiltered.state;
     if (rebuild) { const { filtered: _f, ...rest } = state; state = rest; }
     const expandWindow = windowFor(this.deps.now(), settings.sync.pastDays, settings.sync.futureDays);
@@ -152,11 +184,13 @@ export class SyncService {
       const transport: Transport = this.deps.transportFor(account, secret);
       const fresh = await refreshCollection(transport, baseCollectionOf(col));
       // Neu aufbauen: ohne Token und ohne bekannte ETags, damit der Server jedes Objekt liefert.
-      const prevSnapshot = rebuild ? { etags: {} } : reexpanded.snapshot;
+      const { ctag: _c, syncToken: _t, ...memory } = reexpanded.snapshot;
+      const prevSnapshot: SyncSnapshot = rebuild ? { ...memory, etags: {} } : profile.kind === "contact" ? recallLost(reexpanded.snapshot, state.objects) : reexpanded.snapshot;
 
       const now = this.deps.now();
       let timeWindow: Window | undefined;
-      let delta: SyncDelta;
+      let listed: ServerDelta;
+      const known = { batchSize: settings.sync.batchSize, known: Object.keys(state.objects) };
       if (col.kind === "calendar") {
         // Das Fenster wird IMMER gesetzt — `applyDelta` braucht es fuer beide Sorten. Ob es
         // zusaetzlich an den SERVER geht, entscheidet dagegen `profile.kind`, nicht `col.kind`:
@@ -171,13 +205,13 @@ export class SyncService {
           // Aufgaben liegen IMMER im Fenster, auch ohne jedes Datum (Spec § 7). Ein
           // serverseitiger Filter wuerde genau die wegschneiden. Gefiltert wird clientseitig
           // in `todoInWindow`; die Listung laeuft ueber PROPFIND Depth 1.
-          delta = await syncCollection(transport, { ...fresh, syncToken: undefined }, prevSnapshot, { batchSize: settings.sync.batchSize });
+          listed = await syncCollection(transport, { ...fresh, syncToken: undefined }, prevSnapshot, known);
         } else {
           const timeRange = toDavTimeRange(timeWindow);
-          delta = await syncCollection(transport, { ...fresh, syncToken: undefined }, prevSnapshot, { timeRange, batchSize: settings.sync.batchSize });
+          listed = await syncCollection(transport, { ...fresh, syncToken: undefined }, prevSnapshot, { timeRange, ...known });
         }
       } else {
-        delta = await syncCollection(transport, rebuild ? { ...fresh, syncToken: undefined } : fresh, prevSnapshot, { batchSize: settings.sync.batchSize });
+        listed = await syncCollection(transport, rebuild ? { ...fresh, syncToken: undefined } : fresh, prevSnapshot, known);
       }
 
       const lookup = await this.deps.lookupFor(profile);
@@ -185,22 +219,30 @@ export class SyncService {
       // Nachfrage verneint. Ein Termin, der aus dem Zeitraum gewandert ist, wird im Alltag ohne Nachfrage archiviert. Ein Neuaufbau listet ohne bekannte ETags, also fragt er nach jedem bekannten Objekt.
       const belongs = (hp: string, raw = state.objects[hp]?.raw): boolean => raw !== undefined && (profile.kind !== "event" || surelyInWindow(profile.kind, raw, timeWindow));
       const missing = rebuild ? Object.keys(state.objects).map((hp) => resolveHref(col.href, hp))
-        : delta.strategy === "etag-diff" ? [...delta.deleted, ...delta.outOfWindow].filter((h) => belongs(hrefPath(h))) : [];
-      const settled = await settleMissing(transport, fresh, delta, prevSnapshot.etags, missing, belongs, settings.sync.batchSize);
-      delta = settled.delta;
+        : listed.unlisted.filter((h) => belongs(hrefPath(h)));
+      const settled = await settleMissing(transport, fresh, listed, prevSnapshot, missing, belongs, settings.sync.batchSize);
+      let delta = settled.delta;
       if (!rebuild) state = await healBytes(transport, fresh, state, settings.sync.batchSize);
-      const confirmedGone = new Set<string>();
       if (rebuild) {
+        const hasNote = (os: ObjectState): boolean => Object.entries(os.notes).some(([rid, n]) => (lookup.byPath(n.path) ?? lookup.byUid(os.uid, source, rid === "" ? undefined : rid)) !== undefined);
         const gone: string[] = [];
         for (const href of settled.gone) {
           const hp = hrefPath(href);
           const os = state.objects[hp];
           if (os === undefined) continue;
           // Ohne jede Notiz gibt es nichts wegzulegen: der Eintrag entfällt still, sonst meldete jeder Neuaufbau ihn erneut.
-          if (Object.entries(os.notes).some(([rid, n]) => lookup.byPath(n.path) ?? lookup.byUid(os.uid, source, rid === "" ? undefined : rid))) gone.push(href);
+          if (hasNote(os)) gone.push(href);
           else state = removeObject(state, hp);
         }
-        for (const href of gone) confirmedGone.add(href);
+        // Ein Termin, den eine vollständige Liste nicht nennt und den es noch gibt, ist aus dem Zeitraum gewandert. Ohne bekannte ETags sähe das hier niemand, und danach auch kein anderer Lauf mehr.
+        if (profile.kind === "event" && !listed.cut) {
+          const here = new Set([...Object.keys(delta.snapshot.etags), ...Object.keys(delta.snapshot.open ?? {})].map(decodePercent));
+          const answered = new Set(settled.gone);
+          gone.push(...missing.filter((h) => {
+            const os = state.objects[hrefPath(h)];
+            return os !== undefined && !answered.has(h) && !here.has(decodePercent(hrefPath(h))) && hasNote(os);
+          }));
+        }
         delta = col.kind === "calendar" && profile.kind !== "todo" ? { ...delta, outOfWindow: [...delta.outOfWindow, ...gone] } : { ...delta, deleted: [...delta.deleted, ...gone] };
       }
       const resolveAttendee = this.deps.resolveAttendee?.();
@@ -213,15 +255,26 @@ export class SyncService {
       }
       // Pseudonymisieren vor Plan und Prüfsumme (Welle 48). Wartende Objekte kommen nicht in den Delta; solange eines wartet, rücken ctag und syncToken nicht vor,
       // sonst meldete der Server es nie wieder.
-      const mode = col.pseudonymize ?? "off";
-      const prot = await protectDelta({ kind: profile.kind, mode, port: mode === "off" ? undefined : this.deps.protectPort?.(mode), delta, prevEtags: rebuild ? {} : reexpanded.snapshot.etags, interactive });
+      const prot = await protectDelta({ kind: profile.kind, mode, port: protectPort, delta, prevEtags: rebuild ? {} : reexpanded.snapshot.etags, interactive, ...(rebuild ? {} : { known: state.objects }) });
       const held = prot.waiting.length + prot.errors.length > 0;
-      // Solange etwas wartet, kann ein „Gelöschtes“ nur unter neuem Pfad liegen: dann bleibt es, und erst der nächste Neuaufbau fragt wieder danach.
-      if (held) prot.delta = { ...prot.delta, deleted: prot.delta.deleted.filter((h) => !confirmedGone.has(h)), outOfWindow: prot.delta.outOfWindow.filter((h) => !confirmedGone.has(h)) };
+      // Wartet ein Eintrag, den der Stand nicht kennt, kann ein „Gelöschtes“ mit derselben Kennung dorthin umgezogen sein: es bleibt samt altem etag, und der nächste Lauf fragt wieder danach.
+      const arrivals = new Set([...prot.waiting, ...prot.errors].filter((w) => state.objects[hrefPath(w.href)] === undefined).flatMap((w) => w.uids));
+      const moved = (uid: string | undefined): boolean => uid !== undefined && arrivals.has(uid);
+      const gone = new Set([...prot.delta.deleted, ...settled.gone].filter((h) => moved(state.objects[hrefPath(h)]?.uid)));
+      if (gone.size > 0) {
+        const kept = [...gone].map((h) => hrefPath(h)).filter((hp) => state.objects[hp] !== undefined).map((hp): [string, string] => [hp, state.snapshot.etags[hp] ?? "*"]);
+        const without = (hrefs: string[]): string[] => hrefs.filter((h) => !gone.has(h));
+        prot.delta = { ...prot.delta, deleted: without(prot.delta.deleted), outOfWindow: without(prot.delta.outOfWindow), snapshot: { ...prot.delta.snapshot, etags: { ...prot.delta.snapshot.etags, ...Object.fromEntries(kept) } } };
+      }
+      // Ein bekannter Eintrag, dessen Daten warten oder ausblieben, gehört dem Server weiter. Ein Neuaufbau kennt seinen alten etag nicht; ohne Marke zählte er nicht als Besitzer seiner Notiz, und die Löschung des
+      // alten Pfads nähme sie mit (`ownedElsewhere`).
+      const pending = [...[...prot.waiting, ...prot.errors].map((w) => hrefPath(w.href)), ...listed.undelivered, ...listed.givenUp].filter((hp) => state.objects[hp] !== undefined && prot.delta.snapshot.etags[hp] === undefined);
+      if (pending.length > 0) prot.delta = { ...prot.delta, snapshot: { ...prot.delta.snapshot, etags: { ...prot.delta.snapshot.etags, ...Object.fromEntries(pending.map((hp) => [hp, "*"])) } } };
       const applyResult = applyDelta({
         profile, source, delta: prot.delta, state, lookup, now,
         ...(timeWindow ? { timeWindow } : {}),
         ...(state.expandKey !== undefined ? { expand: { range: expandWindow, noCreate, windowOnly: new Set(Object.entries(prevSnapshot.etags).filter(([, e]) => e === "").map(([hp]) => hp)) } } : {}),
+        ...(onlyReread.size > 0 ? { reread: onlyReread } : {}),
         ...(resolveAttendee ? { resolveAttendee } : {}),
         ...(prot.protect.size > 0 ? { protect: prot.protect, protectRaw: prot.protectRaw } : {}),
       });
@@ -242,6 +295,9 @@ export class SyncService {
           const before = hp === undefined ? undefined : state.objects[hp]?.notes[was];
           // Nur mit echtem Vergleichsstand überspringen: ohne ihn (weiteres Gerät, frische Adoption) behält der Plan die Handwerte ohnehin und füllt den Rest.
           if (!rebuild && (hp === undefined || !open.has(hp))) return;
+          // Nur zum Schützen neu gelesen, und inzwischen hat der Server etwas geändert: dann gilt die Regel des Alltags. Sonst bliebe die Notiz auf dem alten Wert, wenn ein anderes Gerät sie schon ersetzt hat.
+          // Was ein Neuaufbau liegen ließ, bleibt verschont (`stored`: vor dem Vermerk dieses Laufs).
+          if (!rebuild && hp !== undefined && state.objects[hp]?.retry === true && !stored.rebuildOpen?.includes(hp) && state.objects[hp]?.etag !== applyResult.state.objects[hp]?.etag) return;
           if (pl.op === "update" && pl.handEdited.length > 0 && before !== undefined && before.hash !== "") {
             applyResult.plans[k] = { op: "skip", path: pl.path, uid: pl.uid, reason: "unchanged" }; applyResult.counts.updated--; applyResult.counts.skipped++;
             // Die Notiz bleibt alt, also bleibt auch IHR Stand (written, hash) alt: sonst hielte der Zustand den neuen Stand und jedes Feld sähe beim Zurückschreiben wie eine Handänderung aus.
@@ -255,7 +311,13 @@ export class SyncService {
       // Auch ein unlesbares Objekt hält den Stand der Sammlung: sonst käme seine Änderung nach der Reparatur nie mehr an.
       // Ohne gespeichertes Token darf nichts festgehalten werden: jeder Lauf wäre ein Erstabgleich und erführe nie von Gelöschtem.
       const retry = applyResult.retry && (markToKeep.snapshot.syncToken !== undefined || delta.strategy === "etag-diff");
-      if (held || retry || settled.hold) applyResult.state = keepCollectionMark(applyResult.state, markToKeep);
+      const incomplete = settled.hold || listed.undelivered.length > 0;
+      if (held || retry || incomplete) applyResult.state = keepCollectionMark(applyResult.state, markToKeep);
+      for (const [paths, rest] of [[listed.undelivered, "the next sync asks again"], [listed.givenUp, "every sync asks for them again, the rest of the collection goes on"]] as const) {
+        if (paths.length === 0) continue;
+        applyResult.errors.push({ href: col.href, message: `entries the server lists but did not deliver: ${String(paths.length)} (${namesOf(paths)}). Their notes stay as they are; ${rest}` });
+        applyResult.counts.errors += paths.length;
+      }
       if (settled.open > 0) {
         applyResult.errors.push({ href: col.href, message: `entries missing from the server's list, with no clear answer whether they were deleted: ${String(settled.open)}. Their notes stay as they are` });
         applyResult.counts.errors += settled.open;
@@ -264,7 +326,23 @@ export class SyncService {
       applyResult.counts.errors += prot.errors.length;
       if (state.filtered?.length) applyResult.counts.filtered = state.filtered.length;
 
+      /** Was auf den Pseudonymizer wartet: Einträge dieses Laufs und Vorgemerktes (`markReread`, `protectStored`), das bis dahin ausgelassen ist. Was in „Wenn verfügbar“ ganz Klartext war, wartet nicht: vielleicht nutzt hier niemand den
+       *  Pseudonymizer. */
+      const countWaiting = (s: CollectionState): { all: Set<string>; undecided: Set<string> } => {
+        const which = (waits: (w: { reason: string }) => boolean, stands: (o: ObjectState) => boolean): Set<string> => (mode === "off" ? new Set()
+          : new Set([...prot.waiting.filter(waits).map((w) => hrefPath(w.href)), ...Object.entries(s.objects).filter(([, o]) => o.unprotected === true && stands(o)).map(([hp]) => hp)]));
+        const all = which(() => true, () => true);
+        const unseen = [...all].filter((hp) => s.objects[hp] === undefined).length;
+        if (all.size > 0) applyResult.counts.waiting = all.size;
+        if (unseen > 0) applyResult.counts.unseen = unseen;
+        return { all, undecided: which((w) => w.reason === "deferred" || w.reason === "cancelled", (o) => !o.retry) };
+      };
+
+      const asked = new Set([...prot.waiting, ...prot.errors].map((w) => hrefPath(w.href)));
+      const reopen = (raw: string): string | undefined => { const r = revealRaw(this.deps, col, raw); return r.ok ? r.text : undefined; };
       if (dryRun) {
+        // Gezählt wird, was nach dem Lauf noch wartete: Vorgemerktes, das er selbst schützt, wartet nicht.
+        countWaiting(await protectStored(applyResult.state, { kind: profile.kind, mode, port: protectPort, asked, reopen }, prot.protectRaw, rebuild));
         const errorStr = errorStringOf(applyResult.errors, []);
         this.deps.events?.emit("synced", { collectionId: col.id, counts: applyResult.counts });
         return { collectionId: col.id, ok: true, dryRun: true, plans: applyResult.plans, counts: applyResult.counts, handEdited, strategy: delta.strategy, ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(errorStr ? { error: errorStr } : {}) };
@@ -278,7 +356,7 @@ export class SyncService {
       const failed: NotePlan[] = [];
       for (const plan of applyResult.plans) {
         try {
-          await this.deps.executor.execute(plan);
+          await this.deps.executor.execute(plan, profile);
         } catch (e) {
           execErrors.push({ path: plan.path, message: errorMessage(e) });
           failed.push(plan);
@@ -301,9 +379,10 @@ export class SyncService {
       }
       // Offen bleibt, was in diesem Lauf wieder scheiterte; was der Lauf nicht geholt hat, bleibt stehen.
       const failedObjects = new Set([...failed].map((p) => applyResult.origin.get(p)).filter((h): h is string => h !== undefined));
-      const delivered = new Set(applyResult.origin.values());
-      // Beim Neuaufbau zählt auch, was auf den Pseudonymizer wartet oder an ihm scheitert: sonst schriebe der nächste Lauf es ohne Schonregel.
-      const unwritten = rebuild ? [...prot.waiting, ...prot.errors].map((w) => hrefPath(w.href)).filter((h) => applyResult.state.objects[h] !== undefined) : [];
+      // Wer aus dem Zeitraum fiel und keine Notiz mehr hat, bekommt keinen Plan und ist trotzdem erledigt. Bliebe er offen, hielte ihn „*“ für immer in der Liste, und `protectStored` käme nie an seinen Rohtext.
+      const delivered = new Set([...applyResult.origin.values(), ...prot.delta.outOfWindow.map((h) => hrefPath(h))]);
+      // Beim Neuaufbau zählt auch, was auf den Pseudonymizer wartet, an ihm scheitert oder vom Server nicht kam: sonst schriebe der nächste Lauf es ohne Schonregel.
+      const unwritten = rebuild ? [...[...prot.waiting, ...prot.errors].map((w) => hrefPath(w.href)), ...settled.stay, ...listed.undelivered, ...listed.givenUp].filter((h) => applyResult.state.objects[h] !== undefined) : [];
       const stillOpen = [...new Set([...(rebuild ? [] : [...open].filter((h) => !delivered.has(h) && applyResult.state.objects[h] !== undefined)), ...[...failedObjects].filter((h) => rebuild || open.has(h)), ...unwritten])];
       const { rebuildOpen: _o, ...done } = applyResult.state;
       // Ohne ETag im Stand fiele eine Löschung am Server nicht auf; „*“ gleicht keinem und hält das Objekt bekannt.
@@ -317,8 +396,14 @@ export class SyncService {
       const kept = rebuild && mode !== "off"
         ? { ...applyResult.state, objects: Object.fromEntries(Object.entries(applyResult.state.objects).map(([h, o]) => [h, { ...o, history: [] }])) }
         : applyResult.state;
-      const shielded = rebuild ? await protectStored(kept, { kind: profile.kind, mode, port: mode === "off" ? undefined : this.deps.protectPort?.(mode) }, prot.protectRaw) : kept;
-      const newState: CollectionState = withRun(shielded, runInfo);
+      const shielded = await protectStored(kept, { kind: profile.kind, mode, port: protectPort, interactive, asked, reopen }, prot.protectRaw, rebuild);
+      const { all, undecided } = countWaiting(shielded);
+      // Bescheid gesagt ist, solange der Eintrag wartet, gleich warum: ist der Pseudonymizer zwischendurch gesperrt, ist die fehlende Entscheidung danach nicht neu.
+      const told = new Set((state.announced ?? []).filter((hp) => all.has(hp)));
+      const newUndecided = [...undecided].some((hp) => !told.has(hp));
+      const { announced: _a, ...quiet } = shielded;
+      const announced = [...told, ...[...undecided].filter((hp) => !told.has(hp))];
+      const newState: CollectionState = withRun(stampRead(announced.length > 0 ? { ...quiet, announced } : quiet, stored, mode), runInfo);
       await this.deps.stateStore.save(newState);
 
       // Auf den Stand JETZT aufsetzen: während des Laufs können die Einstellungen neu gekommen sein (Sync, Einstellungs-Tab).
@@ -326,7 +411,7 @@ export class SyncService {
       const newSettings: PluginSettings = {
         ...live,
         collections: live.collections.map((c) =>
-          c.id === col.id && !held && !retry && !settled.hold && failed.length === 0 ? { ...c, ...(delta.snapshot.ctag ? { ctag: delta.snapshot.ctag } : {}), ...(delta.snapshot.syncToken ? { syncToken: delta.snapshot.syncToken } : {}) } : c,
+          c.id === col.id && !held && !retry && !incomplete && failed.length === 0 ? { ...c, ...(delta.snapshot.ctag ? { ctag: delta.snapshot.ctag } : {}), ...(delta.snapshot.syncToken ? { syncToken: delta.snapshot.syncToken } : {}) } : c,
         ),
       };
       await this.deps.saveSettings(newSettings);
@@ -334,12 +419,12 @@ export class SyncService {
       if (errorStr && errorStr !== state.lastRun?.error) this.deps.notify.warn(`${col.displayName}: ${errorStr}`);
 
       this.deps.events?.emit("synced", { collectionId: col.id, counts: applyResult.counts });
-      return { collectionId: col.id, ok: runOk, dryRun: false, plans: applyResult.plans, counts: applyResult.counts, ...(composition ? { composition } : {}), handEdited, strategy: delta.strategy, ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(prot.plain > 0 ? { plainCount: prot.plain } : {}), ...(errorStr ? { error: errorStr } : {}) };
+      return { collectionId: col.id, ok: runOk, dryRun: false, plans: applyResult.plans, counts: applyResult.counts, ...(composition ? { composition } : {}), handEdited, strategy: delta.strategy, ...(newUndecided ? { newUndecided: true as const } : {}), ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(prot.plain > 0 ? { plainCount: prot.plain } : {}), ...(errorStr ? { error: errorStr } : {}) };
     } catch (e) {
       const message = errorMessage(e);
       const isNew = message !== state.lastRun?.error;
       if (!dryRun) {
-        const runInfo: RunInfo = { at: this.deps.now().toISOString(), ok: false, error: message, counts: zeroCounts() };
+        const runInfo: RunInfo = { at: this.deps.now().toISOString(), ok: false, error: message, counts: { ...zeroCounts(), ...(stored.lastRun?.counts.unseen ? { unseen: stored.lastRun.counts.unseen } : {}) } };
         // `stored`, nicht `state`: die neuen Marken (Filter, Serien-Zeitraum) gelten erst, wenn ein Lauf die Objekte dazu geholt hat.
         await this.deps.stateStore.save(withRun(stored, runInfo));
       }

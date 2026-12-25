@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/pure/command-i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/command-i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** command-i18n — Titel, Beschreibung und Plan-Satz eines Kommandos uebersetzen.
  *
  *  Herkunft: calendar-notes und mailstone `obsidian/command-i18n.ts` (in allen vier Funktionen gleich). Der Kern einer App bleibt i18n-frei,

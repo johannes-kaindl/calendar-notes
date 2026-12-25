@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/api/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/api/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { MailTransport } from "../../../../kit/calendar-notes-source";
 import type { ObjectSchema } from "../commands/schema";
 import type { CommandPlan } from "../commands/types";

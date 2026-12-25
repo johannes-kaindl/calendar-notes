@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import type { Transport } from "../core/dav/types";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -17,7 +17,7 @@ import { adapterStateStore } from "./state-store";
 import { pseudonymizeFor, restoreFor } from "../../../kit-obsidian/pseudonymizer-call";
 import { accountTransport } from "./transport";
 import { obsidianSecretStore } from "../../../kit-obsidian/secrets";
-import { vaultPlanExecutor, VaultNoteLookup } from "./vault-notes";
+import { noteFields, quietNotes, vaultPlanExecutor, VaultNoteLookup } from "./vault-notes";
 
 /** Registry fuer Fremd-Plugin-Mail-Transporte (mailstone-Vertrag, s. `invite.ts`).
  *  mailstone meldet sich defensiv beim Laden an/ab (Registry-Muster „fremde Plugin-API
@@ -65,6 +65,9 @@ function noticeNotifier(): Notifier {
     handEdited(count: number): void {
       new Notice(t("notice.handEdited", count));
     },
+    waiting(count: number): void {
+      new Notice(t("notice.waiting", count));
+    },
   };
 }
 
@@ -85,7 +88,7 @@ export function buildAttendeeIndex(app: App, settings: PluginSettings): Attendee
     const emailKey = fmKeyFor(profile, "email");
     if (!emailKey) continue;
     for (const file of app.vault.getMarkdownFiles()) {
-      const fm = app.metadataCache.getFileCache(file)?.frontmatter;
+      const fm = noteFields(app, file);
       const raw: unknown = fm?.[emailKey];
       const email = typeof raw === "string" ? raw : undefined;
       if (!email) continue;
@@ -141,6 +144,10 @@ export function buildSyncDeps(app: App, pluginDir: string, host: { settings(): P
       return lookup;
     },
     executor,
+    async quietNotes(profile) {
+      const paths = await Promise.all(host.settings().collections.map((c) => statePathsFor(app, sourceOf(c), pluginDir)));
+      return quietNotes(app, profile, paths.flat());
+    },
     notify,
     now: () => new Date(),
     resolveAttendee: () => buildAttendeeIndex(app, host.settings()),

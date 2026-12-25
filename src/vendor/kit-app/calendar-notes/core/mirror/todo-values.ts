@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/todo-values.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/todo-values.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { TodoData } from "../ical";
 import { isOpen } from "../ical";
 import type { MappingProfile } from "./profile";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/event-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/commands/event-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { stringOr } from "../../../../code-kit/read-value";
 import { parseEvents, primaryEvent, type EventData } from "../ical";
 import { applyMutation, newEventIcs, type EventMutation } from "../ical";
@@ -68,7 +68,7 @@ function planForMutation(id: string, ctx: CommandContext, mutation: EventMutatio
   if (!afterEv) throw new CoreError("noVeventAfter", `${id}: no VEVENT after the change`, [id]);
   const diff = diffEventFields(beforeEv, afterEv);
   return {
-    commandId: id, target: ctx.target, summary: "", summaryKey: "", summaryArgs: [], diff, newRaw,
+    commandId: id, target: ctx.target, summary: "", summaryKey: "", summaryArgs: [], diff, newRaw, fromRaw: before,
     etag: ctx.etag, contentType: "text/calendar", hrefForPut: hrefOf(ctx.target), createsNew: false,
   };
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/commands/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { MappingProfile } from "../mirror/profile";
 import type { Account, CollectionConfig } from "../settings";
 import type { ObjectSchema } from "./schema";
@@ -51,6 +51,8 @@ export interface CommandPlan {
   summaryArgs: (string | number)[];
   diff: { field: string; before?: string; after?: string }[];
   newRaw: string;
+  /** Der gespeicherte Rohtext, aus dem `newRaw` entstand. Was darin schon so steht, hat der Befehl nicht geschrieben; steht dort ein Platzhalter, geht sein Wert wörtlich hinaus, ohne neue Rückstriche. */
+  fromRaw?: string;
   etag?: string;
   contentType: "text/calendar" | "text/vcard";
   hrefForPut: string;

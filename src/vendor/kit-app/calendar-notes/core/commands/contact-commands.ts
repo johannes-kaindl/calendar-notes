@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/contact-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/commands/contact-commands.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { stringOr } from "../../../../code-kit/read-value";
 import { parseContact, type ContactData } from "../ical";
 import { applyContactMutation, newContactVcf, type ContactMutation } from "../ical";
@@ -53,7 +53,7 @@ function planForContactMutations(id: string, ctx: CommandContext, mutations: Con
   const afterContact = parseContact(newRaw);
   const diff = diffContactFields(beforeContact, afterContact);
   return {
-    commandId: id, target: ctx.target, summary: "", summaryKey: "", summaryArgs: [], diff, newRaw,
+    commandId: id, target: ctx.target, summary: "", summaryKey: "", summaryArgs: [], diff, newRaw, fromRaw: before,
     etag: ctx.etag, contentType: "text/vcard", hrefForPut: hrefOfContactTarget(ctx.target), createsNew: false,
   };
 }

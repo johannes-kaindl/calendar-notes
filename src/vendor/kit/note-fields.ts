@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/pure/note-fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/note-fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Frontmatter-Werte einer Notiz als eine Zeile Text: für ein Werkzeug, das viele Notizen mit wenigen Feldern auflistet (`list_notes` in koda-agent, `filter_notes` in
  *  vault-retrieval). Der Filter dazu ist `pure/note-where`. Herkunft: koda-agent `core/tools/list.ts` (Welle 50, BR-13), unverändert gehoben; das Ordner-Listing selbst bleibt dort. */
 import { clipWithin } from "../code-kit/text-clip";

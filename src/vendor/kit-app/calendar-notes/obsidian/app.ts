@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItemsRevealed, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { revealText } from "../core/sync/execute";
@@ -22,7 +22,7 @@ import type { CollectionRunResult, SyncDeps } from "../core/sync/types";
 import { STRINGS, t } from "../strings";
 import { initPluginLanguage } from "../../../kit-obsidian/plugin-language";
 import { AdoptionModal, summarizeAdoption } from "./adoption-modal";
-import { createPluginApi } from "./api";
+import { countWithheld, createPluginApi } from "./api";
 import { calendarCliActions, cliState } from "./cli";
 import { CommandFlow } from "./command-flow";
 import { InviteRouter } from "./invite";
@@ -30,6 +30,7 @@ import { buildSyncDeps, createMailTransportRegistry, type MailTransportRegistry 
 import { openPreview } from "./preview-modal";
 import { CalendarNotesSettingTab, type SettingsHost } from "./settings-tab";
 import { accountTransport } from "./transport";
+import { noteFields, writeFields } from "./vault-notes";
 import { isHttpsOrLoopbackUrl } from "../../../code-kit/loopback";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { settingsFile } from "../../../kit-obsidian/external-settings";
@@ -127,7 +128,7 @@ export class CalendarNotesApp {
 
     this.registerCommands();
     // The commands at the Obsidian CLI (`calendar-notes:status` and the actions of `obsidian/cli.ts`); nothing on an app without the API.
-    registerCliActions(this.plugin, calendarCliActions({ settings: () => this.settings, api: () => this.cliApi }), {
+    registerCliActions(this.plugin, calendarCliActions({ settings: () => this.settings, api: () => this.cliApi, withheld: (q) => countWithheld(this.deps, q) }), {
       state: () => cliState(this.settings, { busy: this.service.isRunning(), lastRun: (id) => this.lastRunCache.get(id) }),
     });
     this.rearmInterval();
@@ -366,7 +367,7 @@ export class CalendarNotesApp {
     const draft: CandidateNote[] = files.map((f) => ({
       path: f.path,
       basename: f.basename,
-      frontmatter: this.app.metadataCache.getFileCache(f)?.frontmatter ?? {},
+      frontmatter: noteFields(this.app, f) ?? {},
       body: "",
     }));
     return candidateNotes(draft, profile);
@@ -401,7 +402,7 @@ export class CalendarNotesApp {
       try {
         const file = this.app.vault.getFileByPath(link.path);
         if (!file) throw new Error(`Notiz nicht gefunden: ${link.path}`);
-        await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+        await writeFields(this.app, file, profile, (fm) => {
           Object.assign(fm, link.set);
         });
         succeeded.push(link);
@@ -442,7 +443,7 @@ export class CalendarNotesApp {
   }
 
   async createProfileFromNote(kind: NoteProfileKind, file: TFile): Promise<void> {
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    const frontmatter = noteFields(this.app, file) ?? {};
     const folder = file.parent && file.parent.path !== "/" ? file.parent.path : "";
     const name = t("adopt.profileFromNote.name", file.basename);
     const { profile, mapped, unmapped } = suggestProfileFromNote(kind, frontmatter, { folder, name, rand: Math.random });

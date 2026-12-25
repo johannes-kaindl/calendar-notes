@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/obsidian/field-diff-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/field-diff-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Vorschau eines Einzel-Befehls als Feld-Diff (Feld, vorher, nachher) mit Abbrechen links und Ausführen rechts (UI-STANDARD §2). Zusammengeführt aus den zwei
  *  Kopien `PlanPreviewModal` von mailstone (Zusage: bestätigt, abgebrochen, einmal) und calendar-notes (Hinweiszeile, Ausführen im Dialog mit Konflikt und
  *  Wiederholen), 2026-12-05. Texte und die Aufbereitung der Zeilen (Feldnamen, Gründe) macht der Aufrufer.

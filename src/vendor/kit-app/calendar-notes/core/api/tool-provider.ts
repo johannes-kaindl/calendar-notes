@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/api/tool-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/api/tool-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ProviderCallOptions, ProviderResult, ProviderToolDef, ToolLang } from "../../../../kit/tool-provider";
 import { splitList } from "../../../../code-kit/split-list";
 import type { ApiContact, ApiError, ApiEvent, ApiPlan, ApiTargetRef, ContactsQuery, EventsQuery } from "./types";
@@ -19,11 +19,17 @@ export interface ToolProviderHost {
   events(q?: EventsQuery): Promise<ApiEvent[] | ApiError>;
   contacts(q?: ContactsQuery): Promise<ApiContact[] | ApiError>;
   get(ref: { uid: string; source?: string }): Promise<ApiEvent | ApiContact | null | ApiError>;
+  /** Wie viele Einträge fehlen, weil ihre Namen noch nicht ersetzt sind (die Antworten gehen an ein Modell). */
+  withheld(q: WithheldQuery): Promise<Withheld>;
   plan(commandId: string, input: Record<string, unknown>, target: ApiTargetRef): Promise<ApiPlan | ApiError>;
   execute(plan: ApiPlan): Promise<{ ok: true; invite?: { route: string; delivered?: boolean } } | { ok: false; conflict?: boolean; error?: string } | ApiError>;
   /** Vollstaendige Obergrenze der Vault-Pfade, die dieser Plan beim Ausfuehren beschreibt (Resync nach dem PUT). */
   previewPaths(plan: ApiPlan, target: ApiTargetRef): Promise<string[]>;
 }
+
+export interface WithheldQuery extends EventsQuery { kind?: "event" | "contact"; uid?: string; source?: string }
+/** `known`: Einträge des Bestands, auf die die Anfrage passt. `unseen`: neue Einträge der Sammlungen, die noch in keinem Bestand stehen; ob die Anfrage auf sie passt, weiß niemand. */
+export interface Withheld { known: number; unseen: number }
 
 /** Default cut of a list answer, here and at the CLI (`obsidian/cli.ts`). */
 export const LIST_LIMIT = 40;
@@ -56,6 +62,9 @@ const T = {
   noConfirm: { en: "Not done: this change needs the user's confirmation, and none was given.", de: "Nicht ausgeführt: Diese Änderung braucht die Bestätigung der Nutzerin, und sie lag nicht vor." },
   unknownTool: { en: "Unknown tool", de: "Unbekanntes Werkzeug" },
   none: { en: "Nothing found.", de: "Nichts gefunden." },
+  withheld: { en: "{0} more left out: they wait for the pseudonymizer to replace their names. The user has to unlock it, sync and answer its questions.", de: "{0} weitere sind ausgelassen: Sie warten darauf, dass der Pseudonymizer ihre Namen ersetzt. Dafür muss jemand ihn entsperren, abgleichen und seine Fragen beantworten." },
+  unseen: { en: "{0} of them are new and not read yet, so they may not match this request.", de: "{0} davon sind neu und noch nicht gelesen, sie passen vielleicht nicht zur Anfrage." },
+  withheldOne: { en: "This entry is left out: it waits for the pseudonymizer to replace its names. The user has to unlock it, sync and answer its questions.", de: "Dieser Eintrag ist ausgelassen: Er wartet darauf, dass der Pseudonymizer seine Namen ersetzt. Dafür muss jemand ihn entsperren, abgleichen und seine Fragen beantworten." },
   done: { en: "Done.", de: "Erledigt." },
   conflict: { en: "The server changed this item in the meantime — list it again and retry.", de: "Der Server hat den Eintrag inzwischen geändert — erneut auflisten und noch einmal versuchen." },
 } satisfies Record<string, Texts>;
@@ -126,8 +135,16 @@ export function createToolProvider(host: ToolProviderHost): {
   tools(opts?: { lang?: ToolLang }): ProviderToolDef[];
   executeTool(name: string, args: Record<string, unknown>, opts?: ProviderCallOptions): Promise<ProviderResult>;
 } {
+  /** Der Satz über Ausgelassenes, mit Zeilenumbruch davor, oder leer. */
+  async function withheldNote(lang: ToolLang, q: WithheldQuery): Promise<string> {
+    const { known, unseen } = await host.withheld(q);
+    return known + unseen > 0 ? `\n${T.withheld[lang].replace("{0}", String(known + unseen))}${unseen > 0 ? ` ${T.unseen[lang].replace("{0}", String(unseen))}` : ""}` : "";
+  }
+
   /** plan → confirm (genau einmal, vor dem ersten Schreiben) → execute. */
   async function write(lang: ToolLang, commandId: string, input: Record<string, unknown>, target: ApiTargetRef, opts?: ProviderCallOptions): Promise<ProviderResult> {
+    // Ausgelassenes ändert ein Werkzeug nicht: es kennt den Eintrag nicht (eine zweite Adresse statt der neuen), und die Zusammenfassung nennte den Namen.
+    if ("uid" in target && (await host.withheld({ uid: target.uid, source: target.source })).known > 0) return failed(T.withheldOne[lang]);
     const plan = await host.plan(commandId, input, target);
     if (isError(plan)) return plan.error.startsWith("validation:") ? bad("input", plan.error) : failed(plan.error);
     if (!opts?.confirm) return { ok: false, reason: "needs-confirm", message: T.noConfirm[lang] };
@@ -154,19 +171,21 @@ export function createToolProvider(host: ToolProviderHost): {
             const r = await host.events(q);
             if (isError(r)) return failed(r.error);
             const sorted = [...r].sort((a, b) => a.data.start.localeCompare(b.data.start));
-            if (sorted.length === 0) return { ok: true, content: T.none[lang], data: [] };
+            const missing = await withheldNote(lang, { ...q, kind: "event" });
+            if (sorted.length === 0) return { ok: true, content: missing === "" ? T.none[lang] : missing.trim(), data: [] };
             const { shown, rest } = summarizeList(sorted, LIST_LIMIT);
             const more = rest > 0 ? `\n(+${rest} more — narrow with from/to)` : "";
-            return { ok: true, content: shown.map(eventLine).join("\n") + more, data: shown };
+            return { ok: true, content: shown.map(eventLine).join("\n") + more + missing, data: shown };
           }
           case "list_contacts": {
             const q: ContactsQuery = { ...(strArg(args, "query") ? { query: strArg(args, "query")! } : {}), ...(strArg(args, "collectionId") ? { collectionId: strArg(args, "collectionId")! } : {}) };
             const r = await host.contacts(q);
             if (isError(r)) return failed(r.error);
-            if (r.length === 0) return { ok: true, content: T.none[lang], data: [] };
+            const missing = await withheldNote(lang, { kind: "contact", ...(q.collectionId ? { collectionId: q.collectionId } : {}) });
+            if (r.length === 0) return { ok: true, content: T.none[lang] + missing, data: [] };
             const { shown, rest } = summarizeList(r, LIST_LIMIT);
             const more = rest > 0 ? `\n(+${rest} more — narrow with query)` : "";
-            return { ok: true, content: shown.map(contactLine).join("\n") + more, data: shown };
+            return { ok: true, content: shown.map(contactLine).join("\n") + more + missing, data: shown };
           }
           case "get_item": {
             const uid = strArg(args, "uid");
@@ -174,7 +193,10 @@ export function createToolProvider(host: ToolProviderHost): {
             const source = strArg(args, "source");
             const r = await host.get({ uid, ...(source ? { source } : {}) });
             if (isError(r)) return failed(r.error);
-            if (r === null) return { ok: true, content: T.none[lang] };
+            if (r === null) {
+              const q = { uid, ...(source ? { source } : {}) };
+              return { ok: true, content: (await host.withheld(q)).known > 0 ? T.withheldOne[lang] : T.none[lang] + await withheldNote(lang, q) };
+            }
             return { ok: true, content: describeItem(r), data: r };
           }
           case "create_event": {

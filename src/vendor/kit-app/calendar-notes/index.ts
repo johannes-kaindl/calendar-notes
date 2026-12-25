@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/index.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Calendar and Contact Notes als App im Kit (Welle 42): CalDAV-Termine, CardDAV-Kontakte und VTODO-Aufgaben als Notiz-Spiegel,
  *  Kommandos mit Vorschau, Adoption, Einstellungs-Tab, Plugin-API v1 und CLI-Aktionen. Der Server ist die Wahrheit.
  *  Das Plugin im Repo traegt nur Manifest, `main.ts` (Klasse `extends Plugin`, ruft `mountCalendarNotes`) und `styles.css`
@@ -44,10 +44,9 @@ export async function mountCalendarNotes(plugin: Plugin): Promise<CalendarNotesA
     createProfileFromNote: { value: (...a: Parameters<CalendarNotesApp["createProfileFromNote"]>) => app.createProfileFromNote(...a), configurable: true },
     runAll: { value: () => app.runAll(), configurable: true },
   });
-  plugin.register(() => app.unload());
   // Vor dem ersten loadData: Sync vom anderen Gerät neu einlesen (Kit `external-settings`).
   const external = watchExternalSettings(plugin, () => app.settings, (data) => { app.reloadSettings(data); });
-  await app.load();
-  external.ready();
+  external.onUnload(() => app.unload());
+  await external.start(() => app.load());
   return app;
 }

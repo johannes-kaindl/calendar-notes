@@ -1,5 +1,5 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/command-context.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import type { App } from "obsidian";
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/command-context.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { TFile, type App } from "obsidian";
 import type { CommandContext, CommandTarget } from "../core/commands/types";
 import type { MappingProfile } from "../core/mirror/profile";
 import type { Account, CollectionConfig, PluginSettings } from "../core/settings";
@@ -7,6 +7,7 @@ import { revealText } from "../core/sync/execute";
 import type { SyncDeps } from "../core/sync/types";
 import { restoreDataLines } from "../../../kit/vcard-raw-shape";
 import { buildAttendeeIndex } from "./plugin-host";
+import { noteFields } from "./vault-notes";
 
 export interface CommandContextInput {
   app: App;
@@ -52,7 +53,7 @@ export function buildCommandContext(input: CommandContextInput): CommandContext 
       // `getAbstractFileByPath`: „exists“ meint jeden Eintrag, auch einen Ordner an diesem Pfad.
       const file = app.vault.getAbstractFileByPath(path);
       if (!file) return { exists: false };
-      const uid: unknown = app.metadataCache.getCache(path)?.frontmatter?.[profile.uidField];
+      const uid: unknown = file instanceof TFile ? noteFields(app, file)?.[profile.uidField] : undefined;
       return { exists: true, ...(typeof uid === "string" && uid !== "" ? { uid } : {}) };
     },
   };

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/transform/protect-data.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/transform/protect-data.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Termin und Kontakt gehen durch den Pseudonymizer, bevor aus ihnen Werte, Block, Dateiname und Prüfsumme werden (Welle 48, p-cal; Spec `2026-12-17-pseudonymisieren-design`).
 //
 // Rein: der Port `(req) => Promise<PortOutcome>` kommt hinein, die obsidian-Schicht bindet ihn an `pseudonymizeFor(app, mode, req)` (Kit, `obsidian/pseudonymizer-call`). Der Schalter
@@ -7,11 +7,11 @@
 // Es wird die geparste Datenstruktur ersetzt, nicht erst das Ergebnis: Werte, Block UND Dateiname leiten sich aus ihr ab, ein Dateiname aus dem Klarnamen wäre sonst ein Klartextweg.
 // Gesperrt (nie gesendet, nie ersetzt): UID, Wiederholungs-Kennung, Zeitwerte, Zeitzone, Serie (RRULE, EXDATE), Status, Kategorien, Änderungsstempel, Foto.
 // Zusagen: alles oder nichts (fehlt im Ergebnis ein gesendeter Teil, ist es `error/incomplete`); der Ausgang ist ein Wert, die Funktion wirft nie; das Original bleibt unverändert.
-import type { TransformEntity, TransformPart, TransformRequest, TransformResult } from "../../../../kit/pseudonymizer-source";
+import { findableName, type TransformEntity, type TransformPart, type TransformRequest, type TransformResult } from "../../../../kit/pseudonymizer-source";
 import { errorMessage } from "../../../../code-kit/error-message";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
 import type { ContactData, EventData } from "../ical";
-import { shapeAdr, splitRaw, unfoldLines } from "../../../../kit/vcard-raw-shape";
+import { markupHider, openBreaks, plainValue, type RawPart, shapeAdr, splitRaw, unfoldLines } from "../../../../kit/vcard-raw-shape";
 
 /** Der Ausgang des Ports; dieselbe Form wie `PseudonymizeOutcome` im Kit (src/core importiert nicht aus der obsidian-Schicht). */
 export type PortOutcome =
@@ -37,14 +37,17 @@ function addSlot(slots: Slot[], id: string, kind: Slot["kind"], value: string | 
   if (typeof value === "string" && value !== "") slots.push({ id, kind, value, set });
 }
 
-function eventSlots(e: EventData, slots: Slot[], entities: TransformEntity[]): void {
+type Hider = ReturnType<typeof markupHider>;
+const addName = (slots: Slot[], hider: Hider, id: string, value: string | undefined, set: (v: string) => void): void => { addSlot(slots, id, "line", value === undefined ? undefined : hider.hide(value), (v) => { set(hider.show(v)); }); };
+
+function eventSlots(e: EventData, slots: Slot[], entities: TransformEntity[], hider: Hider): void {
   addSlot(slots, "summary", "line", e.summary, (v) => { e.summary = v; });
   addSlot(slots, "description", "text", e.description, (v) => { e.description = v; });
   addSlot(slots, "location", "line", e.location, (v) => { e.location = v; });
   addSlot(slots, "url", "line", e.url, (v) => { e.url = v; });
   const people = [...e.attendees.map((a, i) => ({ label: `attendee.${String(i)}`, a })), ...(e.organizer ? [{ label: "organizer", a: e.organizer }] : [])];
   for (const { label, a } of people) {
-    addSlot(slots, `${label}.name`, "line", a.name, (v) => { a.name = v; });
+    addName(slots, hider, `${label}.name`, a.name, (v) => { a.name = v; });
     addSlot(slots, `${label}.email`, "line", a.email, (v) => { a.email = v; });
     const ent: TransformEntity = {};
     if (a.name) ent.name = a.name;
@@ -61,21 +64,30 @@ function adrLine(a: ContactData["adrs"][number]): string {
   return [a.pobox, a.ext, a.street, place, a.region, a.country].filter((x): x is string => !!x).join(", ");
 }
 
-/** Ein Name der Form „Familie, Vorname“ geht zusätzlich als „Vorname Familie“ und in Einzelteilen mit: im Fließtext steht er anders (gemessen: „Bitte Erika anrufen“). */
+/** `findableName`, aber nie ein einzelnes Zeichen, das erst ohne den Rand entsteht (`<p>`, `^n`): als bekannter Name träfe es jedes einzelne „p“ im Termin, auch in `PRODID`, und das Feld `N` eines Kontakts. */
+const knownName = (name: string): string => { const core = findableName(name); return core !== name.trim() && [...core].length < 2 ? "" : core; };
+
+const BRACKETS = /\s?(?:\([^()]*\)|\[[^[\]]*\])/g;
+/** Wie der Name im Fließtext anders steht: ohne den Zusatz in Klammern („Muster (Vertrieb (Nord))“) und ohne einen Unterstrich zum Sortieren davor, und „Familie, Vorname, Titel“ als „Vorname Familie“ und in Einzelteilen (gemessen: „Bitte Erika anrufen“). */
 function nameVariants(name: string): TransformEntity[] {
-  const m = /^([^,]+),\s*([^,]+)$/.exec(name.trim());
-  if (!m) return [];
-  const family = (m[1] ?? "").trim();
-  const given = (m[2] ?? "").trim();
-  return [{ name: `${given} ${family}` }, { name: given }, { name: family }];
+  let plain = name;
+  // Ein Name hat höchstens wenige Klammern ineinander; die Grenze hält eine Klammerflut aus dem Netz linear.
+  for (let i = 0; i < 4; i++) plain = plain.replace(BRACKETS, "");
+  plain = plain.trim().replace(/^[\s_]+/, "");
+  const out: TransformEntity[] = plain === name.trim() ? [] : [{ name: plain }];
+  const m = /^([^,]+),([^,]+)(?:,.*)?$/.exec(plain);
+  if (!m) return out;
+  const family = knownName(m[1] ?? "");
+  const given = knownName(m[2] ?? "");
+  return [...out, { name: `${given} ${family}`.trim() }, { name: given }, { name: family }];
 }
 
-/** Namen aus RELATED und X-ABRELATEDNAMES im Rohtext einer vCard: dritte Personen, die in keinem gegliederten Feld stehen. */
+/** Namen aus RELATED und X-ABRELATEDNAMES im Rohtext einer vCard, ohne Maskierung: dritte Personen, die in keinem gegliederten Feld stehen. */
 function relatedNames(raw: string): string[] {
   const out: string[] = [];
   for (const line of unfoldLines(raw).split(/\r?\n/)) {
     const m = /^(?:[\w-]+\.)?(?:RELATED|X-ABRELATEDNAMES)[^:]*:(.+)$/i.exec(line);
-    const v = m?.[1]?.trim();
+    const v = plainValue(m?.[1] ?? "").trim();
     if (v && !/^(?:urn|https?|mailto):/i.test(v) && !out.includes(v)) out.push(v);
   }
   return out;
@@ -83,10 +95,10 @@ function relatedNames(raw: string): string[] {
 
 const N_PARTS = ["family", "given", "additional", "prefix", "suffix"] as const;
 
-function contactSlots(c: ContactData, slots: Slot[], entities: TransformEntity[]): void {
-  addSlot(slots, "fn", "line", c.fn, (v) => { c.fn = v; });
-  if (c.n) { const n = c.n; for (const k of N_PARTS) addSlot(slots, `n.${k}`, "line", n[k], (v) => { n[k] = v; }); }
-  addSlot(slots, "nickname", "line", c.nickname, (v) => { c.nickname = v; });
+function contactSlots(c: ContactData, slots: Slot[], entities: TransformEntity[], hider: Hider): void {
+  addName(slots, hider, "fn", c.fn, (v) => { c.fn = v; });
+  if (c.n) { const n = c.n; for (const k of N_PARTS) addName(slots, hider, `n.${k}`, n[k], (v) => { n[k] = v; }); }
+  addName(slots, hider, "nickname", c.nickname, (v) => { c.nickname = v; });
   c.org?.forEach((o, i) => addSlot(slots, `org.${String(i)}`, "line", o, (v) => { (c.org as string[])[i] = v; }));
   addSlot(slots, "title", "line", c.title, (v) => { c.title = v; });
   addSlot(slots, "role", "line", c.role, (v) => { c.role = v; });
@@ -103,9 +115,23 @@ function contactSlots(c: ContactData, slots: Slot[], entities: TransformEntity[]
   const mail = c.emails[0]?.value;
   if (mail) ent.email = mail;
   if (ent.name !== undefined || ent.email !== undefined) entities.push(ent);
-  // Im Rohtext steht der Name auch gegliedert (`N:Familie;Vorname;;;`), dort fände die Erkennung „Anna Muster“ nicht: Vor- und Familienname gehen als eigene bekannte Namen mit.
-  for (const part of [c.n?.given, c.n?.family]) if (part && part !== c.fn) entities.push({ name: part });
+  // Im Rohtext steht der Name auch gegliedert (`N:Familie;Vorname;;;`), dort fände die Erkennung „Anna Muster“ nicht: seine Teile und der Spitzname gehen als eigene bekannte Namen mit.
+  for (const part of [c.n?.given, c.n?.family, c.n?.additional, c.nickname]) if (part && part !== c.fn) entities.push({ name: part }, ...nameVariants(part));
   if (c.fn) entities.push(...nameVariants(c.fn));
+}
+
+/** Die Namen der Teilnehmenden so, wie sie im Rohtext stehen, wörtlich und mit echten Umbrüchen (`openBreaks`): In einem Parameter maskiert der Rückstrich nichts, `ical.js` liest `CN="A\; B"` aber als „A; B“. Im Titel
+ *  kann beides stehen. */
+function writtenNames(raw: string): string[] {
+  const out = new Set<string>();
+  for (const line of unfoldLines(raw).split(/\r?\n/)) {
+    if (!/^(?:ATTENDEE|ORGANIZER);/i.test(line)) continue;
+    for (const text of [line, openBreaks(line)]) for (const [, param, quoted, bare] of text.matchAll(/;([^=;:"]+)=(?:"([^"]*)"|([^";:]*))/g)) {
+      const name = quoted ?? bare ?? "";
+      if (param?.toUpperCase() === "CN" && /[\\^]/.test(name)) out.add(name);
+    }
+  }
+  return [...out];
 }
 
 /** Kennungen aus X-SOCIALPROFILE (`x-user=` oder das letzte Stück der Adresse): sie nennen die Person, die Erkennung liest sie aus der Adresse nicht. */
@@ -212,6 +238,27 @@ async function keepBreaks(req: TransformRequest, values: Map<string, string>, po
   return undefined;
 }
 
+const GONE = "The pseudonymizer was no longer ready for the second request.";
+type Answer = { kind: "values"; values: Map<string, string> } | { kind: "plain" } | Extract<ProtectOutcome, { kind: "wait" | "error" }>;
+
+/** Eine Anfrage samt ihrer Nachfrage zu verlorenen Umbrüchen (`keepBreaks`). `values`: zu jedem gesendeten Teil der ersetzte Text. */
+async function ask(req: TransformRequest, port: ProtectPort): Promise<Answer> {
+  try {
+    const out = await port(req);
+    if (out.kind === "plain") return { kind: "plain" };
+    if (out.kind === "wait" || out.kind === "error") return { kind: out.kind, reason: out.reason, message: out.message };
+    if (out.kind !== "pseudonymized") return { kind: "error", reason: "unknown-outcome", message: "Unknown pseudonymizer outcome." };
+    const values = new Map(out.result.parts.map((p) => [p.id, p.value]));
+    if (req.parts.some((p) => typeof values.get(p.id) !== "string")) return { kind: "error", reason: "incomplete", message: "The pseudonymizer result is missing a part that was sent." };
+    const again = await keepBreaks(req, values, port);
+    if (again?.kind === "error") return { kind: "error", reason: again.reason, message: again.message };
+    if (again !== undefined) return { kind: "wait", reason: again.reason, message: again.kind === "wait" ? again.message : GONE };
+    return { kind: "values", values };
+  } catch (e) {
+    return { kind: "error", reason: "threw", message: errorMessage(e) };
+  }
+}
+
 /** Das Ergebnis für ein ganzes Objekt: ersetzte Daten je Notiz (in der Reihenfolge der Eingabe) und, wenn der Rohtext mitging, dessen ersetzte Form. */
 export type ProtectObjectOutcome =
   | { kind: "data"; items: (ContactData | EventData)[]; raw?: string; plain?: true }
@@ -219,64 +266,56 @@ export type ProtectObjectOutcome =
   | { kind: "error"; reason: string; message: string };
 
 /** Schickt ein ganzes Objekt (alle Notizen eines Termins samt Ausnahmen, oder einen Kontakt) und optional dessen Rohtext in EINER Anfrage durch den Pseudonymizer: ein Prüffenster, eine Entscheidung.
- *  Der Rohtext geht entfaltet mit (`unfoldLines`) und in Teilen (`splitRaw`: eine Beschreibung mit offenem Codeblock versteckte sonst die Teilnehmenden dahinter), die UIDs stehen in `keep` (eine UID wie `x@example.org` sähe sonst wie eine Adresse aus). `data` bleibt unverändert. */
+ *  Der Rohtext geht entfaltet mit (`unfoldLines`) und in Teilen (`splitRaw`: eine Beschreibung mit offenem Codeblock versteckte sonst die Teilnehmenden dahinter; Felder mit maskierten Trennzeichen dazu in ihren Stücken; nur wenn Stück und Zeile beide etwas trugen, folgt eine zweite Anfrage), die UIDs stehen in `keep` (eine UID wie `x@example.org` sähe sonst wie eine Adresse aus). `data` bleibt unverändert. */
 export async function protectObject(kind: ProtectKind, items: (ContactData | EventData)[], raw: string | undefined, port: ProtectPort, opts: { documentKey: string; interactive: boolean; title?: string }): Promise<ProtectObjectOutcome> {
   const copies = items.map((d) => structuredClone(d));
   const slots: Slot[] = [];
   const entities: TransformEntity[] = [];
+  const hider = markupHider([raw ?? "", JSON.stringify(items)]);
   copies.forEach((copy, k) => {
     const mine: Slot[] = [];
-    if (kind === "event") eventSlots(copy as EventData, mine, entities);
-    else contactSlots(copy as ContactData, mine, entities);
+    if (kind === "event") eventSlots(copy as EventData, mine, entities, hider);
+    else contactSlots(copy as ContactData, mine, entities, hider);
     for (const sl of mine) slots.push({ ...sl, id: `${String(k)}:${sl.id}` });
   });
-  const rawText = raw === undefined ? undefined : shapeAdr(unfoldLines(raw));
+  const rawText = raw === undefined ? undefined : hider.hideInNames(shapeAdr(unfoldLines(raw)));
   if (kind === "contact" && raw !== undefined) {
     for (const n of relatedNames(raw)) { entities.push({ name: n }); entities.push(...nameVariants(n)); }
     for (const n of socialHandles(raw)) entities.push({ name: n });
   }
+  if (kind === "event" && raw !== undefined) for (const name of writtenNames(raw)) entities.push({ name }, ...nameVariants(name));
   // Ein schon ersetzter Text (Neuaufbau eines gespeicherten Standes) nennt Platzhalter als Namen; als bekannte Namen gemeldet gälten sie als neue Werte, die eine Entscheidung brauchen.
-  const fresh = (v: string | undefined): v is string => v !== undefined && findPlaceholders(v).length === 0;
-  const people = entities.flatMap(({ name, email, ...e }) => (fresh(name) || fresh(email) ? [{ ...e, ...(fresh(name) ? { name } : {}), ...(fresh(email) ? { email } : {}) }] : []));
+  const fresh = (v: string): boolean => v !== "" && findPlaceholders(v).length === 0;
+  const people = entities.flatMap((e): TransformEntity[] => {
+    const name = knownName(e.name ?? "");
+    const email = e.email ?? "";
+    return fresh(name) || fresh(email) ? [{ ...(fresh(name) ? { name } : {}), ...(fresh(email) ? { email } : {}) }] : [];
+  });
   if (slots.length === 0 && (rawText === undefined || rawText === "")) return { kind: "data", items };
 
   const parts: TransformPart[] = slots.map((s) => ({ id: s.id, kind: s.kind, value: s.value }));
   const split = rawText === undefined || rawText === "" ? undefined : splitRaw(rawText);
-  const rawIds = (split?.parts ?? []).map((_, i) => (i === 0 ? "raw" : `raw.${String(i)}`));
-  split?.parts.forEach((value, i) => { if (value !== "") parts.push({ id: rawIds[i] as string, kind: "text", value }); });
+  const sent = (list: readonly RawPart[]): TransformPart[] => list.flatMap((p) => (p.value === "" ? [] : [{ id: p.id, kind: "text" as const, value: p.value }]));
+  parts.push(...sent(split?.parts ?? []));
   const keep = [...new Set(items.map((d) => d.uid).filter((u) => u !== ""))];
   const req: TransformRequest = {
     caller: PROTECT_CALLER, documentKey: opts.documentKey, interactive: opts.interactive,
     ...(opts.title !== undefined ? { title: opts.title } : {}), parts, entities: people, keep,
   };
-  let out: PortOutcome;
-  try {
-    out = await port(req);
-  } catch (e) {
-    return { kind: "error", reason: "threw", message: errorMessage(e) };
+  const first = await ask(req, port);
+  if (first.kind === "plain") return { kind: "data", items, plain: true };
+  if (first.kind !== "values") return first;
+  let nextRaw: string | undefined;
+  if (split !== undefined) {
+    const lines = split.join((id) => first.values.get(id) ?? "");
+    if (lines === undefined) return { kind: "error", reason: "incomplete", message: "The pseudonymizer changed the lines of the stored text." };
+    const second = lines.parts.length === 0 ? undefined : await ask({ ...req, parts: sent(lines.parts) }, port);
+    if (second?.kind === "plain") return { kind: "wait", reason: "not-ready", message: GONE };
+    if (second !== undefined && second.kind !== "values") return second;
+    nextRaw = lines.join((id) => second?.values.get(id) ?? "");
   }
-  switch (out.kind) {
-    case "plain": return { kind: "data", items, plain: true };
-    case "wait": return { kind: "wait", reason: out.reason, message: out.message };
-    case "error": return { kind: "error", reason: out.reason, message: out.message };
-    case "pseudonymized": {
-      const values = new Map(out.result.parts.map((p) => [p.id, p.value]));
-      for (const p of parts) if (typeof values.get(p.id) !== "string") return { kind: "error", reason: "incomplete", message: "The pseudonymizer result is missing a part that was sent." };
-      let again: Awaited<ReturnType<typeof keepBreaks>>;
-      try {
-        again = await keepBreaks(req, values, port);
-      } catch (e) {
-        return { kind: "error", reason: "threw", message: errorMessage(e) };
-      }
-      if (again?.kind === "error") return { kind: "error", reason: again.reason, message: again.message };
-      if (again !== undefined) return { kind: "wait", reason: again.reason, message: again.kind === "wait" ? again.message : "The pseudonymizer was no longer ready for the second request." };
-      const nextRaw = split?.join(rawIds.map((id) => values.get(id) ?? ""));
-      if (split !== undefined && nextRaw === undefined) return { kind: "error", reason: "incomplete", message: "The pseudonymizer changed the lines of the stored text." };
-      for (const s of slots) s.set(values.get(s.id) as string);
-      return { kind: "data", items: copies, ...(nextRaw !== undefined ? { raw: nextRaw } : {}) };
-    }
-    default: return { kind: "error", reason: "unknown-outcome", message: "Unknown pseudonymizer outcome." };
-  }
+  for (const s of slots) s.set(first.values.get(s.id) as string);
+  return { kind: "data", items: copies, ...(nextRaw !== undefined ? { raw: hider.show(nextRaw) } : {}) };
 }
 
 /** Schickt `data` durch den Pseudonymizer. Gibt eine Kopie mit ersetzten Texten zurück; `data` bleibt unverändert. */

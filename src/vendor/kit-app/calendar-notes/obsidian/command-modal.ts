@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/command-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import { parseEvents, primaryEvent } from "../core/ical";
 import type { ObjectSchema } from "../core/commands/schema";
@@ -7,6 +7,7 @@ import type { CommandContext, CommandDescriptor } from "../core/commands/types";
 import { parseContact } from "../core/ical";
 import { fieldLabel } from "./field-labels";
 import { tr } from "./command-i18n";
+import { noteFields } from "./vault-notes";
 import { describeIssue, trFieldDescription } from "../../../kit/schema-i18n";
 import { t } from "../strings";
 import { pickItem } from "../../../kit-obsidian/pick-note";
@@ -87,7 +88,7 @@ function contactCandidates(app: App, ctx: CommandContext): ContactCandidate[] {
   const reveal = (text: string): string | undefined => (ctx.reveal ? ctx.reveal(text) : text);
   const out: ContactCandidate[] = [];
   for (const file of app.vault.getMarkdownFiles()) {
-    const fm = app.metadataCache.getFileCache(file)?.frontmatter;
+    const fm = noteFields(app, file);
     const raw: unknown = fm?.["email"];
     if (typeof raw !== "string" || raw === "") continue;
     const email = reveal(raw);

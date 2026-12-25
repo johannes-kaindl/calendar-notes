@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/error-i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/error-i18n.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { codedErrorText } from "../../../code-kit/coded-error";
 import { t } from "../strings";
 

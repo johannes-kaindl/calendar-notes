@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
@@ -25,6 +25,8 @@ import { pickItem } from "../../../kit-obsidian/pick-note";
 import { openPlanPreview, planPreviewOptions } from "./plan-preview";
 import { TodoSyncModal, type TodoSyncAuswahl } from "./todo-sync-modal";
 import { describeError } from "./error-i18n";
+import { noteFields } from "./vault-notes";
+import { unquietValue } from "../../../kit/quiet-marks";
 
 interface ResolvedTarget {
   ctx: CommandContext;
@@ -183,7 +185,7 @@ export class CommandFlow {
     if (!file) return;
     const resolved = fresh ? await this.resolveTargetFresh(file) : await this.resolveTarget(file);
     if (!resolved) return;
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    const frontmatter = noteFields(this.app, file) ?? {};
     const prevWritten = resolved.obj.notes[resolved.rid]?.written ?? {};
     const { plan, skipped } = planPushHandEdits(resolved.ctx, frontmatter, prevWritten);
     if (!plan) {
@@ -325,7 +327,7 @@ export class CommandFlow {
       if (!profile) continue;
       for (const file of this.app.vault.getMarkdownFiles()) {
         if (gesehen.has(file.path)) continue;
-        const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+        const frontmatter = noteFields(this.app, file) ?? {};
         if (!inProfileFolder(profile, file.path, frontmatter["type"])) continue;
         if (frontmatter[profile.uidField]) continue; // traegt eine dav_uid → gehoert dem State
         gesehen.add(file.path); // zwei Sammlungen duerfen sich denselben Ordner teilen
@@ -337,7 +339,7 @@ export class CommandFlow {
 
   private frontmatterVon(path: string): Record<string, unknown> {
     const file = this.app.vault.getFileByPath(path);
-    return file ? (this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}) : {};
+    return file ? (noteFields(this.app, file) ?? {}) : {};
   }
 
   /**
@@ -427,7 +429,7 @@ export class CommandFlow {
    *  Meldet passende Notices und liefert `undefined`, wenn irgendein Schritt scheitert. */
   private async resolveTarget(file: TFile): Promise<ResolvedTarget | undefined> {
     const settings = this.deps.settings();
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    const frontmatter = noteFields(this.app, file) ?? {};
     const ft = targetFromFrontmatter(settings, frontmatter);
     if (!ft) {
       new Notice(t("notice.notCommandTarget"));
@@ -442,7 +444,7 @@ export class CommandFlow {
     }
     const state = await this.deps.stateStore.load(ft.source);
     const rid = ft.recurrenceId ?? "";
-    const entry = Object.entries(state.objects).find(([, o]) => o.uid === ft.uid && o.notes[rid]?.path === file.path);
+    const entry = Object.entries(state.objects).find(([, o]) => unquietValue(o.uid) === ft.uid && o.notes[rid]?.path === file.path);
     if (!entry) {
       new Notice(t("notice.stateObjectMissing"));
       return undefined;

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -468,7 +468,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     if (!run.ok || run.error) return t("settings.collections.status.error", run.error ?? "?");
     const n = run.counts;
     const base = t("settings.collections.status.ok", n.created, n.updated, n.archived, n.deleted, n.skipped, n.errors);
-    const skippedNote = n.filtered ? ` ${t("settings.collections.status.filtered", n.filtered)}` : "";
+    const skippedNote = (n.filtered ? ` ${t("settings.collections.status.filtered", n.filtered)}` : "") + (n.waiting ? ` ${t("settings.collections.status.waiting", n.waiting)}` : "");
     const comp = run.composition;
     if (!comp || comp.allDay + comp.timed === 0) return `${base}${skippedNote}`;
     // Mehr als neun von zehn Terminen ganztaegig (Geburtstage, Feiertage): die Ganztags-Vorlage passt besser.

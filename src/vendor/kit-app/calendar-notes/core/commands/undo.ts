@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/undo.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/commands/undo.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseEvents, primaryEvent } from "../ical";
 import { parseContact } from "../ical";
 import { diffEventFields, hrefOfEventTarget } from "./event-commands";
@@ -24,7 +24,7 @@ export function planUndoLast(ctx: CommandContext, history: HistoryEntry[]): Comm
     const afterEv = primaryEvent(parseEvents(prev.raw));
     if (!afterEv) throw new CoreError("undoNoVevent", "undo: no VEVENT in the history");
     return {
-      commandId: "undo.last", target: ctx.target, summary, summaryKey, summaryArgs, diff: diffEventFields(beforeEv, afterEv), newRaw: prev.raw,
+      commandId: "undo.last", target: ctx.target, summary, summaryKey, summaryArgs, diff: diffEventFields(beforeEv, afterEv), newRaw: prev.raw, fromRaw: prev.raw,
       etag: ctx.etag, contentType: "text/calendar", hrefForPut: hrefOfEventTarget(ctx.target), createsNew: false,
     };
   }
@@ -33,7 +33,7 @@ export function planUndoLast(ctx: CommandContext, history: HistoryEntry[]): Comm
   const beforeContact = ctx.raw ? parseContact(ctx.raw) : undefined;
   const afterContact = parseContact(prev.raw);
   return {
-    commandId: "undo.last", target: ctx.target, summary, summaryKey, summaryArgs, diff: diffContactFields(beforeContact, afterContact), newRaw: prev.raw,
+    commandId: "undo.last", target: ctx.target, summary, summaryKey, summaryArgs, diff: diffContactFields(beforeContact, afterContact), newRaw: prev.raw, fromRaw: prev.raw,
     etag: ctx.etag, contentType: "text/vcard", hrefForPut: hrefOfContactTarget(ctx.target), createsNew: false,
   };
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ContactData } from "../ical";
 import { formatAddress, primaryEmail, primaryTel } from "../ical";
 import type { EventData, Attendee } from "../ical";

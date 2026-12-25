@@ -1,21 +1,31 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
-import { TFile, getFrontMatterInfo, parseYaml, type App } from "obsidian";
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { TFile, getFrontMatterInfo, parseYaml, stringifyYaml, type App } from "obsidian";
 import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
-import type { MappingProfile } from "../core/mirror/profile";
+import { serverKeys, type MappingProfile } from "../core/mirror/profile";
 import type { PlanExecutor } from "../core/sync/types";
-import { mergeBody } from "../core/mirror/body";
+import { MARKERS, mergeBody } from "../core/mirror/body";
 import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
 import { ensureVaultFolder } from "../../../kit-obsidian/vault-folder";
 import { locateFrontmatter } from "../../../kit/frontmatter";
+import { quietZone } from "../../../kit/quiet-fields";
+import { quietHead, quietValue, unquietValue } from "../../../kit/quiet-marks";
 import { createExclusive } from "../../../kit-obsidian/path-reservation";
 
 export type { PlanExecutor };
 
 export interface NoteIndexEntry { path: string; uid: string; source: string; recurrenceId?: string }
 
+/** Ohne das unsichtbare Zeichen: die Notiz wird ohne es gelesen, eine Kennung vom Server kann es selbst tragen. */
 function indexKey(source: string, uid: string, recurrenceId?: string): string {
-  return JSON.stringify([source, uid, recurrenceId ?? ""]);
+  return JSON.stringify([source, unquietValue(uid), unquietValue(recurrenceId ?? "")]);
+}
+
+/** Die Felder einer Notiz aus dem Cache, wie der Server sie kennt: das unsichtbare Zeichen, das `quietHead` in fremde Werte setzt, ist hier wieder draußen. Jeder Leser im Plugin geht hier durch, dann sieht kein Vergleich,
+ *  keine Kennung und kein Rückweg zum Server etwas davon. */
+export function noteFields(app: App, file: TFile): Record<string, unknown> | undefined {
+  const fields = app.metadataCache.getFileCache(file)?.frontmatter;
+  return fields && (unquietValue(fields) as Record<string, unknown>);
 }
 
 /** Pure Helfer: baut den Uid/Source/RecurrenceId → Pfad-Index aus einer Liste von
@@ -57,7 +67,7 @@ export class VaultNoteLookup implements NoteLookup {
     if (!this.index) {
       const files = this.app.vault.getMarkdownFiles().map((f: TFile) => ({
         path: f.path,
-        frontmatter: this.app.metadataCache.getFileCache(f)?.frontmatter,
+        frontmatter: noteFields(this.app, f),
       }));
       this.index = buildNoteIndex(files, this.profile);
       // Kennungen, die mehr als eine Datei trägt.
@@ -143,7 +153,7 @@ export function stripFrontmatter(raw: string, end: number | undefined): string {
 /** Die Notiz, wie der Spiegel sie sieht. Einlesen und die Pruefung vor dem Papierkorb rechnen gleich. */
 function asNote(app: App, file: TFile, path: string, raw: string): ExistingNote {
   const cache = app.metadataCache.getFileCache(file);
-  return { path, frontmatter: cache?.frontmatter ?? {}, body: stripFrontmatter(raw, cache?.frontmatterPosition?.end.offset), raw };
+  return { path, frontmatter: noteFields(app, file) ?? {}, body: stripFrontmatter(raw, cache?.frontmatterPosition?.end.offset), raw };
 }
 
 /** Obsidian speichert einen offenen Editor erst nach rund zwei Sekunden: ohne dies laese der Vergleich vor dem Papierkorb den alten Text. */
@@ -161,7 +171,7 @@ function fieldsOf(raw: string, path: string): unknown {
   const info = getFrontMatterInfo(raw);
   if (!info.exists) return {};
   try {
-    return (parseYaml(info.frontmatter) as unknown) ?? {};
+    return unquietValue(parseYaml(info.frontmatter)) ?? {};
   } catch {
     throw new Error(`Note has unreadable frontmatter, left alone: ${path}`);
   }
@@ -186,29 +196,55 @@ function changedSinceRead(path: string): Error {
 
 /** Vor dem ersten Schreiben in `processFrontMatter`: ein Wurf dort laesst die Datei unberuehrt. */
 function assertUnchanged(fm: Record<string, unknown>, seen: Record<string, unknown> | undefined, path: string): void {
-  for (const [k, v] of Object.entries(seen ?? {})) if (JSON.stringify(fm[k]) !== JSON.stringify(v)) throw changedSinceRead(path);
+  for (const [k, v] of Object.entries(seen ?? {})) if (JSON.stringify(unquietValue(fm[k])) !== JSON.stringify(v)) throw changedSinceRead(path);
 }
 
-/** Fuehrt einen `NotePlan` gegen den Vault aus. `create`/`update`/`archive`/`delete:mark`
- *  gehen ueber `processFrontMatter` (Obsidians eigener atomarer Frontmatter-Schreibpfad),
- *  `delete:trash` ueber `fileManager.trashFile`. `skip` tut nichts. */
+/** Felder einer Notiz schreiben. Werte vom Server gehen schon in der geschützten Schreibweise hinein (`quietValue`). Obsidian schreibt dabei den ganzen Kopf neu, `quietHead` geht deshalb danach noch einmal darüber. */
+export async function writeFields(app: App, file: TFile, profile: MappingProfile, fn: (fm: Record<string, unknown>) => void): Promise<void> {
+  const foreign = serverKeys(profile);
+  let again = false;
+  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    fn(fm);
+    for (const k of foreign) if (Object.hasOwn(fm, k)) fm[k] = quietValue(fm[k]);
+    again = JSON.stringify(fm).includes("<%");
+  });
+  if (again) await app.vault.process(file, (data) => quietHead(data, foreign, parseYaml));
+}
+
+/** Stellt fremden Text in vorhandenen Notizen ruhig, in den Zonen und in den Feldern vom Server: alle, die die Kennungsfelder des Profils tragen (gleich aus welcher Sammlung, auch Kopien), und die Pfade aus dem Stand. Geschrieben wird nur, was sich ändert,
+ *  und nur diese Stellen. `false`, wenn eine Notiz nicht zu lesen oder zu schreiben war. */
+export async function quietNotes(app: App, profile: MappingProfile, statePaths: readonly string[]): Promise<boolean> {
+  const own = app.vault.getMarkdownFiles().filter((f: TFile) => buildNoteIndex([{ path: f.path, frontmatter: noteFields(app, f) }], profile).size > 0).map((f) => f.path);
+  const quieted = (data: string): string => {
+    const from = getFrontMatterInfo(data).contentStart;
+    return quietHead(data.slice(0, from), serverKeys(profile), parseYaml) + quietZone(data.slice(from), MARKERS);
+  };
+  let done = true;
+  for (const path of new Set([...own, ...statePaths])) {
+    const file = app.vault.getFileByPath(path);
+    if (!file) continue;
+    try {
+      const data = await app.vault.cachedRead(file);
+      if (quieted(data) !== data) await app.vault.process(file, quieted);
+    } catch (e) {
+      console.warn(`[calendar-notes] note could not be updated: ${path}`, e);
+      done = false;
+    }
+  }
+  return done;
+}
+
+/** Fuehrt einen `NotePlan` gegen den Vault aus. `create` legt die fertige Notiz an, `update`/`archive`/`delete:mark`
+ *  gehen ueber `writeFields`, `delete:trash` ueber `fileManager.trashFile`. `skip` tut nichts. */
 export function vaultPlanExecutor(app: App): PlanExecutor {
   return {
-    async execute(plan: NotePlan): Promise<void> {
+    async execute(plan: NotePlan, profile: MappingProfile): Promise<void> {
       switch (plan.op) {
         case "create": {
           const at = await targetPath(app, plan.path);
-          const file = await createExclusive(app, at, plan.body);
-          if (!file) throw new Error(`Note already exists: ${at}`);
-          try {
-            await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-              Object.assign(fm, plan.frontmatter);
-            });
-          } catch (e) {
-            // Eine Notiz ohne uid findet kein Lauf wieder, jeder naechste legte eine weitere daneben.
-            await app.fileManager.trashFile(file).catch((t: unknown) => console.warn("[calendar-notes] half-created note could not be trashed", t));
-            throw e;
-          }
+          // In einem Zug, mit fertigem Kopf: eine Notiz ohne uid fände kein Lauf wieder.
+          const text = quietHead(`---\n${stringifyYaml(plan.frontmatter)}---\n${plan.body}`, Object.keys(plan.written), parseYaml);
+          if (!(await createExclusive(app, at, text))) throw new Error(`Note already exists: ${at}`);
           return;
         }
         case "update": {
@@ -220,7 +256,7 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
             mergeBody(data.slice(getFrontMatterInfo(data).contentStart), zone, "block");
           }
           await dropBom(app, file);
-          await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+          await writeFields(app, file, profile, (fm) => {
             assertUnchanged(fm, plan.seen, plan.path);
             for (const [k, v] of Object.entries(plan.set)) fm[k] = v;
             for (const k of plan.unset) delete fm[k];
@@ -238,7 +274,7 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
         case "archive": {
           const file = fileAt(app, plan.path);
           await dropBom(app, file);
-          await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+          await writeFields(app, file, profile, (fm) => {
             for (const [k, v] of Object.entries(plan.set)) fm[k] = v;
           });
           return;
@@ -259,7 +295,7 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
             return;
           }
           await dropBom(app, file);
-          await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+          await writeFields(app, file, profile, (fm) => {
             for (const [k, v] of Object.entries(plan.set ?? {})) fm[k] = v;
           });
           return;

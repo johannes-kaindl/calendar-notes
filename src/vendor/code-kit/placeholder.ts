@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/placeholder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.2, src/ts/pure/placeholder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: new in code-kit (Welle 36, kp2, order 2 of the pseudonymizer design, spec section 8.1, released by Johannes 2026-11-18 22:44). Sibling of
 // `createRedactionSession` in `redact.ts`, not part of it: that session numbers placeholders per session and cannot be serialized; these placeholders
 // carry a random ID that outlives the session and stands in the notes.
@@ -14,14 +14,17 @@
 //   n           = "2" .. "99"                                         (a further spelling or value of the same field; the first has none)
 //
 // Read without regard to case (`person_K3X9M2AB7Q_phone_2` is a placeholder) and in both languages. A placeholder begins after, and ends before, a
-// character that is no letter, no digit and no underscore (any script: `\p{L}`, `\p{N}`), or at the edge of the text: `Person_k3x9m2ab7q_Mailbox`,
-// `Person_k3x9`, `xPerson_k3x9m2ab7q`, `Person_k3x9m2ab7q_1` and `Person_k3x9m2ab7q_100` are none.
+// character that is no letter and no digit (any script: `\p{L}`, `\p{Nd}`, `\p{Nl}`; a raised digit is none), or at the edge of the text: `Person_k3x9m2ab7q_Mailbox`,
+// `Person_k3x9`, `xPerson_k3x9m2ab7q`, `Person_k3x9m2ab7q_1` and `Person_k3x9m2ab7q_100` are none. Underscores at the edge are read past: a run of them
+// belongs to a word only when a letter or digit stands behind it, so `_Person_k3x9m2ab7q_` (emphasis in Markdown) holds one and `a_Person_k3x9m2ab7q` none
+// (up to 0.145.0 an underscore always ruled it out, and the way back left emphasised placeholders in the text).
 //
 // Linear time, no lookbehind (iOS Safari before 16.4 does not parse it): one global regular expression finds the CANDIDATES, the boundary is read from
 // the neighbouring code point by plain code (so it is the Unicode letter, not an ASCII guess). The expression has no `u` flag on purpose: with `i`
 // AND `u`, "ſ" (U+017F) would match `s` and the Kelvin sign (U+212A) would match `k`, and a placeholder could carry a character that is none.
 // Without `u` the case folding of `i` stays inside ASCII. Every attempt of the expression is bounded by the length of the longest placeholder
-// (about 40 characters), a rejected candidate costs one more attempt from the next position, so the whole scan is O(length of the text).
+// (about 40 characters) plus the run of underscores behind it, a rejected candidate costs one more attempt from the next position, and a run lies next to
+// one candidate on each side, so the whole scan is O(length of the text).
 //
 // No `crypto` in this module: the ID function takes the random bytes the caller got from `crypto.getRandomValues`.
 
@@ -60,7 +63,7 @@ const N = "(?:[1-9][0-9]|[2-9])";
 // read as 20, not as 2 followed by a `0`. Letters and digits of other scripts after the match are rejected in `findPlaceholders`; backing off further
 // could not help there, since every shorter reading of a candidate ends in front of an underscore.
 const CORE =
-  `(?:(person|organisation)_(${ID})(?:_(${FIELD}))?(?:_(${N}))?|(${FIELD})_(${ID})(?:_(${N}))?)(?![A-Za-z0-9_])`;
+  `(?:(person|organisation)_(${ID})(?:_(${FIELD}))?(?:_(${N}))?|(${FIELD})_(${ID})(?:_(${N}))?)(?!_*[A-Za-z0-9])`;
 
 const FIELD_OF: ReadonlyMap<string, PlaceholderField> = new Map<string, PlaceholderField>([
   ["mail", "mail"], ["telefon", "phone"], ["phone", "phone"], ["adresse", "address"], ["address", "address"], ["iban", "iban"], ["nummer", "number"], ["number", "number"],
@@ -70,24 +73,33 @@ function fieldOf(word: string): PlaceholderField {
   return FIELD_OF.get(word.toLowerCase()) ?? "mail"; // the expression admits no other word, the fallback is never read
 }
 
-const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const WORD_CHAR = /[\p{L}\p{Nd}\p{Nl}]/u; // not `\p{No}`: the number of a footnote stands directly behind the word it belongs to (`Person_k3x9m2ab7q²`)
+const UNDERSCORE = 95;
 
-/** True when the code point just before `index` is a letter, digit or underscore of any script. */
-function wordBefore(text: string, index: number): boolean {
-  if (index <= 0) return false;
-  let from = index - 1;
+const isCombiningAccent = (code: number): boolean => code >= 0x300 && code <= 0x36f;
+
+/** True when a word runs up to `index`: the code point in front is a letter or digit of any script, also with underscores between them (`a_|`, not `_|`). In front of
+ *  underscores the accents of a decomposed letter are read past, so `Größe_|` counts the same in both spellings. */
+export function wordRunsBefore(text: string, index: number): boolean {
+  let end = index;
+  while (end > 0 && text.charCodeAt(end - 1) === UNDERSCORE) end -= 1;
+  if (end < index) while (end > 0 && isCombiningAccent(text.charCodeAt(end - 1))) end -= 1;
+  if (end <= 0) return false;
+  let from = end - 1;
   const low = text.charCodeAt(from);
   if (low >= 0xdc00 && low <= 0xdfff && from > 0) {
     const high = text.charCodeAt(from - 1);
     if (high >= 0xd800 && high <= 0xdbff) from -= 1;
   }
-  return WORD_CHAR.test(text.slice(from, index));
+  return WORD_CHAR.test(text.slice(from, end));
 }
 
-/** True when the code point at `index` is a letter, digit or underscore of any script. */
-function wordAt(text: string, index: number): boolean {
-  if (index >= text.length) return false;
-  const cp = text.codePointAt(index);
+/** True when a word runs on at `index`: the code point there is a letter or digit of any script, also with underscores in front of it (`|_a`, not `|_`). */
+export function wordRunsAfter(text: string, index: number): boolean {
+  let from = index;
+  while (text.charCodeAt(from) === UNDERSCORE) from += 1;
+  if (from >= text.length) return false;
+  const cp = text.codePointAt(from);
   return cp !== undefined && WORD_CHAR.test(String.fromCodePoint(cp));
 }
 
@@ -112,7 +124,7 @@ export function findPlaceholders(text: string): Placeholder[] {
   for (let m = re.exec(text); m !== null; m = re.exec(text)) {
     const start = m.index;
     const end = start + m[0].length;
-    if (wordBefore(text, start) || wordAt(text, end)) {
+    if (wordRunsBefore(text, start) || wordRunsAfter(text, end)) {
       // not a placeholder here; a later one cannot start inside this candidate (its words follow an underscore or a letter), so move on by one
       re.lastIndex = start + 1;
       continue;

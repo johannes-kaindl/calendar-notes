@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/secret-setting.ts
 //
 // Die Geheimnis-Zeile (Welle 42, Einstellungs-Angleichung K3): maskiertes Feld mit Zeigen-Knopf, Ablage im Schlüsselbund. Eigenes Modul neben `secrets`, damit der Schlüsselbund-Zugang ohne
@@ -18,6 +18,7 @@
 // - `applySecretSetting(setting, …)` für eine vorhandene Zeile, an die der Aufrufer noch Knöpfe hängt (Zeile je Host).
 // Die beiden letzten geben einen Abbau zurück, der Ungespeichertes schreibt: vor `contentEl.empty()`, in `onClose` und als Rückgabe eines `render`-Hatches aufrufen. Darauf, dass der Browser beim Entfernen
 // des Felds noch `blur` meldet, baut niemand.
+// In einem Dialog mit „Abbrechen“ bekommt die Zeile den Entwurf aus `createSecretDraft`, nicht den Schlüsselbund.
 // Styles: `SETTING_STATUS_CSS` und `STATUS_INDICATOR_CSS`.
 import { Setting, type SettingDefinitionRender } from "obsidian";
 import { errorMessage } from "../code-kit/error-message";
@@ -80,6 +81,9 @@ export interface SecretSettingOptions {
   id: string;
   /** Der Wert im Speicher des Plugins; Vorgabe: aus dem Schlüsselbund gelesen. */
   value?: () => string;
+  /** Bei jeder Eingabe, noch bevor sie gilt. Was sich daraufhin in der Ansicht ändert (ein Ergebnis gilt nicht mehr), gehört hierher und nicht in `onChange`: Das kommt beim Verlassen des Felds, also auch
+   *  beim Drücken der Maus auf einen Knopf, und rutscht der dabei weg, geht der Klick verloren (gemessen am „OK“ von mailstone). */
+  onInput?: () => void;
   /** Der Wert, den der Schlüsselbund jetzt hat (`""` nach dem Löschen). */
   onChange?: (value: string) => void | Promise<void>;
   /** Das Feld wurde geleert, der Schlüsselbund ließ den Eintrag aber nicht löschen (`onChange` kommt dann nicht). Für Träger, die außer dem Eintrag noch eine eigene Kopie halten (Klartext-Altwert in `data.json`): hier wird sie geleert. Der Eintrag kann beim nächsten Laden wiederkommen. */
@@ -153,7 +157,7 @@ export function applySecretSetting(setting: Setting, o: SecretSettingOptions): (
     if (o.placeholder !== undefined) tx.setPlaceholder(o.placeholder);
     if (o.store === null) tx.setDisabled(true);
     read = () => tx.getValue();
-    tx.onChange(() => { dirty = true; });
+    tx.onChange(() => { dirty = true; o.onInput?.(); });
     tx.inputEl.addEventListener("change", commit);
     tx.inputEl.addEventListener("blur", commit);
     setting.addButton((b) => {
@@ -168,6 +172,37 @@ export function applySecretSetting(setting: Setting, o: SecretSettingOptions): (
   });
   report(problem);
   return () => { commit(); dead = true; };
+}
+
+/** Ein Geheimnis in einem Dialog, dessen Felder erst mit dem Bestätigen gelten. */
+export interface SecretDraft {
+  /** Für die Geheimnis-Zeile (`store`): Sie schreibt nur in den Entwurf, der Schlüsselbund bleibt unberührt. */
+  readonly store: SecretStore;
+  /** Das Getippte, sonst der gespeicherte Wert. Für die Zeile (`value`) und eine Prüfung im Dialog. */
+  value(): string;
+  /** `true`, wenn hier getippt oder geleert wurde. */
+  changed(): boolean;
+  /** Beim Bestätigen: schreibt das Getippte unter `id`, ohne Eingabe nichts. Liefert `""` oder die Meldung für den Nutzer; dann bleibt der Dialog offen, die Eingabe steht noch im Entwurf. */
+  commit(id: string): string;
+}
+
+/** Der Entwurf zur Geheimnis-Zeile eines Dialogs mit „OK“ und „Abbrechen“ (mailstone). Ohne ihn schreibt die Zeile schon beim Verlassen des Felds: Nach einem Abbruch gälte das neue Passwort für den alten Server, und das alte wäre weg.
+ *  Beim Abbrechen den Entwurf verwerfen. Beim Bestätigen erst die Zeile abbauen (sie übernimmt eine offene Eingabe), dann `commit`, dann die übrigen Felder speichern. `stored` liest den gespeicherten Wert. */
+export function createSecretDraft(o: { store: SecretStore; stored: () => string; lang?: "en" | "de"; texts?: Partial<SecretSettingTexts> }): SecretDraft {
+  let typed: string | undefined;
+  const value = (): string => typed ?? o.stored();
+  return {
+    store: { get: () => typed ?? null, has: () => value() !== "", set: (_id, text) => { typed = text; }, delete: () => { typed = ""; } },
+    value,
+    changed: () => typed !== undefined,
+    commit: (id) => {
+      if (typed === undefined) return "";
+      const { error } = persistSecretValue(typed, o.store, id);
+      if (error === undefined) return "";
+      const texts = resolveSecretSettingTexts({ ...o.texts, lang: o.lang });
+      return fillText(typed === "" ? texts.deleteFailed : texts.saveFailed, { message: error });
+    },
+  };
 }
 
 /** Die Geheimnis-Zeile ohne Definitionen (Fenster, Konto-Zeile): baut die Zeile in `containerEl`. */

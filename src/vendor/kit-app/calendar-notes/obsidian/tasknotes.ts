@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/tasknotes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/tasknotes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Liest die TaskNotes-Plugin-API (fremd, optional) EIN EINZIGES MAL beim Ableiten eines Profils —
 // s. Vault-Cockpit _Intern/tasknotes-api.md fuer die gemessene Form. Der Sync selbst konsultiert TaskNotes nie
 // wieder (Spec § 5): das Profil ist danach ein gewoehnliches, eingefrorenes MappingProfile.
@@ -11,6 +11,7 @@
 import { suggestPriorityMap, suggestStatusMap, type TnDefaults, type TnPriority, type TnStatus, type MapWarning } from "../core/mirror/tasknotes-map";
 import type { MappingProfile } from "../core/mirror/profile";
 import { readPluginApi } from "../../../kit-obsidian/plugin-api";
+import { isFiniteNumber, isString } from "../../../code-kit/read-value";
 
 export interface TaskNotesReading {
   specVersion: string;
@@ -27,14 +28,6 @@ export interface TaskNotesReading {
   defaults: TnDefaults;
 }
 
-function isStr(v: unknown): v is string {
-  return typeof v === "string";
-}
-
-function isNum(v: unknown): v is number {
-  return typeof v === "number" && Number.isFinite(v);
-}
-
 function isBool(v: unknown): v is boolean {
   return typeof v === "boolean";
 }
@@ -45,7 +38,7 @@ function readStatuses(raw: unknown): TnStatus[] | undefined {
   for (const entry of raw) {
     if (!entry || typeof entry !== "object") return undefined;
     const e = entry as Record<string, unknown>;
-    if (!isStr(e["value"]) || !isBool(e["isCompleted"]) || !isNum(e["order"])) return undefined;
+    if (!isString(e["value"]) || !isBool(e["isCompleted"]) || !isFiniteNumber(e["order"])) return undefined;
     out.push({ value: e["value"], isCompleted: e["isCompleted"], order: e["order"] });
   }
   return out;
@@ -57,7 +50,7 @@ function readPriorities(raw: unknown): TnPriority[] | undefined {
   for (const entry of raw) {
     if (!entry || typeof entry !== "object") return undefined;
     const e = entry as Record<string, unknown>;
-    if (!isStr(e["value"]) || !isNum(e["weight"])) return undefined;
+    if (!isString(e["value"]) || !isFiniteNumber(e["weight"])) return undefined;
     out.push({ value: e["value"], weight: e["weight"] });
   }
   return out;
@@ -66,15 +59,15 @@ function readPriorities(raw: unknown): TnPriority[] | undefined {
 function readDefaults(raw: unknown): TnDefaults | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const e = raw as Record<string, unknown>;
-  if (!isStr(e["status"]) || !isStr(e["priority"])) return undefined;
+  if (!isString(e["status"]) || !isString(e["priority"])) return undefined;
   return { status: e["status"], priority: e["priority"] };
 }
 
 function readIdentification(raw: unknown): TaskNotesReading["identification"] | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const e = raw as Record<string, unknown>;
-  if (e["method"] === "tag" && isStr(e["tag"])) return { method: "tag", tag: e["tag"] };
-  if (e["method"] === "property" && isStr(e["propertyName"]) && isStr(e["propertyValue"])) {
+  if (e["method"] === "tag" && isString(e["tag"])) return { method: "tag", tag: e["tag"] };
+  if (e["method"] === "property" && isString(e["propertyName"]) && isString(e["propertyValue"])) {
     return { method: "property", propertyName: e["propertyName"], propertyValue: e["propertyValue"] };
   }
   return undefined;
@@ -89,10 +82,10 @@ function readFieldKeys(raw: unknown): Record<string, string> | undefined {
     const id = e["id"];
     const writable = e["writable"];
     const frontmatterKey = e["frontmatterKey"];
-    if (!isStr(id) || !isBool(writable)) return undefined;
+    if (!isString(id) || !isBool(writable)) return undefined;
     if (!writable) continue;
     // frontmatterKey fehlt gemessen bei manchen Feldern (z. B. archived) — nicht ungeprueft lesen.
-    if (isStr(frontmatterKey) && frontmatterKey.length > 0) out[id] = frontmatterKey;
+    if (isString(frontmatterKey) && frontmatterKey.length > 0) out[id] = frontmatterKey;
   }
   return out;
 }
@@ -117,7 +110,7 @@ export function readTaskNotes(app: unknown): TaskNotesReading | undefined {
     if (!api || !api.hasCapability("catalog.read")) return undefined;
 
     const info = api.model.info() as Record<string, unknown>;
-    if (!info || !isStr(info["specVersion"])) return undefined;
+    if (!info || !isString(info["specVersion"])) return undefined;
     const specVersion = info["specVersion"];
 
     const config = api.model.config() as Record<string, unknown>;

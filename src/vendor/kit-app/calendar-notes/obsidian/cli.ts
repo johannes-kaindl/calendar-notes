@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/cli.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // The plugin's actions at the Obsidian CLI (`calendar-notes:<name>`), under the contract of the kit (`cli-actions`).
 // Each action translates parameters into the call the plugin API or the settings tab makes and the result into an answer.
 // All of them read: what the last sync stored, or (the `plan-` actions) what creating an item would send. No action talks to a
@@ -6,7 +6,7 @@
 // contract wants a vault path for every change, and an item created on the server names none.
 // Never in an answer: server addresses, account and user names, keychain ids, passwords, the error text of a sync run
 // (it carries server paths). The answers are English and do not go through the plugin's i18n.
-import { contactLine, eventLine, LIST_LIMIT } from "../core/api/tool-provider";
+import { contactLine, eventLine, LIST_LIMIT, type Withheld, type WithheldQuery } from "../core/api/tool-provider";
 import type { ApiContact, ApiError, ApiEvent, CalendarNotesApi } from "../core/api/types";
 import { profileJson, type MappingProfile, type ProfileKind } from "../core/mirror/profile";
 import { effectiveProfile, type PluginSettings } from "../core/settings";
@@ -20,7 +20,11 @@ const LIMIT_MAX = 500;
 export interface CliHost {
   settings(): PluginSettings;
   api(): Pick<CalendarNotesApi, "events" | "contacts" | "get" | "commands" | "plan">;
+  /** Entries the answers leave out until the pseudonymizer has replaced their names. */
+  withheld(q: WithheldQuery): Promise<Withheld>;
 }
+
+const WITHHELD_HELP = "Unlock the pseudonymizer in the app, sync there and answer its questions.";
 
 export interface CliRunState {
   /** A sync run or a command is under way (they share one guard). */
@@ -79,18 +83,21 @@ function answered<T>(result: T[] | ApiError): T[] {
   return result;
 }
 
+const unseenNote = ({ unseen }: Withheld): string => (unseen > 0 ? ` ${String(unseen)} of them are new and not read yet, so they may not match this request.` : "");
+
 /** The answer of a list: the first `limit` items, and how many were left out. */
 function listOutcome<T>(o: {
-  items: T[]; limit: number; noun: string; scope: string; narrow: string;
+  items: T[]; withheld: Withheld; limit: number; noun: string; scope: string; narrow: string;
   line: (item: T) => string; row: (item: T) => Record<string, unknown>;
 }): CliOutcome {
   const { shown, rest } = summarizeList(o.items, o.limit);
   const total = o.items.length;
+  const left = o.withheld.known + o.withheld.unseen;
   return {
     summary: `${total} ${o.noun}${total === 1 ? "" : "s"} in ${o.scope}, as of the last sync${rest > 0 ? `; showing ${shown.length}` : ""}.`,
-    details: [...shown.map(o.line), ...(rest > 0 ? [`(+${rest} more; narrow with ${o.narrow} or raise limit=)`] : [])],
+    details: [...shown.map(o.line), ...(rest > 0 ? [`(+${rest} more; narrow with ${o.narrow} or raise limit=)`] : []), ...(left > 0 ? [`(${String(left)} more left out: they wait for the pseudonymizer. ${WITHHELD_HELP}${unseenNote(o.withheld)})`] : [])],
     effect: "none",
-    data: { total, omitted: rest, [`${o.noun}s`]: shown.map(o.row) },
+    data: { total, omitted: rest, withheld: left, [`${o.noun}s`]: shown.map(o.row) },
   };
 }
 
@@ -111,7 +118,12 @@ async function getItem(host: CliHost, call: CliCall): Promise<CliOutcome> {
   const uid = cliRequiredParam(call.values, "uid");
   const source = cliTextParam(call.values, "source");
   const found = await host.api().get({ uid, ...(source ? { source } : {}) });
-  if (found === null) throw new CliActionError("not-found", `no stored event or contact with the uid "${uid}"`, `${call.command.split(":")[0]}:events and :contacts list the uids.`);
+  if (found === null) {
+    const { known, unseen } = await host.withheld({ uid, ...(source ? { source } : {}) });
+    if (known > 0) throw new CliActionError("failed", `the entry with the uid "${uid}" is left out: it waits for the pseudonymizer`, WITHHELD_HELP);
+    const waiting = unseen > 0 ? ` New entries that wait for the pseudonymizer are not among them: ${String(unseen)}. ${WITHHELD_HELP}` : "";
+    throw new CliActionError("not-found", `no stored event or contact with the uid "${uid}"`, `${call.command.split(":")[0]}:events and :contacts list the uids.${waiting}`);
+  }
   if ("error" in found) throw new CliActionError("failed", found.error);
   const event = "start" in found.data;
   return {
@@ -138,11 +150,11 @@ async function listEvents(host: CliHost, call: CliCall): Promise<CliOutcome> {
   const to = optionalDate(call, "to");
   const collectionId = optionalCollection(call, host.settings(), "event");
   const limit = limitOf(call);
-  const events = answered(await host.api().events({
-    ...(from ? { from } : {}), ...(to ? { to } : {}), ...(collectionId ? { collectionId } : {}),
-  }));
+  const query = { ...(from ? { from } : {}), ...(to ? { to } : {}), ...(collectionId ? { collectionId } : {}) };
+  const events = answered(await host.api().events(query));
   return listOutcome({
     items: [...events].sort((a, b) => a.data.start.localeCompare(b.data.start)),
+    withheld: await host.withheld({ kind: "event", ...query }),
     limit, noun: "event", scope: scopeOf(collectionId), narrow: "from=, to= or collection=",
     line: eventLine,
     row: eventRow,
@@ -156,6 +168,7 @@ async function listContacts(host: CliHost, call: CliCall): Promise<CliOutcome> {
   const contacts = answered(await host.api().contacts({ ...(query ? { query } : {}), ...(collectionId ? { collectionId } : {}) }));
   return listOutcome({
     items: contacts,
+    withheld: await host.withheld({ kind: "contact", ...(collectionId ? { collectionId } : {}) }),
     limit, noun: "contact", scope: scopeOf(collectionId), narrow: "query= or collection=",
     line: contactLine,
     row: contactRow,

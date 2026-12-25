@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/pure/drawpad-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/drawpad-provider.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Öffentlicher Vertrag des Fähigkeits-Besitzers `drawpad` (Skizze anfordern) — Muster `pure/audio-provider.ts` und `pure/describe-provider.ts`: EINE Quelle, der Besitzer re-exportiert sie, Konsumenten vendoren.
  *  Fehler sind Werte (`SketchError` bei `toPng`), Methoden fangen selbst — nie werfen. Form-Guard statt Versionskopie, siehe `audio-provider.ts` (dieselbe Begründung).
  *

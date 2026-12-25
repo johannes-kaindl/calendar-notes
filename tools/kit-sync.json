@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.169.0"
+      "ref": "0.171.1"
     },
     "code-kit": {
-      "ref": "0.145.0"
+      "ref": "0.148.2"
     }
   },
   "targets": [
@@ -69,7 +69,11 @@
         "time-text",
         "read-value",
         "text-clip",
-        "visible-line"
+        "visible-line",
+        "fnv1a",
+        "decode-entities",
+        "fences",
+        "quiet-text"
       ]
     },
     {
@@ -110,7 +114,12 @@
         "vault-crews-source",
         "schema-i18n",
         "command-i18n",
-        "note-fields"
+        "note-fields",
+        "link-target",
+        "marked-path",
+        "quiet-code",
+        "quiet-fields",
+        "quiet-marks"
       ],
       "rewrite": [
         [
@@ -163,7 +172,8 @@
         "line-list-setting",
         "snapshot-private",
         "device-store",
-        "account-secrets"
+        "account-secrets",
+        "settings-file-notices"
       ],
       "rewrite": [
         [

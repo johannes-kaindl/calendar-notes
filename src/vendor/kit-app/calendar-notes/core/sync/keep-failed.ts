@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { NotePlan } from "../mirror/plan";
 import type { CollectionState } from "../state/collection-state";
 
@@ -56,6 +56,12 @@ export function keepFailed(
     const etag = prevEtags[hp];
     if (etag !== undefined) etags[hp] = etag;
     else delete etags[hp];
+    // Umgezogen (gleiche Kennung, neuer Pfad), und die Notiz steht noch auf dem alten Stand: dann kennt sie nur noch der alte Eintrag. Fehlte er, gehörte sie niemandem, und keine Löschung erreichte sie je.
+    if (before === undefined) for (const [old, o] of Object.entries(prev.objects)) {
+      if (o.uid !== current?.uid || next.objects[old] !== undefined) continue;
+      objects[old] = o;
+      etags[old] = prevEtags[old] ?? prev.snapshot.etags[old] ?? "*";
+    }
   }
   return { ...next, objects, snapshot: { ...next.snapshot, etags } };
 }

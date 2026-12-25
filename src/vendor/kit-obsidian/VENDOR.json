@@ -1,7 +1,7 @@
 {
   "source": "obsidian-kit",
-  "version": "0.169.0",
-  "sha": "2ca6f17",
-  "vendored": "settings_walker.ts, setting-body-host.ts, folder-suggest.ts, confirm.ts, secrets.ts, help-setting.ts, request.ts, vault-folder.ts, clock.ts, cli-actions.ts, plugin-language.ts, settings-overview.ts, status-indicator.ts, field-diff-modal.ts, choice-modal.ts, clipboard.ts, pick-note.ts, plan-card.ts, plugin-api.ts, plugin-dir.ts, prompt-text.ts, replace-file-safely.ts, secret-link.ts, secret-setting.ts, setting-status.ts, shared-settings.ts, show-text.ts, capability-apis.ts, desktop-require.ts, pseudonymizer-call.ts, pseudonymizer-call-strings.ts, safe-redirect-request.ts, segmented-control.ts, external-settings.ts, path-reservation.ts, schema-form-modal.ts, line-list-setting.ts, snapshot-private.ts, device-store.ts, account-secrets.ts",
+  "version": "0.171.1",
+  "sha": "f86e68a",
+  "vendored": "settings_walker.ts, setting-body-host.ts, folder-suggest.ts, confirm.ts, secrets.ts, help-setting.ts, request.ts, vault-folder.ts, clock.ts, cli-actions.ts, plugin-language.ts, settings-overview.ts, status-indicator.ts, field-diff-modal.ts, choice-modal.ts, clipboard.ts, pick-note.ts, plan-card.ts, plugin-api.ts, plugin-dir.ts, prompt-text.ts, replace-file-safely.ts, secret-link.ts, secret-setting.ts, setting-status.ts, shared-settings.ts, show-text.ts, capability-apis.ts, desktop-require.ts, pseudonymizer-call.ts, pseudonymizer-call-strings.ts, safe-redirect-request.ts, segmented-control.ts, external-settings.ts, path-reservation.ts, schema-form-modal.ts, line-list-setting.ts, snapshot-private.ts, device-store.ts, account-secrets.ts, settings-file-notices.ts",
   "license": "AGPL-3.0-or-later"
 }

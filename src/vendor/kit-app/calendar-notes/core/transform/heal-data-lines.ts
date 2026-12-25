@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/transform/heal-data-lines.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/transform/heal-data-lines.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Bis Kit 0.168 ging der ganze Rohtext durch die Erkennung des Pseudonymizers. Ein Datum ohne Uhrzeit oder eine lange Zahl galt dort als Telefonnummer, und im gespeicherten Rohtext steht seither ein Platzhalter
 // (`DTSTART;VALUE=DATE:Telefon_…`): der Termin lässt sich nicht mehr lesen. Neue Rohtexte behalten diese Zeilen (`splitRaw`); hier heilen die gespeicherten.
 import { restoreDataLines } from "../../../../kit/vcard-raw-shape";

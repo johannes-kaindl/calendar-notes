@@ -1,6 +1,8 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { asReadNow } from "../../../../kit/vcard-raw-shape";
 import { scalarToString as str } from "../../../../code-kit/string-list";
 import { fmKeyFor, type FmVal } from "../mirror/profile";
+import { contactValues, toFrontmatter } from "../mirror/fields";
 import { fmEquals } from "../mirror/hash";
 import { frontmatterList, keepUserLinks, wikilinkDate, wikilinkPlainText } from "../../../../kit/frontmatter";
 import { parseEvents, primaryEvent } from "../ical";
@@ -102,7 +104,7 @@ function planEventHandEdits(ctx: CommandContext, frontmatter: Record<string, unk
   return {
     commandId: "push-hand-edits", target: ctx.target,
     summary: "Write hand edits to the server", summaryKey: "plan.push-hand-edits.summary", summaryArgs: [],
-    diff, newRaw,
+    diff, newRaw, fromRaw: before,
     etag: ctx.etag, contentType: "text/calendar", hrefForPut: hrefOfEventTarget(ctx.target), createsNew: false,
   };
 }
@@ -149,7 +151,7 @@ function planContactHandEdits(ctx: CommandContext, frontmatter: Record<string, u
   return {
     commandId: "push-hand-edits", target: ctx.target,
     summary: "Write hand edits to the server", summaryKey: "plan.push-hand-edits.summary", summaryArgs: [],
-    diff, newRaw,
+    diff, newRaw, fromRaw: before,
     etag: ctx.etag, contentType: "text/vcard", hrefForPut: hrefOfContactTarget(ctx.target), createsNew: false,
   };
 }
@@ -216,12 +218,21 @@ function planTodoHandEdits(ctx: CommandContext, frontmatter: Record<string, unkn
   return {
     commandId: "push-hand-edits", target: ctx.target,
     summary: "Write hand edits to the server", summaryKey: "plan.push-hand-edits.summary", summaryArgs: [],
-    diff: diffTodoFields(beforeTodo, afterTodo), newRaw,
+    diff: diffTodoFields(beforeTodo, afterTodo), newRaw, fromRaw: before,
     etag: ctx.etag, contentType: "text/calendar", hrefForPut: hrefOfTodoTarget(ctx.target), createsNew: false,
   };
 }
 
-export function planPushHandEdits(ctx: CommandContext, frontmatter: Record<string, unknown>, prevWritten: Record<string, FmVal>): PushHandEditsResult {
+/** Notiz und Stand eines Kontakts in der heutigen Schreibweise des Lesers (`asReadNow`): sonst gälte ein Rückstrich von damals als Handänderung und ginge als Text zum Server. */
+function readNow(ctx: CommandContext, values: Record<string, unknown>): Record<string, unknown> {
+  if (ctx.profile.kind !== "contact" || ctx.raw === undefined) return values;
+  const server = toFrontmatter(contactValues(parseContact(ctx.raw)), ctx.profile).set;
+  return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, asReadNow(v, server[k])]));
+}
+
+export function planPushHandEdits(ctx: CommandContext, noteValues: Record<string, unknown>, written: Record<string, FmVal>): PushHandEditsResult {
+  const frontmatter = readNow(ctx, noteValues);
+  const prevWritten = readNow(ctx, written) as Record<string, FmVal>;
   const keys = handEditedKeys(frontmatter, prevWritten);
   const skipped: SkippedField[] = [];
   if (keys.length === 0) return { plan: null, skipped };

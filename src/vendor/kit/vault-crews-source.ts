@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/pure/vault-crews-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/vault-crews-source.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /* VERTRAG v1, EINGEFROREN von Anfang an (Spec vault-crews „Plugin-API für vault-crews“, 2026-11-14, von Johannes freigegeben; Bau in Welle 40): `CrewsApiError`, `CrewInfo`, `CrewRunTicket`,
  * `CrewRunSummary`, `CrewRunProgress` und `VaultCrewsApi` gelten wie gebaut als Vertrag der Plugin-API v1; geändert werden sie nur ADDITIV oder als v2 mit Übergang (`apiVersion: 2`,
  * `isVaultCrewsApi` nimmt beide, das Kit bedient beide, bis das Plugin v1 abkündigt). Additiv heißt je Typ (dieselbe Tabelle wie bei `pseudonymizer-source.ts`, `filename-sanitizer-source.ts` und

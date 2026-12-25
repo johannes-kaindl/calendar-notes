@@ -1,7 +1,8 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/sync/todo-collect.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/sync/todo-collect.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
 import { keepUserLinks } from "../../../../kit/frontmatter";
+import { decodePercent } from "../../../../kit/link-target";
 
 export interface TodoNoteState {
   path: string;
@@ -51,6 +52,8 @@ function changedKeys(fm: Record<string, unknown>, prev: Record<string, FmVal>): 
  */
 export function classifyTodos(notes: TodoNoteState[], serverEtags: Map<string, string>): ClassifiedTodo[] {
   const out: ClassifiedTodo[] = [];
+  // Derselbe Pfad in anderer Schreibweise (`%40` statt `@`) ist derselbe Eintrag.
+  const byPath = new Map([...serverEtags].map(([href, etag]) => [decodePercent(href), etag]));
   for (const note of notes) {
     const keys = changedKeys(note.frontmatter, note.prevWritten);
     if (note.uid === undefined) {
@@ -58,7 +61,7 @@ export function classifyTodos(notes: TodoNoteState[], serverEtags: Map<string, s
       continue;
     }
     if (keys.length === 0) continue; // im Vault unveraendert — nicht unser Fall
-    const serverEtag = note.href ? serverEtags.get(note.href) : undefined;
+    const serverEtag = note.href ? byPath.get(decodePercent(note.href)) : undefined;
     if (serverEtag !== undefined && serverEtag === note.etag) {
       out.push({ note, group: "vault-only", changedKeys: keys });
     } else {

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/obsidian/secret-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/secret-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/secret-link.ts
 //
 // Feste Schlüsselbund-Kennungen je Konto oder Host und der Umstieg von Obsidians `SecretComponent` auf die Geheimnis-Zeile (`secret-setting`, Welle 47; Entscheidung Johannes 2026-12-13).
@@ -50,13 +50,13 @@ export interface VaultSaltMemory {
 }
 
 /** Das Gedächtnis über `app.loadLocalStorage` (je Gerät und Vault). Ohne brauchbaren Speicher merkt es sich nichts, wirft aber nie.
- *  `file` ist `settingsFile(plugin)` aus `external-settings`. `unread`: `data.json` trägt vielleicht ein Salz, das hier niemand kennt; dann wird nur gelesen, ein neues Salz gilt nur bis zum Neustart.
+ *  `file` ist `settingsFile(plugin)` aus `external-settings`.
  *  `missing`: ein neuer Anfang, das Gemerkte zählt nicht. Der Gerätespeicher beweist nicht, dass es derselbe Vault ist: am Desktop bekommt ein neuer Vault am Pfad eines gelöschten dieselbe appId, solange der alte in Obsidians Liste steht.
  *  `restore`: das Gemerkte zurückholen. **Vorerst aus, keine App setzt es:** Aus demselben Grund läse ein neuer Vault mit einer `data.json` ohne Salz sonst das Geheimnis des gelöschten und schickte es an seinen eigenen Server.
  *  Es kommt, sobald das Gerät dazu merkt, für welchen Server und welchen Benutzernamen das Geheimnis galt. Gemerkt wird schon jetzt. */
 export function vaultSaltMemory(app: DeviceStorageApp, pluginId: string, file: SettingsFile = "read", restore = false): VaultSaltMemory {
   const value = createDeviceStore(app, pluginId).value<string>("vault-salt", { fallback: "", parse: (raw) => (typeof raw === "string" && VAULT_SALT.test(raw) ? raw : undefined) });
-  return { read: () => (file === "missing" || !restore ? "" : value.get()), keep: (salt) => { if (file !== "unread" && value.get() !== salt) value.set(salt); } };
+  return { read: () => (file === "missing" || !restore ? "" : value.get()), keep: (salt) => { if (value.get() !== salt) value.set(salt); } };
 }
 
 /** Das Salz dieses Vaults: ein gültiges aus `data.json` bleibt, sonst gilt das gemerkte (`restored`), sonst entsteht ein neues. Bei `changed` speichert das Plugin, bevor es eine Kennung bildet. */

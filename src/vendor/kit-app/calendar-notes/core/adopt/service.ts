@@ -1,7 +1,8 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/adopt/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/adopt/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection } from "../dav/sync";
+import { resolveHref } from "../dav/url";
 import { parseContact } from "../ical";
 import { parseEvents, primaryEvent } from "../ical";
 import type { MappingProfile } from "../mirror/profile";
@@ -89,5 +90,6 @@ export async function loadServerItems(
     if ("item" in result) items.push(result.item);
     else skipped.push({ href: obj.href, reason: result.error });
   }
+  for (const path of delta.undelivered) skipped.push({ href: resolveHref(fresh.href, path), reason: "the server lists this entry but did not deliver it" });
   return { items, profile, source, col: fresh, skipped };
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -228,6 +228,7 @@ export const EN: Record<string, string> = {
   "notice.noChoices": "“{0}” has nothing to choose from, so the form does not open.",
   "notice.formInvalid": "Please fix the highlighted fields.",
   "notice.handEdited": "{0} note(s) with hand edits found.",
+  "notice.waiting": "Entries waiting for the pseudonymizer: {0}. They are not up to date yet. Unlock it, start a sync yourself and answer its questions.",
   "notice.handEditsNone": "No hand edits to write to the server.",
   "notice.handEditsSkipped": "No supported field changed — skipped: {0}.",
   "notice.handEditsPartly": "Not written to the server: {0}.",
@@ -327,7 +328,7 @@ export const EN: Record<string, string> = {
   "settings.accounts.collectionsEmpty": "Nothing found yet. Press “Test connection and find calendars” above — every calendar and address book on the account then appears here to tick.",
   "settings.accounts.collectionsHeading": "Found — what should be mirrored?",
   "settings.accounts.deleteConfirm": "Delete",
-  "settings.accounts.deleteMessage": "Removes “{0}” with its {1} calendar and address book setting(s) and their sync state from this plugin. Notes already in your vault and the server stay as they are. The keychain entry stays too.",
+  "settings.accounts.deleteMessage": "Removes “{0}” with its {1} calendar and address book setting(s) and their sync state from this plugin. Notes already in your vault and the server stay as they are. The password stored for this account is cleared from the keychain on this device. If the account reads an older keychain entry, that entry stays.",
   "settings.accounts.deleteTitle": "Delete account?",
   "settings.accounts.empty": "No account yet. An account is access to a server holding your calendars and address books — e.g. mailbox.org, Nextcloud or iCloud.",
   "settings.help.name": "Help",
@@ -370,7 +371,7 @@ export const EN: Record<string, string> = {
   "settings.collections.skipTitles": "Skip events by title",
   "settings.collections.skipTitlesDesc": "One pattern per line, ignoring case. A plain word matches anywhere in the title; with * the pattern describes the whole title (Holiday *). No note is created; notes that already exist stay and are still synced.",
   "settings.collections.pseudonymize": "Pseudonymize",
-  "settings.collections.pseudonymizeDesc": "Off: this collection is written as it arrives. If available: events or contacts are pseudonymized while the pseudonymizer plugin is ready, otherwise they are written as plain text. Required: without a ready pseudonymizer plugin no note is written; the object waits on the server and the next sync fetches it. Applies to objects that arrive from now on; existing notes do not change by themselves. Texts you send to the server get their placeholders back first; if one cannot be resolved, nothing is sent.",
+  "settings.collections.pseudonymizeDesc": "Off: this collection is written as it arrives. If available: events or contacts are pseudonymized while the pseudonymizer plugin is ready. If it is missing, not set up or locked, they are written as plain text; if it cannot read its own settings, they wait on the server. Required: without a ready pseudonymizer plugin no note is written; the object waits on the server and the next sync fetches it. Applies to objects that arrive from now on; existing notes do not change by themselves. Texts you send to the server get their placeholders back first; if one cannot be resolved, nothing is sent.",
   "settings.pseudonymize.off": "Off",
   "settings.pseudonymize.ifAvailable": "If available",
   "settings.pseudonymize.required": "Required",
@@ -385,6 +386,7 @@ export const EN: Record<string, string> = {
   "settings.collections.compositionAllDayHint": "Almost all events are all-day (birthdays, holidays) — the “All-day calendar” profile template fits.",
   "settings.collections.status.ok": "Last run: {0} created, {1} updated, {2} archived, {3} deleted, {4} unchanged, {5} errors.",
   "settings.collections.status.filtered": "{0} skipped by the import filter.",
+  "settings.collections.status.waiting": "{0} waiting for the pseudonymizer and not up to date yet.",
   "settings.collections.status.running": "Sync running…",
   "settings.collections.syncButton": "Sync just this one now",
 
@@ -446,6 +448,7 @@ export const EN: Record<string, string> = {
   "preview.title": "Preview",
   "preview.perCollection.counts": "{0}: {1} created, {2} updated, {3} archived, {4} deleted, {5} unchanged, {6} errors",
   "preview.perCollection.filtered": "{0}: {1} skipped by the import filter",
+  "preview.perCollection.waiting": "{0}: {1} waiting for the pseudonymizer",
   "preview.perCollection.error": "{0}: failed — {1}",
   "preview.perCollection.skipped": "{0}: skipped ({1})",
 
@@ -689,6 +692,7 @@ export const DE: Record<string, string> = {
   "notice.noChoices": "„{0}“ hat keine Auswahl, deshalb öffnet das Formular nicht.",
   "notice.formInvalid": "Bitte die markierten Felder korrigieren.",
   "notice.handEdited": "{0} Notiz(en) mit Hand-Edits gefunden.",
+  "notice.waiting": "Einträge, die auf den Pseudonymizer warten: {0}. Sie sind noch nicht auf dem neuen Stand. Entsperre ihn, starte den Abgleich selbst und beantworte seine Fragen.",
   "notice.handEditsNone": "Keine Handänderungen zu übertragen.",
   "notice.handEditsSkipped": "Kein unterstütztes Feld geändert — übersprungen: {0}.",
   "notice.handEditsPartly": "Nicht auf den Server übertragen: {0}.",
@@ -784,7 +788,7 @@ export const DE: Record<string, string> = {
   "settings.accounts.collectionsEmpty": "Noch nichts gefunden. Drücke oben „Verbindung prüfen und Kalender suchen“ — danach erscheinen hier alle Kalender und Adressbücher des Kontos zum Ankreuzen.",
   "settings.accounts.collectionsHeading": "Gefunden — was soll gespiegelt werden?",
   "settings.accounts.deleteConfirm": "Löschen",
-  "settings.accounts.deleteMessage": "Entfernt „{0}“ samt seinen {1} Kalender- und Adressbuch-Einstellungen und deren Abgleichstand aus diesem Plugin. Notizen, die schon im Vault liegen, und der Server bleiben unverändert. Der Schlüsselbund-Eintrag bleibt ebenfalls stehen.",
+  "settings.accounts.deleteMessage": "Entfernt „{0}“ samt seinen {1} Kalender- und Adressbuch-Einstellungen und deren Abgleichstand aus diesem Plugin. Notizen, die schon im Vault liegen, und der Server bleiben unverändert. Das für dieses Konto gespeicherte Passwort wird auf diesem Gerät aus dem Schlüsselbund geleert. Liest das Konto einen älteren Eintrag, bleibt der stehen.",
   "settings.accounts.deleteTitle": "Konto löschen?",
   "settings.accounts.empty": "Noch kein Konto. Ein Konto ist der Zugang zu einem Server, auf dem deine Kalender und Adressbücher liegen — z. B. mailbox.org, Nextcloud oder iCloud.",
   "settings.help.name": "Hilfe",
@@ -827,7 +831,7 @@ export const DE: Record<string, string> = {
   "settings.collections.skipTitles": "Termine nach Titel überspringen",
   "settings.collections.skipTitlesDesc": "Ein Muster je Zeile, Groß-/Kleinschreibung egal. Ein bloßes Wort trifft irgendwo im Titel; mit * beschreibt das Muster den ganzen Titel (Urlaub *). Es entsteht keine Notiz; schon vorhandene bleiben und werden weiter abgeglichen.",
   "settings.collections.pseudonymize": "Pseudonymisieren",
-  "settings.collections.pseudonymizeDesc": "Aus: Diese Sammlung wird geschrieben, wie sie eintrifft. Wenn verfügbar: Termine oder Kontakte werden pseudonymisiert, solange pseudonymizer bereit ist, sonst als Klartext geschrieben. Verlangt: Ohne bereites pseudonymizer entsteht keine Notiz; das Objekt wartet auf dem Server, der nächste Abgleich holt es nach. Gilt für Objekte, die ab jetzt eintreffen; bestehende Notizen ändern sich nicht von selbst. Texte, die du zum Server schickst, bekommen ihre Platzhalter vorher zurück; lässt sich einer nicht auflösen, wird nichts gesendet.",
+  "settings.collections.pseudonymizeDesc": "Aus: Diese Sammlung wird geschrieben, wie sie eintrifft. Wenn verfügbar: Termine oder Kontakte werden pseudonymisiert, solange pseudonymizer bereit ist. Fehlt er, ist er nicht eingerichtet oder gesperrt, werden sie als Klartext geschrieben; kann er seine eigenen Einstellungen nicht lesen, warten sie auf dem Server. Verlangt: Ohne bereites pseudonymizer entsteht keine Notiz; das Objekt wartet auf dem Server, der nächste Abgleich holt es nach. Gilt für Objekte, die ab jetzt eintreffen; bestehende Notizen ändern sich nicht von selbst. Texte, die du zum Server schickst, bekommen ihre Platzhalter vorher zurück; lässt sich einer nicht auflösen, wird nichts gesendet.",
   "settings.pseudonymize.off": "Aus",
   "settings.pseudonymize.ifAvailable": "Wenn verfügbar",
   "settings.pseudonymize.required": "Verlangt",
@@ -842,6 +846,7 @@ export const DE: Record<string, string> = {
   "settings.collections.compositionAllDayHint": "Fast alle Termine sind ganztägig (Geburtstage, Feiertage) — die Profil-Vorlage „Ganztägiger Kalender“ passt.",
   "settings.collections.status.ok": "Letzter Lauf: {0} neu, {1} aktualisiert, {2} archiviert, {3} gelöscht, {4} unverändert, {5} Fehler.",
   "settings.collections.status.filtered": "{0} durch den Import-Filter übersprungen.",
+  "settings.collections.status.waiting": "{0} warten auf den Pseudonymizer und sind noch nicht auf dem neuen Stand.",
   "settings.collections.status.running": "Abgleich läuft…",
   "settings.collections.syncButton": "Nur diesen jetzt abgleichen",
 
@@ -903,6 +908,7 @@ export const DE: Record<string, string> = {
   "preview.title": "Vorschau",
   "preview.perCollection.counts": "{0}: {1} neu, {2} aktualisiert, {3} archiviert, {4} gelöscht, {5} unverändert, {6} Fehler",
   "preview.perCollection.filtered": "{0}: {1} durch den Import-Filter übersprungen",
+  "preview.perCollection.waiting": "{0}: {1} warten auf den Pseudonymizer",
   "preview.perCollection.error": "{0}: fehlgeschlagen — {1}",
   "preview.perCollection.skipped": "{0}: übersprungen ({1})",
 

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncSnapshot } from "../dav/sync";
 import type { FmVal } from "../mirror/profile";
 
@@ -8,6 +8,9 @@ export interface ObjectNoteState {
   hash: string;
   /** Notiz eines einzelnen Vorkommens einer aufgelösten Serie: aus ihr wirken keine Befehle (sie träfen die ganze Serie). */
   occurrence?: boolean;
+  /** Leseweise und Prüfsumme des Rohtexts, mit dem der Eintrag zuletzt aufgenommen wurde (`stampRead`). Steht bei der Notiz, weil ein Gerät mit 0.18.0 am selben Stand `readAs` und Unbekanntes am Objekt fallen
+   *  lässt, die Angaben zu einer Notiz aber nur dort ersetzt, wo es selbst etwas aufnimmt. */
+  read?: string;
 }
 export interface ObjectState {
   uid: string;
@@ -15,14 +18,16 @@ export interface ObjectState {
   raw: string;
   notes: Record<string, ObjectNoteState>; // key "" = Master/Kontakt, key <recurrenceId> = Override-Notiz
   history: { etag: string; raw: string; at: string }[];
-  /** `raw` ist Klartext, obwohl die Sammlung pseudonymisiert (Neuaufbau ohne Schutz): der gespeicherte Lesepfad lässt das Objekt aus. */
+  /** `raw` ist Klartext, obwohl die Sammlung pseudonymisiert (Neuaufbau ohne Schutz), oder kann es sein: der gespeicherte Lesepfad lässt das Objekt aus. */
   unprotected?: true;
+  /** Jeder Lauf mit bereitem Pseudonymizer versucht den Schutz noch einmal. `unprotected` ohne diese Marke: es fehlt eine Entscheidung, die der nächste Abgleich von Hand erfragt. */
+  retry?: true;
 }
 export interface RunInfo {
   at: string;
   ok: boolean;
   error?: string;
-  counts: { created: number; updated: number; skipped: number; archived: number; deleted: number; errors: number; filtered?: number };
+  counts: { created: number; updated: number; skipped: number; archived: number; deleted: number; errors: number; filtered?: number; /** Warten auf den Pseudonymizer. */ waiting?: number; /** Davon die, die der Stand noch nicht kennt: Werkzeuge und Kommandozeile können sie nur zählen. */ unseen?: number };
   /** Nur bei Termin-Sammlungen: ganztaegig gegen mit Uhrzeit, nach dem Lauf ausgezaehlt (`countEventComposition`). */
   composition?: { allDay: number; timed: number };
 }
@@ -37,13 +42,22 @@ export interface CollectionState {
   filterKey?: string;
   /** Objekte (href-Pfad), deren Neuaufbau am Schreiben gescheitert ist: der nächste Lauf holt sie nach und verschont dabei wie der Neuaufbau. */
   rebuildOpen?: string[];
+  /** Mit welcher Fassung des Schutzes die vorhandenen Notizen durchgesehen sind (`QUIET_AS`, `quietZone`). */
+  quietAs?: number;
   /** Zeitraum, für den die Serien zuletzt aufgelöst wurden (nur mit „Notiz je Vorkommen“). */
   expandKey?: string;
+  /** Objekte (href-Pfad), denen eine Entscheidung fehlt und zu denen ein Abgleich von selbst schon Bescheid gesagt hat. */
+  announced?: string[];
+  /** Mit welcher Leseweise die Objekte aufgenommen sind (`READ_AS`, `markReread`). */
+  readAs?: number;
 }
 export const HISTORY_MAX = 10;
+/** 1: Namen mit Komma, Semikolon, Rückstrich, einem anderen Zeichen am Rand oder einem Zusatz in Klammern, weitere Vornamen, der Spitzname und „Name, Vorname, Titel“ gehen auch im Rohtext durch die Erkennung, und der
+ *  Kontaktleser liefert ein Semikolon ohne Rückstrich. Wer die Erkennung um eine Form erweitert, erhöht die Zahl. */
+export const READ_AS = 1;
 
 export function emptyState(source: string): CollectionState {
-  return { version: 1, source, snapshot: { etags: {} }, objects: {} };
+  return { version: 1, source, snapshot: { etags: {} }, objects: {}, readAs: READ_AS };
 }
 
 export function upsertObject(
@@ -52,7 +66,8 @@ export function upsertObject(
   o: { uid: string; etag: string; raw: string; written: Record<string, FmVal>; hash: string; notePath: string; recurrenceId?: string; occurrence?: boolean; at: string },
 ): CollectionState {
   const prev = s.objects[hrefPath];
-  const history = prev && prev.etag !== o.etag ? [{ etag: prev.etag, raw: prev.raw, at: o.at }, ...prev.history].slice(0, HISTORY_MAX) : (prev?.history ?? []);
+  // Ein Klartext-Stand kommt nicht in den Verlauf.
+  const history = prev && prev.etag !== o.etag && !prev.unprotected && !prev.retry ? [{ etag: prev.etag, raw: prev.raw, at: o.at }, ...prev.history].slice(0, HISTORY_MAX) : (prev?.history ?? []);
   const notes = { ...(prev?.notes ?? {}), [o.recurrenceId ?? ""]: { path: o.notePath, written: { ...o.written }, hash: o.hash, ...(o.occurrence ? { occurrence: true } : {}) } };
   const next: ObjectState = { uid: o.uid, etag: o.etag, raw: o.raw, notes, history };
   return { ...s, objects: { ...s.objects, [hrefPath]: next } };
@@ -77,6 +92,7 @@ interface LegacyObjectState {
   notes?: Record<string, ObjectNoteState>;
   history?: unknown;
   unprotected?: unknown;
+  retry?: unknown;
 }
 
 function migrateObject(o: LegacyObjectState): ObjectState {
@@ -85,8 +101,9 @@ function migrateObject(o: LegacyObjectState): ObjectState {
   const raw = typeof o.raw === "string" ? o.raw : "";
   const history = Array.isArray(o.history) ? (o.history as ObjectState["history"]) : [];
   const unprotected = o.unprotected === true ? { unprotected: true as const } : {};
+  const retry = o.retry === true ? { retry: true as const } : {};
   if (o.notes && typeof o.notes === "object") {
-    return { uid, etag, raw, notes: o.notes, history, ...unprotected };
+    return { uid, etag, raw, notes: o.notes, history, ...unprotected, ...retry };
   }
   // altes Schema: notePaths + written + hash galten fuer alle Pfade gemeinsam
   const notePaths = o.notePaths && typeof o.notePaths === "object" ? o.notePaths : {};
@@ -118,6 +135,9 @@ export function parseState(json: unknown, source: string): CollectionState {
     ...(Array.isArray(j["filtered"]) ? { filtered: j["filtered"].filter((h): h is string => typeof h === "string") } : {}),
     ...(typeof j["filterKey"] === "string" ? { filterKey: j["filterKey"] } : {}),
     ...(Array.isArray(j["rebuildOpen"]) ? { rebuildOpen: j["rebuildOpen"].filter((h): h is string => typeof h === "string") } : {}),
+    ...(typeof j["quietAs"] === "number" ? { quietAs: j["quietAs"] } : {}),
     ...(typeof j["expandKey"] === "string" ? { expandKey: j["expandKey"] } : {}),
+    ...(Array.isArray(j["announced"]) ? { announced: j["announced"].filter((h): h is string => typeof h === "string") } : {}),
+    ...(typeof j["readAs"] === "number" ? { readAs: j["readAs"] } : {}),
   };
 }

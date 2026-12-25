@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/vcard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.2, src/ts/pure/vcard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Reading, changing and creating vCards (3.0 and 4.0).
  *
  *  `createVcard(ICAL)` returns the functions; the library is injected (see `ical-lib`). A mutation keeps what it does not touch
@@ -98,10 +98,84 @@ function versionFirst(vcf: string): string {
   return lines.join("\r\n");
 }
 
+/** Lines whose value is one text, a list of texts, an address or a place: no `;` in them is masked for a reason. Servers mask it in addresses too (Radicale: `PHOTO:data:image/png\;base64\,…`). Not here: the
+ *  structured ones ({@link readParts}), and what `ical.js` does not know and hands through as it stands (`X-…`). */
+const TEXT_LINE = new RegExp(`^(?:[a-z0-9-]+\\.)?(?:${[
+  "FN|NICKNAME|NOTE|TITLE|ROLE|CATEGORIES|LABEL|EMAIL|TEL|MAILER|PRODID|SORT-STRING|CLASS|UID|KIND|RELATED|XML|TZ|GEO",
+  "URL|PHOTO|LOGO|SOUND|KEY|IMPP|SOURCE|MEMBER|FBURL|CALURI|CALADRURI",
+].join("|")})[;:]`, "i");
+
+/** Where the value of an unfolded line starts; the end of the line when no `:` stands outside quotes. */
+function valueStart(line: string): number {
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charAt(i);
+    if (c === '"') quoted = !quoted;
+    else if (c === ":" && !quoted) return i + 1;
+  }
+  return line.length;
+}
+
+/** RFC 2426 demands `\;` in a text and RFC 6350 allows it. `ical.js` 2.2.1 resolves it only in the values it takes apart at `;`: anywhere else it kept the backslash as text and wrote it back doubled, so every other
+ *  device showed it from then on. */
+function plainSemicolons(vcf: string): string {
+  if (!/\\(?:\r?\n[ \t])*;/.test(vcf)) return vcf;
+  return vcf.replace(/\r?\n[ \t]/g, "").split("\n").map((line) => {
+    if (!line.includes("\\;") || !TEXT_LINE.test(line)) return line;
+    const at = valueStart(line);
+    return line.slice(0, at) + line.slice(at).replace(/\\[^]/g, (pair) => (pair === "\\;" ? ";" : pair));
+  }).join("\n");
+}
+
+/** What `ical.js` takes apart: at `;` and the parts at `,`, at `;` only (the second group in vCard 4.0 only, in 3.0 it does not know them), and lists at `,`. */
+const PARTED_LINE = /^(?:[a-z0-9-]+\.)?(?:(N|ADR)|(ORG)|(GENDER|CLIENTPIDMAP)|(NICKNAME|CATEGORIES))[;:]/i;
+/** `value` in the pieces `by` parts, not at a masked one; the pieces stay as written. */
+function piecesOf(value: string, by: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (let i = 0; i < value.length; i++) {
+    if (value.charAt(i) === "\\") i++;
+    else if (value.charAt(i) === by) { out.push(value.slice(from, i)); from = i + 1; }
+  }
+  return [...out, value.slice(from)];
+}
+const unmasked = (piece: string): string => piece.replace(/\\([\\;,nN])/g, (_pair, c: string) => (c === "n" || c === "N" ? "\n" : c));
+
+/** Three things `ical.js` 2.2.1 gets wrong are read here from the line itself. It takes `\\;` and `\\,` (a masked backslash, then a separator) for a masked separator, so company and department became one, and street and
+ *  city. It writes a value with one part (`ORG:Vogel\; Roth`) with its `;` unmasked: two parts from then on. And it makes parts of a list in a value with one part (`N:Muster, Eva`). `text` is what `root` was read from,
+ *  unfolded; the lines and the fields of a name stand in the same order. */
+function readParts(root: IcalComponent, text: string): void {
+  const older = asText(root.getFirstPropertyValue("version") ?? "") === "3.0";
+  const fields = new Map<string, { at: number; list: ReturnType<IcalComponent["getAllProperties"]> }>();
+  let depth = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^BEGIN:/i.test(line)) depth++;
+    else if (/^END:/i.test(line)) depth--;
+    const m = depth === 1 ? PARTED_LINE.exec(line) : null;
+    if (m === null || (older && m[3] !== undefined)) continue;
+    const name = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? "").toLowerCase();
+    const field = fields.get(name) ?? { at: 0, list: root.getAllProperties(name) };
+    fields.set(name, field);
+    const property = field.list[field.at++];
+    const value = line.slice(valueStart(line));
+    if (property === undefined) continue;
+    if (m[4] !== undefined) {
+      if (value.includes("\\\\,")) property.setValues(piecesOf(value, ",").map(unmasked));
+    } else if (/\\;|\\\\,/.test(value) || (m[1] !== undefined && value.includes(",") && !value.includes(";"))) {
+      property.setValue(piecesOf(value, ";").map((part) => {
+        const items = m[1] !== undefined ? piecesOf(part, ",").map(unmasked) : [unmasked(part)];
+        return items.length > 1 ? items : items[0] ?? "";
+      }));
+    }
+  }
+}
+
 export function createVcard(lib: IcalLib) {
   function card(vcf: string): IcalComponent {
-    const root = parseRoot(lib, versionFirst(vcf), "notVcard");
+    const text = plainSemicolons(vcf);
+    const root = parseRoot(lib, versionFirst(text), "notVcard");
     if (root.name !== "vcard") throw new IcalError("notVcard", "Not a VCARD");
+    readParts(root, text.replace(/\r?\n[ \t]/g, ""));
     return root;
   }
 
@@ -222,6 +296,9 @@ export function createVcard(lib: IcalLib) {
       const root = card(vcf);
       return readable("notVcard", () => read(root));
     },
+
+    /** The card as a mutation writes it back, with nothing changed: the library spells some lines anew (`\N`, `\;`, the case of a name). */
+    rewriteContact: (vcf: string): string => readable("notVcard", () => card(vcf).toString()),
 
     applyContactMutation: (vcf: string, m: ContactMutation, opts: { now: Date } = { now: new Date() }): string => readable("notVcard", () => {
       const root = card(vcf);

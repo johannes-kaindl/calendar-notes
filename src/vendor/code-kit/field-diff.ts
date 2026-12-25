@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/field-diff.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.2, src/ts/pure/field-diff.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Which fields differ between two states of a record, as rows `{ field, before?, after? }` for a preview table (obsidian-kit `previewFieldDiff` takes
  *  them as they are). A side without a value has no key, not `undefined` or `""`.
  *

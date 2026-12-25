@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeVaultDir } from "../../../../kit/vault-path";
 export type ProfileKind = "contact" | "event" | "todo";
 export type FmScalar = string | number | boolean;
@@ -103,6 +103,11 @@ export function fmKeyFor(p: MappingProfile, serverField: string): string | null 
 
 export function identityKeys(p: MappingProfile): string[] {
   return [p.uidField, p.sourceField, p.etagField, p.stateField, p.recurrenceIdField];
+}
+
+/** Die Felder einer Notiz, deren Wert vom Server kommt. Was nur `onCreate` setzt, gehört nicht dazu: das hat die Person selbst eingetragen. */
+export function serverKeys(p: MappingProfile): string[] {
+  return [...identityKeys(p), ...Object.values(p.fields).filter((k): k is string => typeof k === "string" && k !== "")];
 }
 
 export function managedKeys(p: MappingProfile): string[] {

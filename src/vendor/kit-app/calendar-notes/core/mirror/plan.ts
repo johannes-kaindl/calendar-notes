@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { asReadNow } from "../../../../kit/vcard-raw-shape";
 import type { FmVal, MappingProfile } from "./profile";
 import { toFrontmatter, type ManagedValues } from "./fields";
 import { mergeBody, userContent } from "./body";
@@ -7,6 +8,7 @@ import { keepUserLinks, losesUserLink, wikilinkPlainText } from "../../../../kit
 import { findPlaceholders } from "../../../../code-kit/placeholder";
 import { eventStatusValue, nextEventStatus } from "./event-status";
 import { fmKeyFor } from "./profile";
+import { unquietValue } from "../../../../kit/quiet-marks";
 import { localDate, localIso } from "../../../../code-kit/local-stamp";
 
 export interface ExistingNote {
@@ -94,7 +96,8 @@ function isFilled(v: unknown): boolean {
 export function planUpsert(i: UpsertInput): NotePlan {
   const p = i.profile;
   const mapped = toFrontmatter(i.values, p);
-  const set: Record<string, FmVal> = { [p.uidField]: i.uid, [p.sourceField]: i.source, [p.etagField]: i.etag, [p.stateField]: i.state ?? "live", ...mapped.set };
+  // Trägt schon der Text vom Server das unsichtbare Zeichen, das die Notiz schützt, zählt er ohne es: die Notiz wird auch ohne es gelesen, sonst gälte der Unterschied als Handänderung.
+  const set = unquietValue({ [p.uidField]: i.uid, [p.sourceField]: i.source, [p.etagField]: i.etag, [p.stateField]: i.state ?? "live", ...mapped.set }) as Record<string, FmVal>;
   const unset = [...mapped.unset];
   // Status-Abbildung (nur Termine mit eventStatusMap): der Schluessel ist KEIN verwalteter Wert,
   // weil der Nutzer ihn weiterschaltet — er steht nicht in written/hash und loest kein handEdited aus.
@@ -120,6 +123,8 @@ export function planUpsert(i: UpsertInput): NotePlan {
 
   const raw = i.existing.frontmatter;
   const fm: Record<string, unknown> = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, unnest(v)]));
+  /** Ein Notiz- oder Standwert in der heutigen Schreibweise des Kontaktlesers. */
+  const now = (k: string, v: unknown): unknown => (p.kind === "contact" ? asReadNow(v, set[k]) : v);
   const effSet: Record<string, FmVal> = {};
   for (const [k, v] of Object.entries(set)) {
     const linked = keepUserLinks(fm[k], v, i.prevWritten?.[k]);
@@ -132,7 +137,7 @@ export function planUpsert(i: UpsertInput): NotePlan {
   }
   const system = new Set([p.uidField, p.sourceField, p.etagField, p.stateField, p.recurrenceIdField]);
   // Geleert wird nur, was der Spiegel selbst geschrieben hat UND seither nicht geändert wurde: ein Feld, das allein die Notiz trägt oder von Hand überschrieben ist, bleibt.
-  const effUnset = unset.filter((k) => Object.hasOwn(fm, k) && fm[k] !== undefined && (system.has(k) || (Object.hasOwn(i.prevWritten ?? {}, k) && fmEquals(fm[k], i.prevWritten![k], { linkAware: true }))));
+  const effUnset = unset.filter((k) => Object.hasOwn(fm, k) && fm[k] !== undefined && (system.has(k) || (Object.hasOwn(i.prevWritten ?? {}, k) && fmEquals(now(k, fm[k]), now(k, i.prevWritten![k]), { linkAware: true }))));
   const kept: string[] = [];
   if (i.firstSync) {
     // Die Absage gewinnt auch über einen Arbeitsstand (geplant, abgeschlossen); dass er ersetzt wurde, wird gemeldet.
@@ -141,7 +146,7 @@ export function planUpsert(i: UpsertInput): NotePlan {
     if (statusKey) system.add(statusKey);
     const plain = i.plainValues ? toFrontmatter(i.plainValues, p).set : {};
     const previous = i.previousValues ? toFrontmatter(i.previousValues, p).set : {};
-    const mirrored = (k: string): boolean => [plain[k], previous[k]].some((v) => v !== undefined && fmEquals(fm[k], v, { linkAware: true }));
+    const mirrored = (k: string): boolean => [plain[k], previous[k], set[k]].some((v) => v !== undefined && fmEquals(now(k, fm[k]), v, { linkAware: true }));
     for (const k of Object.keys(effSet)) {
       if (system.has(k) || !isFilled(fm[k])) continue;
       if (mirrored(k)) continue;
@@ -157,17 +162,21 @@ export function planUpsert(i: UpsertInput): NotePlan {
   const bodyChanged = newBody !== i.existing.body;
   const handEdited: string[] = [];
   const clear = i.shielded && i.plainValues ? toFrontmatter(i.plainValues, p).set : {};
+  // Die Notiz trägt schon die Nummer dieses Serverstands, der Stand dieses Geräts noch die alte: ein anderes Gerät hat sie geschrieben. Was dort dem Serverwert gleicht, hat niemand getippt.
+  const elsewhere = fmEquals(fm[p.etagField], i.etag) && !fmEquals(i.prevWritten?.[p.etagField], i.etag);
   if (i.prevWritten) for (const [k, v] of Object.entries(i.prevWritten)) {
     // Unter Schutz ist ein Link, dessen Text der Klarname ist, Spiegelwert: er wird ersetzt und verschont die Notiz beim Neuaufbau nicht.
     if (clear[k] !== undefined && Object.hasOwn(effSet, k) && fmEquals(fm[k], clear[k], { linkAware: true })) continue;
+    // Dasselbe gilt für einen Platzhalter, der dem Serverwert gleicht: ein anderes Gerät (oder ein Lauf, dessen Stand nicht mehr gespeichert wurde) hat die Notiz schon neu gelesen, und seitdem kam vom Server Neues.
+    if ((elsewhere || findPlaceholders(JSON.stringify(fm[k]) ?? "").length > 0) && Object.hasOwn(set, k) && fmEquals(now(k, fm[k]), set[k])) continue;
     // Ein gleichwertiger Link ist keine Handänderung, außer der Plan ersetzt oder leert ihn (dann muss der Neuaufbau die Notiz verschonen).
     const lost = (Object.hasOwn(effSet, k) || effUnset.includes(k)) && losesUserLink(fm[k], effSet[k], v);
-    if (lost || !fmEquals(fm[k], keepUserLinks(fm[k], v))) handEdited.push(k);
+    if (lost || (!fmEquals(fm[k], keepUserLinks(fm[k], v)) && !fmEquals(now(k, fm[k]), now(k, v)))) handEdited.push(k);
   }
   if (i.prevWritten && !i.firstSync) {
     // Überschrieben oder am Server entfernt, ohne dass der Stand dieses Geräts den Wert erklärt: beides wird genannt.
     for (const [k, v] of Object.entries(effSet)) {
-      if (system.has(k) || k === statusKey || Object.hasOwn(i.prevWritten, k) || !isFilled(fm[k]) || fmEquals(fm[k], v, { linkAware: true })) continue;
+      if (system.has(k) || k === statusKey || Object.hasOwn(i.prevWritten, k) || !isFilled(fm[k]) || fmEquals(now(k, fm[k]), v, { linkAware: true })) continue;
       if (!(Object.hasOwn(p.onCreate, k) && fmEquals(fm[k], p.onCreate[k]))) kept.push(k);
     }
     // Ein Klartext-Spiegelwert unter Schutz ist kein Handwert: er wird ersetzt und verschont die Notiz nicht.

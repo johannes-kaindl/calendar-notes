@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/api.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { collectContacts, collectEvents, findByUid, type CollectionStateEntry } from "../core/api/read";
 import {
@@ -13,7 +13,7 @@ import {
   type ContactsQuery,
   type EventsQuery,
 } from "../core/api/types";
-import { createToolProvider } from "../core/api/tool-provider";
+import { createToolProvider, type Withheld, type WithheldQuery } from "../core/api/tool-provider";
 import { TOOL_PROVIDER_API_VERSION } from "../../../kit/tool-provider";
 import { parseEvents, primaryEvent } from "../core/ical";
 import { parseContact, type ContactData, type EventData } from "../core/ical";
@@ -28,6 +28,9 @@ import { resolveHref } from "../core/dav/url";
 import { effectiveProfile, sourceOf, type Account, type PluginSettings } from "../core/settings";
 import { executeCommandPlan, releaseInvite, revealRaw } from "../core/sync/execute";
 import type { SyncEvents } from "../core/sync/events";
+import { pathNames } from "../core/mirror/filename";
+import { readBefore } from "../core/sync/filter";
+import type { ObjectState } from "../core/state/collection-state";
 import type { SyncDeps } from "../core/sync/types";
 import { buildCommandContext } from "./command-context";
 import { tr, trPlan } from "./command-i18n";
@@ -84,10 +87,27 @@ function revealStates(deps: SyncDeps, settings: PluginSettings, entries: Collect
   return out;
 }
 
-/** Gespeicherte Form (Werkzeuge, CLI): in einer pseudonymisierenden Sammlung fehlt, was sich beim Neuaufbau nicht schützen ließ (`unprotected`). */
-function withoutUnprotected(entry: CollectionStateEntry): CollectionStateEntry {
+const isWithheld = ({ collection, state }: CollectionStateEntry, o: ObjectState): boolean =>
+  (collection.pseudonymize ?? "off") !== "off" && (o.unprotected === true || readBefore(state, collection.pseudonymize ?? "off", o));
+
+/** Wie viele Einträge die gespeicherte Form auslässt. Nur Zahlen: kein Name geht hinaus, und nach Namen lässt sich damit nicht suchen. */
+export async function countWithheld(deps: SyncDeps, q: WithheldQuery): Promise<Withheld> {
+  const settings = deps.settings();
+  const states = (await loadStates(deps, settings)).filter((e) => q.source === undefined || sourceOf(e.collection) === q.source);
+  const unseen = states.filter((e) => (e.collection.pseudonymize ?? "off") !== "off" && (q.collectionId === undefined || e.collection.id === q.collectionId) && (q.kind === undefined || effectiveProfile(settings, e.collection)?.kind === q.kind))
+    .reduce((n, e) => n + (e.state.lastRun?.counts.unseen ?? 0), 0);
+  const entries = states.map((e) => ({ ...e, state: { ...e.state, objects: Object.fromEntries(Object.entries(e.state.objects).filter(([, o]) => isWithheld(e, o) && (q.uid === undefined || o.uid === q.uid))) } }));
+  const { uid: _u, source: _s, kind, ...rest } = q;
+  return { unseen, known: (kind === "contact" ? 0 : collectEvents(settings, entries, rest).length) + (kind === "event" ? 0 : collectContacts(settings, entries, rest.collectionId === undefined ? {} : { collectionId: rest.collectionId }).length) };
+}
+
+/** Gespeicherte Form (Werkzeuge, CLI): in einer pseudonymisierenden Sammlung fehlt, was sich nicht schützen ließ (`unprotected`) und, bis zum ersten Abgleich nach einem Update, was eine frühere Fassung aufgenommen hat (`readBefore`).
+ *  Trägt eine Notiz den Klarnamen noch im Dateinamen, kommt der Eintrag ohne ihren Pfad. */
+function withoutUnprotected(settings: PluginSettings, entry: CollectionStateEntry): CollectionStateEntry {
   if ((entry.collection.pseudonymize ?? "off") === "off") return entry;
-  const objects = Object.fromEntries(Object.entries(entry.state.objects).filter(([, o]) => !o.unprotected));
+  const profile = effectiveProfile(settings, entry.collection);
+  const objects = Object.fromEntries(Object.entries(entry.state.objects).filter(([, o]) => !isWithheld(entry, o))
+    .map(([hp, o]) => [hp, Object.values(o.notes).some((n) => pathNames(n.path, o.raw, profile)) ? { ...o, notes: {} } : o]));
   return { collection: entry.collection, state: { ...entry.state, objects } };
 }
 
@@ -245,7 +265,7 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     try {
       const settings = deps.settings();
       const entries = await loadStates(deps, settings);
-      const shown = reveal ? revealStates(deps, settings, entries, wants) : entries.map(withoutUnprotected);
+      const shown = reveal ? revealStates(deps, settings, entries, wants) : entries.map((entry) => withoutUnprotected(settings, entry));
       return "error" in shown ? shown : collect(settings, shown);
     } catch (e) {
       return { error: toErrorMessage(e) };
@@ -362,6 +382,7 @@ export function createPluginApi(host: PluginApiHost): CalendarNotesApi {
     events: (q) => readEvents(q, false),
     contacts: (q) => readContacts(q, false),
     get: (ref) => readOne(ref, false),
+    withheld: (q) => countWithheld(deps, q),
     plan: (id, input, target) => api.plan(id, input, target),
     execute: (plan) => api.execute(plan),
     previewPaths,

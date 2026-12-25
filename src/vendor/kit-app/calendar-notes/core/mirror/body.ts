@@ -1,12 +1,13 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ContactData } from "../ical";
 import type { EventData, Attendee } from "../ical";
 import { formatAddress } from "../ical";
+import { quietZoneBlock } from "../../../../kit/quiet-fields";
 import { splitZone, upsertZone, type ZoneMarkers, type ZoneSplit, type ZoneUpsert } from "../../../../code-kit/marker-zone";
 
 export const BLOCK_BEGIN = "%% dav:begin %%";
 export const BLOCK_END = "%% dav:end %%";
-const MARKERS: ZoneMarkers = { begin: BLOCK_BEGIN, end: BLOCK_END };
+export const MARKERS: ZoneMarkers = { begin: BLOCK_BEGIN, end: BLOCK_END };
 
 /** Die Zone der Notiz ist beschaedigt (BEGIN ohne END, oder ein BEGIN vor der eigentlichen Zone): der Sync schreibt diese Notiz nicht,
  *  weil jede Reparatur raet und Nutzertext ueberschreiben koennte. `message` nennt, was zu tun ist. */
@@ -46,10 +47,11 @@ export function userContent(body: string): string {
 }
 
 /** Setzt, ersetzt oder (mit leerem `block`) entfernt die Zone ueber den Kit-Weg `upsertZone`: ausserhalb bleibt der Text Byte fuer Byte.
+ *  Was in der Zone steht, kommt vom Server und bleibt Text (`quietZoneBlock`); das unsichtbare Zeichen steht nur hier: Felder, Pruefsumme und Rohtext tragen den Serverwert, und kein Rueckweg liest die Zone.
  *  Wirft `BrokenZoneError`, wenn die Zone der Notiz beschaedigt ist oder ein zweiter Block dahinter steht (nur im Modus `block`). */
 export function mergeBody(existing: string, block: string, mode: "block" | "none"): string {
   if (mode === "none") return existing;
-  const result = upsertZone(existing, MARKERS, block === "" ? null : block);
+  const result = upsertZone(existing, MARKERS, block === "" ? null : quietZoneBlock(block, MARKERS));
   if (!result.ok) throw new BrokenZoneError(result.reason);
   return result.body;
 }

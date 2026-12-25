@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
@@ -21,6 +21,7 @@ import { dataLine, unfoldLines } from "../../../../kit/vcard-raw-shape";
 import { noteFolder } from "./folder";
 import { expandSeries, type Series } from "./occurrences";
 import { errorMessage } from "../../../../code-kit/error-message";
+import { unquietValue } from "../../../../kit/quiet-marks";
 import type { ProtectedItems, ProtectedRaw } from "../transform/protect-delta";
 
 export interface NoteLookup {
@@ -60,6 +61,8 @@ export interface ApplyInput {
   /** Serien als Notiz je Vorkommen in diesem Zeitraum. `noCreate`: Objekte, zu denen der Import-Filter nichts Neues entstehen lässt. `windowOnly`: Objekte, die nur
    *  wegen des gewanderten Zeitraums neu geholt wurden; bei unverändertem ETag bleiben ihre vorhandenen (und von Hand gelöschten) Notizen, wie sie sind. */
   expand?: { range: Window; noCreate?: ReadonlySet<string>; windowOnly?: ReadonlySet<string> };
+  /** Objekte, die nur mit der neuen Leseweise noch einmal kommen: bei unverändertem ETag entsteht eine von Hand gelöschte Notiz nicht neu. */
+  reread?: ReadonlySet<string>;
 }
 export interface ApplyResult {
   plans: NotePlan[];
@@ -188,7 +191,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     // Auch die Wiederholungs-Kennung muss passen: am alten Pfad kann inzwischen ein anderes Vorkommen derselben Serie liegen.
     const marked = atPath?.frontmatter[i.profile.recurrenceIdField];
     const sameRid = (typeof marked === "string" ? marked : "") === rid;
-    if (atPath && uid === os.uid && sameRid && (src === undefined || src === i.source)) return atPath;
+    if (atPath && uid === unquietValue(os.uid) && sameRid && (src === undefined || src === i.source)) return atPath;
     return i.lookup.byUid(os.uid, i.source, rid === "" ? undefined : rid) ?? (unmarked ? atPath : undefined);
   };
   const eventValuesOf = (e: EventData, shielded: boolean): ReturnType<typeof eventValues> =>
@@ -284,7 +287,9 @@ export function applyDelta(i: ApplyInput): ApplyResult {
       }
       const inWindow = objectInWindow(kind, obj.data, i.timeWindow);
       let seriesLink: string | undefined;
-      const keep = i.expand?.windowOnly?.has(hp) === true && i.state.objects[hp]?.etag === obj.etag;
+      const sameEtag = i.state.objects[hp]?.etag === obj.etag;
+      const keep = i.expand?.windowOnly?.has(hp) === true && sameEtag;
+      const onlyReread = i.reread?.has(hp) === true && sameEtag;
       for (const it of items) {
         const rid = it.recurrenceId ?? "";
         // Der Anspruch greift nur fuer die genannte UID und nur, wenn `byUid` nichts findet:
@@ -325,7 +330,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           continue;
         }
         if (series && !existing && i.expand?.noCreate?.has(hp) && !prevNote) continue;
-        const path = existing?.path ?? (keep ? prevNote?.path : undefined) ?? freePath({ ...profile, folder: noteFolder(profile, it.data, it.values) }, noteBasename(profile, it.data), it.uid, i.lookup, taken);
+        const deleted = onlyReread && !existing && prevNote !== undefined;
+        const path = existing?.path ?? (keep || deleted ? prevNote?.path : undefined) ?? freePath({ ...profile, folder: noteFolder(profile, it.data, it.values) }, noteBasename(profile, it.data), it.uid, i.lookup, taken);
         taken.add(path);
         if (series && rid === "") seriesLink = `[[${path}|${(it.data as EventData).summary.replace(/[[\]|]/g, " ") || path}]]`;
         if (keep && prevNote) {
@@ -333,6 +339,12 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           const os = state.objects[hp]!;
           // Zog das Vorkommen in diesem Lauf noch nicht um (ein Neuaufbau hat die Notiz verschont), bleibt ihr Stand unter der alten Kennung.
           if (existing && existing.path !== prevNote.path) state = { ...state, objects: { ...state.objects, [hp]: { ...os, notes: { ...os.notes, [from ?? rid]: { ...prevNote, path: existing.path } } } } };
+          continue;
+        }
+        if (deleted) {
+          // Nur der Stand wird neu: Rohtext mit Platzhaltern, und die alten Werte der Notiz (vielleicht mit Klarnamen) entfallen.
+          state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written: {}, hash: "", notePath: path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), ...(occurrence ? { occurrence: true } : {}), at });
+          if (from !== undefined) state = withoutNote(state, hp, from);
           continue;
         }
         const prevWritten = prevNote?.written;

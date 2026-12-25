@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — yaml_lite: flache Skalare + einfache Listen. Kein obsidian-Import.
 //
 // Gehoben aus vault-rag/src/frontmatter.ts (Serialisier-/Parse-Pfad); die smart-apply-
@@ -294,7 +294,11 @@ export function quoteScalar(v: string): string {
 }
 
 function quoteWith(v: string, flow: boolean): string {
-  if (!needsQuoting(v, flow)) return v;
+  return needsQuoting(v, flow) ? doubleQuoted(v) : v;
+}
+
+/** Ein Text als YAML-Skalar in doppelten Anführungszeichen, auch wenn er keine bräuchte. */
+export function doubleQuoted(v: string): string {
   return '"' + escapeBreaksAndControls(v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')) + '"';
 }
 

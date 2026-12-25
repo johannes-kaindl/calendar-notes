@@ -1,4 +1,4 @@
-// vendored from code-kit@0.145.0, src/ts/pure/text-clip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.148.2, src/ts/pure/text-clip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Cut a text to a budget and say so with a marker: {@link capText} (marker on top of the budget), {@link clipWithin} and {@link truncateMiddle}
  *  (marker inside it). Pure: no I/O.
  *

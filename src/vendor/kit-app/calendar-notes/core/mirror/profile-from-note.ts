@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/mirror/profile-from-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/profile-from-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { newId } from "../settings";
 import {
   CONTACT_SERVER_FIELDS,

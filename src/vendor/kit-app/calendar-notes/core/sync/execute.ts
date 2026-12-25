@@ -1,20 +1,22 @@
-// vendored from obsidian-kit@0.169.0, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { CommandPlan } from "../commands/types";
 import { deleteObject, getObject, headEtag, putObject } from "../dav/client";
 import { DavError } from "../dav/types";
 import { hrefPath } from "../dav/url";
+import { REWRITE } from "../ical";
 import { applyDelta } from "../mirror/apply";
 import { protectDelta } from "../transform/protect-delta";
 import type { NotePlan } from "../mirror/plan";
+import { stampRead } from "./filter";
 import { keepFailed } from "./keep-failed";
 import { windowFor } from "../mirror/window";
 import { effectiveProfile, sourceOf, type PluginSettings } from "../settings";
 import type { RestorePort, SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
 import type { CollectionState } from "../state/collection-state";
-import { findPlaceholders, PLACEHOLDER_ID_ALPHABET } from "../../../../code-kit/placeholder";
+import { findPlaceholders } from "../../../../code-kit/placeholder";
 import type { CollectionConfig } from "../settings";
-import { bytesDamaged, foldLines, mapRawValues, openBreaks, unfoldLines, unshapeAdr } from "../../../../kit/vcard-raw-shape";
+import { bytesDamaged, foldLines, mapRawValues, openBreaks, PLACEHOLDER_ANYWHERE, PLACEHOLDER_FIELD_WORD, PLACEHOLDER_ID, rewrittenRaw, unfoldLines, unshapeAdr } from "../../../../kit/vcard-raw-shape";
 
 /** Neutrale Fehlercodes statt deutschsprachiger Strings (`src/core/**` bleibt i18n-frei) —
  *  die Obsidian-Schicht uebersetzt ueber `execute.error.<code>` (s. `obsidian/execute-i18n.ts`). */
@@ -149,7 +151,7 @@ export async function resyncObject(
   const failed = new Set<NotePlan>();
   for (const plan of applyResult.plans) {
     try {
-      await deps.executor.execute(plan);
+      await deps.executor.execute(plan, profile);
     } catch (e) {
       execErrors.push(errorMessage(e));
       failed.add(plan);
@@ -158,7 +160,8 @@ export async function resyncObject(
     deps.events?.emit("changed", { path: plan.path, op: plan.op, uid: plan.uid });
   }
   // Was nicht geschrieben wurde, gilt nicht als abgeglichen: das Objekt behaelt den alten etag, der naechste Sync holt es nach.
-  await deps.stateStore.save(failed.size > 0 ? keepFailed(applyResult.state, state, state.snapshot.etags, applyResult, failed) : applyResult.state);
+  const done = failed.size > 0 ? keepFailed(applyResult.state, state, state.snapshot.etags, applyResult, failed) : applyResult.state;
+  await deps.stateStore.save(stampRead(done, state, mode));
 
   return { plans: applyResult.plans, ...(execErrors.length > 0 ? { error: execErrors.join("; ") } : {}) };
 }
@@ -217,20 +220,22 @@ export async function executeCommandPlans(deps: SyncDeps, settings: PluginSettin
 }
 
 type Released = { ok: true; text: string } | { ok: false };
+/** Maskiert einen eingesetzten Wert. `at`: wo sein Platzhalter im übergebenen Text beginnt. */
+type InsertMask = (value: string, holder: string, at: number) => string;
+const EDGE = /[`#$%<>[\]!_~|]/;
 
-const FIELD_WORD = "(?:mail|telefon|adresse|nummer|phone|address|iban|number)";
-const ID = `[${PLACEHOLDER_ID_ALPHABET}]{10}`;
-/** Ein Platzhalter ohne Blick auf das Zeichen davor und danach; Gruppe 1 ist die Nummer am Ende. Ohne `u`: mit `i` zusammen läse es fremde Zeichen als s und k. */
-const PLACEHOLDER_ANYWHERE = new RegExp(`(?:(?:person|organisation)_${ID}(?:_${FIELD_WORD})?|${FIELD_WORD}_${ID})(_(?:[1-9][0-9]|[2-9]))?`, "gi");
+const ANY_PLACEHOLDER = new RegExp(PLACEHOLDER_ANYWHERE, "gi");
 
 /** Setzt Platzhalter zurück, an denen links oder rechts ein Wort klebt („Person_…s Geburtstag“, „Musterweg 12½“, „müller@example.org“): die Erkennung setzt sie selbst an solche Stellen, `findPlaceholders`
  *  liest sie dort nicht. Ersetzt wird nur, was der Pseudonymizer kennt; eine Kennung hat immer zehn Zeichen, ist also nie der Anfang einer längeren. */
-function revealGlued(text: string, restore: (raw: string) => string | undefined): string {
+function revealGlued(text: string, restore: (raw: string) => string | undefined, mask: InsertMask): { text: string; moved: { from: number; by: number }[] } {
   let clean: Set<number> | undefined;
   let out = "";
   let done = 0;
-  PLACEHOLDER_ANYWHERE.lastIndex = 0;
-  for (let m = PLACEHOLDER_ANYWHERE.exec(text); m !== null; m = PLACEHOLDER_ANYWHERE.exec(text)) {
+  /** Ab wo im neuen Text eine Stelle um wie viel verschoben ist. */
+  const moved: { from: number; by: number }[] = [];
+  ANY_PLACEHOLDER.lastIndex = 0;
+  for (let m = ANY_PLACEHOLDER.exec(text); m !== null; m = ANY_PLACEHOLDER.exec(text)) {
     clean ??= new Set(findPlaceholders(text).map((p) => p.start));
     if (clean.has(m.index)) continue;
     // „_20“ vor weiteren Ziffern („_2026“) ist keine Nummer des Platzhalters; „_15“ vor „Uhr“ ist nur dann eine, wenn der Pseudonymizer sie kennt.
@@ -238,12 +243,13 @@ function revealGlued(text: string, restore: (raw: string) => string | undefined)
     let raw = m[1] !== undefined && /\d/.test(text.charAt(m.index + m[0].length)) ? short : m[0];
     let value = restore(raw);
     if ((value === undefined || value === raw) && raw !== short) value = restore(raw = short);
-    if (value === undefined || value === raw) { PLACEHOLDER_ANYWHERE.lastIndex = m.index + 1; continue; }
-    out += text.slice(done, m.index) + value;
+    if (value === undefined || value === raw) { ANY_PLACEHOLDER.lastIndex = m.index + 1; continue; }
+    out += text.slice(done, m.index) + mask(value, raw, m.index);
     done = m.index + raw.length;
-    PLACEHOLDER_ANYWHERE.lastIndex = done;
+    moved.push({ from: out.length, by: done - out.length });
+    ANY_PLACEHOLDER.lastIndex = done;
   }
-  return out + text.slice(done);
+  return { text: out + text.slice(done), moved };
 }
 
 /** Fragt den Rückweg; „Aus“ läuft dabei wie „Verlangt“. */
@@ -254,26 +260,44 @@ function askBack(deps: SyncDeps, col: CollectionConfig | undefined, text: string
 
 /** Setzt die Platzhalter EINES Textes zurück (ein Feldwert, eine Adresse; nicht der Rohtext, dafür `revealRaw`). Bleibt einer unauflösbar, ist das Ergebnis `ok: false`.
  *  Gilt in jeder Stellung, auch in „Aus“: eine Notiz kann aus einer früheren Stellung Platzhalter tragen (Neuaufbau übersprungen, Stellung gewechselt). Die Rücknahme läuft dann wie in „Verlangt“.
- *  Ohne Sammlung (Einladung eines verwaisten Ziels) gilt „Aus“. */
-export function revealText(deps: SyncDeps, col: CollectionConfig | undefined, text: string): Released {
+ *  Ohne Sammlung (Einladung eines verwaisten Ziels) gilt „Aus“. `mask` maskiert jeden eingesetzten Wert, wenn der Text ein Stück Rohtext ist. */
+export function revealText(deps: SyncDeps, col: CollectionConfig | undefined, text: string, mask?: InsertMask): Released {
   const restore = (t: string): string | undefined => { const r = askBack(deps, col, t); return r?.kind === "release" ? r.text : undefined; };
-  const free = revealGlued(text, restore);
-  if (findPlaceholders(free).length === 0) return { ok: true, text: free };
-  const out = restore(free);
-  return out === undefined ? { ok: false } : { ok: true, text: out };
+  const insert: InsertMask = mask ?? ((v) => v);
+  const { text: free, moved } = revealGlued(text, restore, insert);
+  const found = findPlaceholders(free);
+  if (found.length === 0) return { ok: true, text: free };
+  const whole = restore(free);
+  if (whole === undefined) return { ok: false };
+  const separators = (t: string): string => t.replace(/[^\\,;]/g, "");
+  // Kommt kein Trennzeichen dazu und steht an keinem Platzhalter ein Zeichen, das ein Wert selbst mitbringen kann (`#Muster`), gibt es nichts zu maskieren.
+  if (separators(whole) === separators(free) && (mask === undefined || !found.some((p) => EDGE.test(free.charAt(p.start - 1)) || EDGE.test(free.charAt(p.end))))) return { ok: true, text: whole };
+  let out = "";
+  let done = 0;
+  let shift = 0;
+  let next = 0;
+  for (const p of found) {
+    const value = restore(p.raw);
+    if (value === undefined) return { ok: false };
+    for (let m = moved[next]; m !== undefined && m.from <= p.start; m = moved[++next]) shift = m.by;
+    out += free.slice(done, p.start) + insert(value, p.raw, p.start + shift);
+    done = p.start + p.raw.length;
+  }
+  return { ok: true, text: out + free.slice(done) };
 }
 
 /** Wie `revealText` für den Rohtext eines Objekts. Gelesen wird entfaltet, je Parameter und Wert, mit echten Umbrüchen: eine Faltung mitten im Platzhalter und das `n` von `\n` davor verdeckten ihn sonst, und ein
- *  Name mit Komma oder Doppelpunkt stünde ohne Anführungszeichen im Parameter. Ohne Platzhalter kommt der Text zurück, wie er war. */
-export function revealRaw(deps: SyncDeps, col: CollectionConfig | undefined, raw: string): Released {
+ *  Name mit Komma oder Doppelpunkt stünde ohne Anführungszeichen im Parameter. Ohne Platzhalter kommt der Text zurück, wie er war. `stored`: der gespeicherte Rohtext, aus dem `raw` entstand; eine Zeile,
+ *  die dort schon so steht, bekommt ihren Wert wörtlich zurück, eine von einem Befehl geschriebene maskiert. Ohne Angabe ist `raw` selbst der gespeicherte. */
+export function revealRaw(deps: SyncDeps, col: CollectionConfig | undefined, raw: string, stored = raw): Released {
   const flat = unfoldLines(raw);
-  const lines = mapRawValues(flat, (value) => { const r = revealText(deps, col, value); return r.ok ? r.text : undefined; });
+  const lines = mapRawValues(flat, (value, mask) => { const r = revealText(deps, col, value, mask); return r.ok ? r.text : undefined; }, unfoldLines(stored));
   if (lines === undefined) return { ok: false };
   const text = unshapeAdr(lines);
   return { ok: true, text: text === flat ? raw : foldLines(text) };
 }
 
-const LOOKALIKE = `(?:person|organisation|${FIELD_WORD})_(${ID})`;
+const LOOKALIKE = `(?:person|organisation|${PLACEHOLDER_FIELD_WORD})_(${PLACEHOLDER_ID})`;
 const GLUED = new RegExp(`([\\p{L}\\p{N}_])(?=${LOOKALIKE})`, "giu");
 /** Jede Stelle, auch überlappend: `address` besteht selbst aus Zeichen einer Kennung. */
 const ANYWHERE = new RegExp(`(?=(${LOOKALIKE}))`, "giu");
@@ -304,17 +328,18 @@ export function releaseForServer(deps: SyncDeps, col: CollectionConfig | undefin
   return r.ok && !looksReplaced(deps, col, r.text) ? r : { ok: false };
 }
 
-/** `releaseForServer` für den Rohtext eines Objekts. */
-export function releaseRawForServer(deps: SyncDeps, col: CollectionConfig | undefined, raw: string): Released {
+/** `releaseForServer` für den Rohtext eines Objekts. `stored`: siehe `revealRaw`; ohne Angabe gilt jede Zeile als neu geschrieben. */
+export function releaseRawForServer(deps: SyncDeps, col: CollectionConfig | undefined, raw: string, stored = ""): Released {
   if (bytesDamaged(raw)) return { ok: false }; // das Foto käme mit anderen Bytes an; der nächste Abgleich holt es neu (`healBytes`)
-  const r = revealRaw(deps, col, raw);
+  // Auch eine Zeile, die nur `ical.js` in anderer Schreibweise zurückgab, hat niemand geschrieben: ihr Wert kommt wörtlich zurück, sonst würde aus zwei Einträgen einer Liste einer.
+  const r = revealRaw(deps, col, raw, stored === "" ? "" : `${stored}\n${rewrittenRaw(stored, REWRITE)}`);
   return r.ok && !looksReplaced(deps, col, openBreaks(unfoldLines(r.text))) ? r : { ok: false };
 }
 
 /** Der Plan, wie die Einladung ihn hinausschickt: Text UND Empfänger zurückgesetzt. `undefined`: etwas bleibt Platzhalter, dann geht nichts hinaus. */
 export function releaseInvite(deps: SyncDeps, col: CollectionConfig | undefined, plan: CommandPlan): CommandPlan | undefined {
   if (!plan.invite) return undefined;
-  const raw = releaseRawForServer(deps, col, plan.newRaw);
+  const raw = releaseRawForServer(deps, col, plan.newRaw, plan.fromRaw);
   if (!raw.ok) return undefined;
   const attendees: string[] = [];
   for (const address of plan.invite.attendees) {
@@ -351,7 +376,7 @@ async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings
 
   const putOpts = plan.createsNew ? { ifNoneMatch: true as const } : { ifMatch: plan.etag ?? "" };
   const col = settings.collections.find((c) => sourceOf(c) === plan.target.source);
-  const released = releaseRawForServer(deps, col, plan.newRaw);
+  const released = releaseRawForServer(deps, col, plan.newRaw, plan.fromRaw);
   if (!released.ok) return { ok: false, conflict: false, error: "placeholder-unresolved" };
   let res;
   try {

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.169.0, src/obsidian/pick-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.1, src/obsidian/pick-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Lets the user pick a file in Obsidian's own fuzzy dialog (`FuzzySuggestModal`, the quick switcher's control: no own frontend, UI-STANDARD
  *  §1) behind a promise: the picked file, or `null` when the user closes the dialog (Escape, click outside). Sister of `promptText`.
  *
@@ -90,6 +90,7 @@ interface PickCore<T> {
   emptyText?: string;
   query?: string;
   instructions?: { command: string; purpose: string }[];
+  signal?: AbortSignal;
 }
 
 /** The two-line row of the quick switcher (`mod-complex`): no CSS of our own. */
@@ -174,8 +175,13 @@ class SearchModal<T> extends SuggestModal<T> {
 }
 
 function openPick<T>(app: App, core: PickCore<T>): Promise<T | null> {
+  const { signal } = core;
+  if (signal?.aborted === true) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const modal = core.search ? new SearchModal(app, core, resolve) : new PickModal(app, core, resolve);
+    const abort = (): void => { modal.close(); };
+    const done = (item: T | null): void => { signal?.removeEventListener("abort", abort); resolve(item); };
+    const modal = core.search ? new SearchModal(app, core, done) : new PickModal(app, core, done);
+    signal?.addEventListener("abort", abort);
     modal.open();
   });
 }
@@ -197,6 +203,8 @@ export interface PickItemOptions<T> {
   /** Seeds the search field. */
   query?: string;
   instructions?: { command: string; purpose: string }[];
+  /** Aborting closes the open dialog and counts as `null` (as in `confirmAction` and `askChoice`): a plugin passes the signal it aborts in `onunload`. */
+  signal?: AbortSignal;
 }
 
 /** Lets the user pick one of any list behind a promise: the item, or `null` when the dialog is closed (Escape, click outside). The sibling
@@ -211,10 +219,10 @@ export interface PickItemOptions<T> {
  *  - **Cancel after a tick, a microtask or at once:** one behaviour (`setTimeout 0`); "at once" was the bug. */
 export function pickItem<T>(app: App, options: PickItemOptions<T>): Promise<T | null> {
   const { items } = options;
-  const { itemText, detail, renderItem, placeholder, emptyText, query, instructions } = options;
+  const { itemText, detail, renderItem, placeholder, emptyText, query, instructions, signal } = options;
   const core: PickCore<T> = typeof items === "function"
-    ? { items: () => [], search: items, itemText, detail, renderItem, placeholder, emptyText, query, instructions }
-    : { items: () => [...items], itemText, detail, renderItem, placeholder, emptyText, query, instructions };
+    ? { items: () => [], search: items, itemText, detail, renderItem, placeholder, emptyText, query, instructions, signal }
+    : { items: () => [...items], itemText, detail, renderItem, placeholder, emptyText, query, instructions, signal };
   return openPick(app, core);
 }
 
