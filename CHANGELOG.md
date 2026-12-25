@@ -43,6 +43,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - The file name of an existing note does not change. If it was made from a clear name, rename the note yourself.
 - The note of a past event outside the sync range that already carries a clear name keeps it, also after a rebuild. To replace it, raise **Days back** so that the range covers the event, and sync by hand after something has changed in that calendar.
 - A company whose name differs from the name of the contact stays in clear text, because nothing marks it as a person.
+- A link you set yourself to a person in the attendees is replaced by the link to the contact note when the server invites the same person later, and the sync does not say so.
+- If you added somebody to the attendees yourself and the server removes an attendee, that attendee stays in the note. The sync counts the note as edited by hand.
 
 ## [0.18.0] — 2026-12-25
 
