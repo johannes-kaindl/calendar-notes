@@ -36,6 +36,10 @@ get(ref: { uid: string; source?: string }): Promise<ApiEvent | ApiContact | null
 - **Pseudonymisierende Sammlungen** (Schalter „Pseudonymisieren“): `events()`, `contacts()` und `get()` liefern Klartext, solange der Pseudonymizer ihn auflöst, sonst `{ error: "placeholder-unresolved" }` (fehlt, gesperrt) statt einer Liste mit Platzhaltern oder Lücken. Die Werkzeuge von `executeTool()` (sie gehen an ein Modell) sowie das CLI liefern die gespeicherte Form mit Platzhaltern; `plan()` und `summary`/`diff` ebenso. Das Geburtsdatum (`bday`) geht bei diesen Sammlungen auf keinem Leseweg hinaus; `ApiPlan.newRaw` trägt den gespeicherten Rohtext samt Datum, weil `execute()` ihn zum Server schreibt.
 - **Deaktivierte Sammlungen werden übersprungen** (`events()`/`contacts()`/`get()`, Fix Review-Runde 3, Punkt M8): eine abgeschaltete Sammlung wird nicht mehr synchronisiert, ihr gespeicherter State kann veraltet sein — die Lese-API liefert also nur, was aus aktuell aktivierten Sammlungen stammt. Genauso lehnt `plan()` ein Ziel in einer deaktivierten Sammlung ab (`{ error: "collection-disabled" }`) — sowohl für ein bestehendes Objekt (`{ uid, source }`) als auch für ein neues (`{ new: true, collectionId }`). Genauso lehnt `plan()` ein Ziel in einer Sammlung mit Aufgaben-Profil ab (`{ error: "unsupported-kind" }`) — die Sammlung führt eine Objektsorte, für die es keine Kommandos gibt (Aufgaben).
 
+### `collections()` (ab 0.18.0, additiv zur API 1)
+
+`collections(): { collectionId, source, displayName, pseudonymize }[]` nennt die aktiven Kontakt-Sammlungen, auch leere. Ein neues Ziel darf zusätzlich `source` tragen (`{ new: true, collectionId, source }`), damit bei gleicher Kennung in zwei Konten die gemeinte Sammlung gewinnt. Ältere Versionen haben die Methode nicht: vor dem Aufruf prüfen.
+
 ## Kommandos / Tool-Calling
 
 ```ts
