@@ -4,7 +4,7 @@
 
 **Mirror CalDAV events and tasks and CardDAV contacts as notes in your vault — the server stays the source of truth, and every change back to it goes through an explicit command.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/calendar-notes?label=release)](https://github.com/johannes-kaindl/calendar-notes/releases) ![Obsidian](https://img.shields.io/badge/obsidian-1.15.1%2B%20·%20desktop%20%26%20mobile-7c3aed)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE) [![Docs: CC BY-SA 4.0](https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey.svg)](https://github.com/johannes-kaindl/calendar-notes/blob/main/LICENSE-DOCS) [![Release](https://img.shields.io/github/v/release/johannes-kaindl/calendar-notes?label=release)](https://github.com/johannes-kaindl/calendar-notes/releases) ![Obsidian](https://img.shields.io/badge/obsidian-1.16.2%2B%20·%20desktop%20%26%20mobile-7c3aed)
 
 <p align="center"><img src="https://raw.githubusercontent.com/johannes-kaindl/calendar-notes/main/docs/images/hero-clip.webp" width="800" alt="The sync preview lists five changes, Run now is clicked, five notes appear in the file list, and the note “Robin's birthday” opens with start, end and location."></p>
 
@@ -27,7 +27,7 @@ Calendars, tasks and contacts usually live on a server you never see from inside
 
 ## Requirements
 
-- **Obsidian 1.15.1 or newer**, desktop or mobile (`isDesktopOnly` is not set).
+- **Obsidian 1.16.2 or newer**, desktop or mobile (`isDesktopOnly` is not set).
 - **A CalDAV/CardDAV server reachable over HTTPS** with Basic Auth — mailbox.org or Nextcloud are the intended targets; the plugin has been tested end-to-end against [Radicale](https://radicale.org) and follows the same standards (RFC 4791/6352/6578) those two servers implement, but neither has been verified live yet. Report a mismatch as an issue.
 - **A server without HTTPS in your home network** works only after you turn on **Allow unencrypted on the home network** for that account (off by default). Without it the password is sent over http only to this computer.
 - Nothing else. There is no telemetry and no third-party service beyond the DAV server and, optionally, a mail plugin you register yourself.
@@ -174,7 +174,7 @@ Other plugins can read events/contacts, get the plugin's commands as LLM tool de
 
 ## Command line
 
-The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.15.1 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. **All of them only read:** what the last sync stored, or what creating an item would send. None talks to a server, writes a note or changes a setting. Syncing, matching, the task sync and every change on the server stay in the app.
+The plugin adds commands to Obsidian's command line interface (it has to be switched on in Obsidian's general settings; the interface exists since Obsidian 1.12.2, and this plugin needs 1.16.2 anyway). They run as `obsidian <command>`, work against the running desktop app and answer in English. **All of them only read:** what the last sync stored, or what creating an item would send. None talks to a server, writes a note or changes a setting. Syncing, matching, the task sync and every change on the server stay in the app.
 
 | Command | Parameters | What it does |
 |---|---|---|

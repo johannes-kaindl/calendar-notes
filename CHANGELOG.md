@@ -4,8 +4,37 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Plugin API: `collections()` lists the active address books, also empty ones. A new contact can name its `source`, so the right address book is used when two accounts have one with the same ID.
+
 ### Fixed
 
+- In a collection with pseudonymizing on, changing an event or contact could send a placeholder (`Person_…_Mail`) to the server or into an invitation instead of the real value. It happened when the value stood right after a line break in the description or note, or when the line folding of the calendar format cut the placeholder in two. Both are put back now.
+- Before anything is sent, the text is checked once more. If a placeholder is left that cannot be put back, for example one of a forgotten person, nothing is sent and a message says so. A known placeholder with something stuck to it (`Person_…s`) is put back too; before, it could be sent as it was.
+- A name, phone number or address right after a line break, and attendees behind an open code block or a single backtick in the title, stayed in plain text in the stored copy of the event (the note itself was replaced). New and changed objects are stored replaced; for the ones already stored, rebuild the collection. Two rare cases are left (see Known limits).
+- With pseudonymizing on, **Remove attendee** removed nobody and still reported success, **Add attendee** could enter a person twice, and answering an invitation failed. All three work now. Removing an address that is not an attendee is reported as an error, also without pseudonymizing.
+- With pseudonymizing on, all-day events and contacts with a birthday could not be changed, and changing a series that ends on a plain date sent a broken end date to the server. Both are fixed, and stored copies are repaired by the next sync. An end date that already arrived broken has to be corrected at the provider.
+- With pseudonymizing on, an event no longer waits for a decision that would change nothing, such as a known name split over two lines after "Dear Anna".
+- With pseudonymizing on, the photo of a contact could arrive damaged at the provider after a change to that contact. Photos and attachments are no longer pseudonymized. A photo that already arrived damaged has to be set again at the provider.
+- With pseudonymizing on, a name containing a comma or colon could arrive without its quotation marks, so that the server could no longer read the address.
+- If you had pseudonymizing on, search your calendar and address book at the provider for `Person_`, `Organisation_`, `Mail_`, `Telefon_`/`Phone_`, `Adresse_`/`Address_`, `IBAN_` and `Nummer_`/`Number_`. A sync alone does not repair such an event or contact: change it once more from Obsidian and send it, then the value is put back. This only works while Pseudonymizer still knows the placeholder, so do not use **Forget person** and do not delete its table (the `.pseudo` files in your vault) until everything is corrected. Also look at repeating events whose end date looks broken (`UNTIL=Telefon_…`): such an end date has to be corrected at the provider.
+- **Rebuild a collection from the server…** now also notices items that were deleted on the server. Before, their notes stayed in the vault for good.
+- An event that drops out of the sync range is archived. Before, with pseudonymizing on, the note of an all-day event went to the trash.
+- A note is moved to the trash only after the server has confirmed that the entry is gone. Before, an incomplete answer from the server was enough. If the server gives no clear answer, the note stays, the sync says how many entries are unsettled, and the next sync asks again.
+- A field that only your note has, or that you changed by hand, is no longer removed when the entry changes on the server.
+- A task field that is removed on the server, for example the due date, is now removed from the note too, unless you changed it there. Before, the old value stayed.
+- A note whose properties cannot be read, for example because of an open quotation mark, is left alone and reported. Before, a change on the server could create a second note.
+- When you send hand edits or a new task to the server, a notice names the fields that cannot be sent (**Not written to the server: …**), and sending no longer overwrites them in the note. Before, they were skipped without a word.
+- The list of hand edits in the preview, and the number shown after a sync, now also include a value of yours that is replaced because the server got this field for the first time.
+- Links you set yourself are also kept when they are written without quotes in the properties, or, in a field with a single value, when they differ from the server's text only in upper and lower case.
+- Settings that cannot be read when Obsidian starts, for example a damaged or half-written `data.json`, are no longer overwritten with defaults during startup. The file is only replaced when you change a setting yourself.
+- On the desktop, a sync with many requests is faster: the certificates of the operating system are read once instead of for every request.
+- On a phone, long dialog titles no longer run under the close button, and the description next to **Password** keeps a readable width.
+- A change on the server that could not be written because the marked block of a note was damaged now arrives after you repair the note. Before, it could stay missing until the entry changed again.
+- A note in which you emptied a mirrored field is marked as deleted instead of being moved to the trash when its entry is gone from the server.
+- A task you create on the server from a note now also gets its category when `tags` holds a single value instead of a list.
+- If a settings file from a version before 0.14.0 arrives from another device while Obsidian is open, an account keeps using the password of this device, and a notice appears if the file names a keychain entry with a different one. Before, it switched to that entry, which could hold an old password or none. If Obsidian is closed when such a file arrives, or soon after, you may still have to enter the password again.
 - A first sync on a device without a stored sync state no longer overwrites or empties filled fields of existing notes.
 - Links you set yourself in mirrored fields stay links when the server sends the same text.
 - **Write hand edits to the server** no longer deletes all categories of a task when `tags` holds a single value.
