@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.171.1"
+      "ref": "0.171.2"
     },
     "code-kit": {
-      "ref": "0.148.2"
+      "ref": "0.149.2"
     }
   },
   "targets": [
@@ -73,7 +73,11 @@
         "fnv1a",
         "decode-entities",
         "fences",
-        "quiet-text"
+        "quiet-text",
+        "kept-lines",
+        "kept-spelling",
+        "word-diff",
+        "safe-markdown"
       ]
     },
     {
@@ -119,7 +123,10 @@
         "marked-path",
         "quiet-code",
         "quiet-fields",
-        "quiet-marks"
+        "quiet-marks",
+        "quiet-note",
+        "quiet-places",
+        "server-zone"
       ],
       "rewrite": [
         [
@@ -173,7 +180,8 @@
         "snapshot-private",
         "device-store",
         "account-secrets",
-        "settings-file-notices"
+        "settings-file-notices",
+        "foreign-note"
       ],
       "rewrite": [
         [

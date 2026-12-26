@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.2, src/ts/pure/decode-entities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/pure/decode-entities.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Turns character references (`&amp;`, `&#228;`, `&#xE4;`) back into characters, read as **XML** or as a **browser** reads HTML.
  *
  *  Origin: four decoders for one job: svg-studio `src/core/elements.ts` (XML), health-vitals `src/core/xml-tokenizer.ts` (five names, no numeric

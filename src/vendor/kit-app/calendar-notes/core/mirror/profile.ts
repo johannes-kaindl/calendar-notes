@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeVaultDir } from "../../../../kit/vault-path";
 export type ProfileKind = "contact" | "event" | "todo";
 export type FmScalar = string | number | boolean;
@@ -105,8 +105,15 @@ export function identityKeys(p: MappingProfile): string[] {
   return [p.uidField, p.sourceField, p.etagField, p.stateField, p.recurrenceIdField];
 }
 
-/** Die Felder einer Notiz, deren Wert vom Server kommt. Was nur `onCreate` setzt, gehört nicht dazu: das hat die Person selbst eingetragen. */
-export function serverKeys(p: MappingProfile): string[] {
+/** Das Profil einer aufgelösten Serie: ohne eigene Angabe steht der Link zur Serie im Feld `series` (`series: null` schaltet ihn ab). */
+export function seriesProfile(p: MappingProfile): MappingProfile {
+  return Object.hasOwn(p.fields, "series") || Object.values(p.fields).includes("series") ? p : { ...p, fields: { ...p.fields, series: "series" } };
+}
+
+/** Die Felder einer Notiz, deren Wert vom Server kommt. Was nur `onCreate` setzt, gehört nicht dazu: das hat die Person selbst eingetragen.
+ *  `fields` sind die Felder der Notiz: Ist sie ein einzelnes Vorkommen, trägt der Link zur Serie den Titel vom Server, auch wenn das Profil dieses Feld nicht nennt. */
+export function serverKeys(profile: MappingProfile, fields?: Record<string, unknown>): string[] {
+  const p = profile.kind === "event" && fields?.[profile.recurrenceIdField] ? seriesProfile(profile) : profile;
   return [...identityKeys(p), ...Object.values(p.fields).filter((k): k is string => typeof k === "string" && k !== "")];
 }
 

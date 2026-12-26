@@ -1,14 +1,15 @@
-// vendored from code-kit@0.148.2, src/ts/pure/vcard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/pure/vcard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Reading, changing and creating vCards (3.0 and 4.0).
  *
- *  `createVcard(ICAL)` returns the functions; the library is injected (see `ical-lib`). A mutation keeps what it does not touch
- *  (unknown properties, the version) and sets `REV`.
+ *  `createVcard(ICAL)` returns the functions; the library is injected (see `ical-lib`). A mutation keeps what it does not touch, down to
+ *  the spelling of the line (`kept-spelling`), and sets `REV`. Of several companies, titles or notes it changes the first, the one that is read.
  *
  *  Origin: obsidian-kit `apps/calendar-notes/core/vcard/{contact,mutate}.ts` (Welle 48). Pure, no I/O. */
 import {
   addProperty, addValue, IcalError, lineValue, newComponent, newProperty, parseRoot, readable, removeOne, setTextValue, textValue,
   type IcalComponent, type IcalLib, type IcalProperty,
 } from "./ical-lib";
+import { keepSpelling } from "./kept-spelling";
 
 export interface Typed { value: string; types: string[]; pref: boolean }
 export interface PostalAddress { types: string[]; street?: string; city?: string; zip?: string; region?: string; country?: string; pobox?: string; ext?: string; pref: boolean }
@@ -280,6 +281,28 @@ export function createVcard(lib: IcalLib) {
     if (p) removeOne(root, p);
   }
 
+  /** Changes the first property of that name, the one {@link read} takes; further ones are other values, not its old ones. */
+  function setFirstText(root: IcalComponent, name: "title" | "note", value: string | null): void {
+    const [first, ...rest] = root.getAllProperties(name);
+    if (rest.length === 0 || first === undefined) { setTextValue(root, name, value); return; }
+    const text = textValue(value ?? "");
+    if (text === "") { removeOne(root, first); return; }
+    if (asText(first.getFirstValue()) === text) return;
+    for (const param of ["altrep", "encoding", "charset"]) first.removeParameter(param);
+    first.setValue(text);
+  }
+
+  /** The company the card is read with; its group and its other parameters stay. */
+  function setOrg(root: IcalComponent, org: string[] | null): void {
+    const first = root.getFirstProperty("org");
+    if (!org || org.length === 0) {
+      if (first) removeOne(root, first);
+    } else if (first) {
+      first.removeParameter("sort-as");
+      first.setValue(org.map(textValue));
+    } else structured(root, "org", org);
+  }
+
   /** A structured value (N, ORG): one property whose single value is the list of its parts. */
   function structured(root: IcalComponent, name: "n" | "org", parts: string[]): void {
     const p = newProperty(lib, name, root);
@@ -297,7 +320,7 @@ export function createVcard(lib: IcalLib) {
       return readable("notVcard", () => read(root));
     },
 
-    /** The card as a mutation writes it back, with nothing changed: the library spells some lines anew (`\N`, `\;`, the case of a name). */
+    /** The card as the library writes it back, with nothing changed: it spells some lines anew (`\N`, `\;`, the case of a name). A mutation keeps the lines it does not touch as they are. */
     rewriteContact: (vcf: string): string => readable("notVcard", () => card(vcf).toString()),
 
     applyContactMutation: (vcf: string, m: ContactMutation, opts: { now: Date } = { now: new Date() }): string => readable("notVcard", () => {
@@ -309,12 +332,9 @@ export function createVcard(lib: IcalLib) {
           root.removeAllProperties("n");
           structured(root, "n", nameParts(m.n));
           break;
-        case "org":
-          root.removeAllProperties("org");
-          if (m.org && m.org.length > 0) structured(root, "org", m.org);
-          break;
-        case "title": setTextValue(root, "title", m.title); break;
-        case "note": setTextValue(root, "note", m.note); break;
+        case "org": setOrg(root, m.org); break;
+        case "title": setFirstText(root, "title", m.title); break;
+        case "note": setFirstText(root, "note", m.note); break;
         // `ical.js` writes the compact form itself; removing the hyphens here turned `--04-15` (no year) into the year 415.
         case "bday": setOrRemove(root, "bday", m.bday === null ? null : lineValue(m.bday, "bday")); break;
         case "setEmail": upsertTyped(root, "email", m.index, m.value, m.types, version); break;
@@ -323,7 +343,7 @@ export function createVcard(lib: IcalLib) {
         case "removeTel": removeTyped(root, "tel", m.index); break;
       }
       setOrRemove(root, "rev", revNow(opts.now, version));
-      return root.toString();
+      return keepSpelling(versionFirst(vcf), root.toString(), (text) => card(text).toString());
     }),
 
     newContactVcf: (c: NewContact, opts: { now: Date; version?: "3.0" | "4.0" }): string => {

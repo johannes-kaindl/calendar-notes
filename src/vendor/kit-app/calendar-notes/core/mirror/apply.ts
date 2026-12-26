@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
@@ -11,7 +11,7 @@ import { renderTodoBlock, todoInWindow, todoValues } from "./todo-values";
 import { noteBasename, notePath } from "./filename";
 import { firstFreeName } from "../../../../code-kit/filename-policy";
 import { planUpsert, planRemoval, planArchive, type ExistingNote, type NotePlan } from "./plan";
-import { fmKeyFor, type MappingProfile, type ProfileKind } from "./profile";
+import { fmKeyFor, seriesProfile, type MappingProfile, type ProfileKind } from "./profile";
 import { DAY, type Window } from "./window";
 import { upsertObject, removeObject, withSnapshot, type CollectionState, type RunInfo } from "../state/collection-state";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
@@ -100,11 +100,6 @@ interface Item {
 
 /** Zeitpunkt einer Wiederholungs-Kennung, auf den Tag genau genug für die Frage „im Zeitraum?“ (eine Zonenzeit wird wie UTC gelesen). */
 const instant = (iso: string): number => Date.parse(iso.length === 10 ? `${iso}T00:00:00Z` : iso.endsWith("Z") ? iso : `${iso}Z`);
-
-/** Das Profil einer aufgelösten Serie: ohne eigene Angabe steht der Link zur Serie im Feld `series` (`series: null` schaltet ihn ab). */
-function seriesProfile(p: MappingProfile): MappingProfile {
-  return Object.hasOwn(p.fields, "series") || Object.values(p.fields).includes("series") ? p : { ...p, fields: { ...p.fields, series: "series" } };
-}
 
 function withoutNote(state: CollectionState, hp: string, rid: string): CollectionState {
   const obj = state.objects[hp];

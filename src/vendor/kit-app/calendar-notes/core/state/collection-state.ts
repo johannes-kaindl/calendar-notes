@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncSnapshot } from "../dav/sync";
 import type { FmVal } from "../mirror/profile";
 
@@ -42,7 +42,7 @@ export interface CollectionState {
   filterKey?: string;
   /** Objekte (href-Pfad), deren Neuaufbau am Schreiben gescheitert ist: der nächste Lauf holt sie nach und verschont dabei wie der Neuaufbau. */
   rebuildOpen?: string[];
-  /** Mit welcher Fassung des Schutzes die vorhandenen Notizen durchgesehen sind (`QUIET_AS`, `quietZone`). */
+  /** Mit welcher Fassung des Schutzes die vorhandenen Notizen durchgesehen sind (`QUIET_AS`, `quietNotes`). */
   quietAs?: number;
   /** Zeitraum, für den die Serien zuletzt aufgelöst wurden (nur mit „Notiz je Vorkommen“). */
   expandKey?: string;

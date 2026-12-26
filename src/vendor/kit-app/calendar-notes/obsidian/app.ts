@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItemsRevealed, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { revealText } from "../core/sync/execute";

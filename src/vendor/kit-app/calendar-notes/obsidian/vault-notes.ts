@@ -1,14 +1,14 @@
-// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { TFile, getFrontMatterInfo, parseYaml, stringifyYaml, type App } from "obsidian";
 import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
 import { serverKeys, type MappingProfile } from "../core/mirror/profile";
 import type { PlanExecutor } from "../core/sync/types";
 import { MARKERS, mergeBody } from "../core/mirror/body";
+import { serverZone } from "../../../kit/server-zone";
 import { joinVaultPath, vaultDirname } from "../../../kit/vault-path";
 import { ensureVaultFolder } from "../../../kit-obsidian/vault-folder";
 import { locateFrontmatter } from "../../../kit/frontmatter";
-import { quietZone } from "../../../kit/quiet-fields";
 import { quietHead, quietValue, unquietValue } from "../../../kit/quiet-marks";
 import { createExclusive } from "../../../kit-obsidian/path-reservation";
 
@@ -201,10 +201,10 @@ function assertUnchanged(fm: Record<string, unknown>, seen: Record<string, unkno
 
 /** Felder einer Notiz schreiben. Werte vom Server gehen schon in der geschützten Schreibweise hinein (`quietValue`). Obsidian schreibt dabei den ganzen Kopf neu, `quietHead` geht deshalb danach noch einmal darüber. */
 export async function writeFields(app: App, file: TFile, profile: MappingProfile, fn: (fm: Record<string, unknown>) => void): Promise<void> {
-  const foreign = serverKeys(profile);
-  let again = false;
+  let foreign: string[] = [], again = false;
   await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
     fn(fm);
+    foreign = serverKeys(profile, fm);
     for (const k of foreign) if (Object.hasOwn(fm, k)) fm[k] = quietValue(fm[k]);
     again = JSON.stringify(fm).includes("<%");
   });
@@ -215,9 +215,17 @@ export async function writeFields(app: App, file: TFile, profile: MappingProfile
  *  und nur diese Stellen. `false`, wenn eine Notiz nicht zu lesen oder zu schreiben war. */
 export async function quietNotes(app: App, profile: MappingProfile, statePaths: readonly string[]): Promise<boolean> {
   const own = app.vault.getMarkdownFiles().filter((f: TFile) => buildNoteIndex([{ path: f.path, frontmatter: noteFields(app, f) }], profile).size > 0).map((f) => f.path);
-  const quieted = (data: string): string => {
+  const quieted = (data: string, foreign: readonly string[]): string => {
     const from = getFrontMatterInfo(data).contentStart;
-    return quietHead(data.slice(0, from), serverKeys(profile), parseYaml) + quietZone(data.slice(from), MARKERS);
+    return quietHead(data.slice(0, from), foreign, parseYaml) + serverZone(data.slice(from), MARKERS);
+  };
+  /** Ohne Cache (gleich nach dem Start) aus dem Text. Ein Kopf, der nicht zu lesen ist, zählt als Vorkommen: lieber ein Zeichen zu viel als eines zu wenig. */
+  const foreignIn = (file: TFile, data: string): string[] => {
+    try {
+      return serverKeys(profile, noteFields(app, file) ?? (fieldsOf(data, file.path) as Record<string, unknown>));
+    } catch {
+      return serverKeys(profile, { [profile.recurrenceIdField]: file.path });
+    }
   };
   let done = true;
   for (const path of new Set([...own, ...statePaths])) {
@@ -225,7 +233,8 @@ export async function quietNotes(app: App, profile: MappingProfile, statePaths: 
     if (!file) continue;
     try {
       const data = await app.vault.cachedRead(file);
-      if (quieted(data) !== data) await app.vault.process(file, quieted);
+      const foreign = foreignIn(file, data);
+      if (quieted(data, foreign) !== data) await app.vault.process(file, (text) => quieted(text, foreign));
     } catch (e) {
       console.warn(`[calendar-notes] note could not be updated: ${path}`, e);
       done = false;
@@ -244,7 +253,8 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
           const at = await targetPath(app, plan.path);
           // In einem Zug, mit fertigem Kopf: eine Notiz ohne uid fände kein Lauf wieder.
           const text = quietHead(`---\n${stringifyYaml(plan.frontmatter)}---\n${plan.body}`, Object.keys(plan.written), parseYaml);
-          if (!(await createExclusive(app, at, text))) throw new Error(`Note already exists: ${at}`);
+          // Den Text vom Server hat `quietNotes` schon geschützt, Feld für Feld; was sonst noch darin steht, kommt aus dem Profil des Nutzers und bleibt.
+          if (!(await createExclusive(app, at, text, "own"))) throw new Error(`Note already exists: ${at}`);
           return;
         }
         case "update": {

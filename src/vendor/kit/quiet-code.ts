@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/pure/quiet-code.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/pure/quiet-code.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Fremder Text (Modell, Server, Dokument), der in einer Notiz steht und dort Text bleiben soll.
  *
  *  Code, dessen getrimmter Text mit `=` oder `$=` beginnt, und ein Zaun mit einer der Sprachen in `LANGUAGE` bekommen ein unsichtbares U+2060. `trim()` nimmt es
@@ -12,11 +12,11 @@
  *  Gilt für genau diese Anfänge und Sprachnamen. */
 import { decodeEntities } from "../code-kit/decode-entities";
 import { listAllFences } from "../code-kit/fences";
-import { quietMarks, unquietMarks } from "../code-kit/quiet-text";
+import { quietMarks, quietNewMarks, unquietMarks } from "../code-kit/quiet-text";
 import { escapeRegExp } from "../code-kit/regexp-escape";
 
 // Fließtext und sein Rückweg liegen in code-kit, damit `safe-markdown` und `markdown-table` sie dort selbst aufrufen. Für einen Feldwert ist `unquietValue` da (`quiet-marks`).
-export { quietMarks, unquietMarks };
+export { quietMarks, quietNewMarks, unquietMarks };
 
 const HOLD = "\u2060";
 /** `\s` und `trim()` meinen dieselben Zeichen (auch NBSP und BOM). U+0000 dazu: es kommt bis in den Codeblock, erst der HTML-Leser lässt es weg. */
@@ -122,7 +122,7 @@ function findQueries(text: string, at: Set<number>): void {
 }
 
 /** Ohne `=` (auch als Entity) und ohne eine der Sprachen gibt es nichts zu tun. */
-const MAY_MATTER = /[=&]|dataview|js-engine/i;
+const MAY_MATTER = /[=&]|dataview|js\\?-engine/i;
 
 interface Range { start: number; end: number }
 
@@ -488,7 +488,7 @@ function readBackticks(text: string, from: number, to: number): Part {
   const block = /[ \t>]*(?:(?:[-*+]|\d{1,9}[.)]|\[[^\]\n]{0,1000}\][-+:]?)[ \t]*)*<[a-z!/?]/iy;
   const startsBlock = (i: number): boolean => { block.lastIndex = i; return block.test(part); };
   let html = startsBlock(0);
-  /** Offene eckige Klammern und offene Auszeichnung (Zeichen und wie es begann; `""`, wenn mehrere offen sind). */
+  /** Offene eckige Klammern und offene Auszeichnung (Zeichen und wie es begann; `""`, wenn mehrere offen sind oder unklar ist, ob es eine ist). */
   let brackets = 0;
   const style = new Map<string, string>();
   const restart = (): void => { states = new Set([0]); lost = link = tag = math = false; brackets = 0; style.clear(); };
@@ -496,18 +496,43 @@ function readBackticks(text: string, from: number, to: number): Part {
   /** Bis hierher steht in der laufenden Adresse kein Backtick. */
   let urlClean = 0;
   const outside = (): void => { states.add(0); };
+  /** Die Läufe seit der Stelle, an der zuletzt sicher keine Spanne offen war. */
+  let since: number[] = [];
+  /** Eine Klammer oder Auszeichnung, die mitten in der Spanne endet, löst die Spanne auf: Läufe darin, die bis eben Text waren, können öffnen. */
+  const dissolve = (): void => {
+    if (states.size === 1 && states.has(0)) return;
+    for (const key of since) {
+      const run = out.get(key);
+      if (run) out.set(key, { ...run, role: "opens", sure: false });
+    }
+    since = [];
+    outside();
+  };
+  /** Hinter einer Klammer, die gleich wieder schließt: die Stelle von `]`. */
+  let paired = -1;
+  const escapedAt = (i: number): boolean => (/\\*$/.exec(part.slice(Math.max(0, i - 100), i))?.[0].length ?? 0) % 2 === 1;
+  /** Leerraum, Anfang oder ein Zeichen, hinter dem eine Auszeichnung sicher öffnet, wenn ihr kein Leerraum folgt. */
+  const clearBefore = (i: number): boolean => /^[\s("'„“«-]?$/.test(part.charAt(i - 1));
+  /** Schließt die Auszeichnung und kann nicht zugleich öffnen: dahinter Leerraum, oder ein Satzzeichen nach einem Buchstaben. */
+  const surelyCloses = (i: number, token: string): boolean => {
+    const before = part.slice(Math.max(0, i - 2), i);
+    if (!/\S$/.test(before) || before.endsWith(token.charAt(0)) || escapedAt(i)) return false;
+    return /^(?:\s|$)/.test(part.slice(i + token.length, i + token.length + 1)) || (/[\p{L}\p{N}]$/u.test(before) && /^[.,;:!?)]/.test(part.slice(i + token.length, i + token.length + 1)));
+  };
   const simple = (pattern: RegExp, i: number): boolean => { pattern.lastIndex = i; return pattern.test(part); };
   for (let m = re.exec(part); m !== null; m = re.exec(part)) {
     const token = m[0];
     const i = m.index;
     if (urlEnd >= 0 && i >= urlEnd) { outside(); urlEnd = -1; }
     const ticks = m[2];
+    if (states.size === 1 && states.has(0)) since = [];
     if (ticks !== undefined) {
       const start = i + (m[1] ?? "").length;
       const escaped = (m[1] ?? "").length % 2 === 1;
       const opening = ticks.length - (escaped ? 1 : 0);
       const role = states.has(0) && opening > 0 ? "opens" : states.has(0) || !states.has(ticks.length) ? "inside" : "closes";
-      out.set(from + start + ticks.length - 1, { start: from + start + (escaped && states.has(0) ? 1 : 0), end: from + start + ticks.length, role, sure: !html && urlEnd < 0 && role === "opens" && states.size === 1 && closesInLine(start + ticks.length, ticks.length) });
+      out.set(from + start + ticks.length - 1, { start: from + start + (escaped && states.has(0) ? 1 : 0), end: from + start + ticks.length, role, sure: !html && !lost && urlEnd < 0 && role === "opens" && states.size === 1 && closesInLine(start + ticks.length, ticks.length) });
+      since.push(from + start + ticks.length - 1);
       const next = new Set<number>();
       for (const s of states) if (s !== 0) next.add(s === ticks.length ? 0 : s);
       if (states.has(0)) {
@@ -527,29 +552,31 @@ function readBackticks(text: string, from: number, to: number): Part {
     else if (token === "|") { if (table) outside(); }
     else if (token === ")") { if (link) outside(); }
     else if (token === "]" || token === "](") {
-      if (brackets > 0 && states.size === 1 && states.has(0) && part.charAt(i - 1) !== "\\" && token === "]") brackets--;
-      else if (brackets > 0) outside();
+      if (i !== paired && brackets > 0) {
+        if (states.size === 1 && states.has(0) && part.charAt(i - 1) !== "\\" && token === "]" && part.slice(Math.max(0, i - 3), i) !== "[[]") brackets--;
+        else dissolve();
+      }
     }
     else if (token === ">") { if (tag || /--|\?|\]\]|<\/(?:pre|script|style|textarea)\s*$/i.test(part.slice(Math.max(0, i - 14), i))) outside(); }
     else if (/^[*_~=]/.test(token) && style.has(token.charAt(0))) {
-      if (states.size === 1 && states.has(0) && style.get(token.charAt(0)) === token && /^(?:\s|$)/.test(part.slice(i + token.length, i + token.length + 1))) style.delete(token.charAt(0));
+      if (states.size === 1 && states.has(0) && style.get(token.charAt(0)) === token && surelyCloses(i, token)) { style.delete(token.charAt(0)); continue; }
       // Ein einzelner `_` mitten im Wort (`a_b`) schließt nichts.
-      else if (token !== "_" || !/^[\p{L}\p{N}]/u.test(part.slice(i + 1, i + 3))) outside();
+      if (token !== "_" || !/[\p{L}\p{N}]$/u.test(part.slice(Math.max(0, i - 2), i)) || !/^[\p{L}\p{N}]/u.test(part.slice(i + 1, i + 3))) dissolve();
     }
-    // Eine Klammer oder Auszeichnung, die mitten in der Spanne endet, löst die Spanne auf.
     if (token === "<" && (html || states.has(0) || brackets > 0 || style.size > 0) && /^<(?:code|pre)(?![\w-])/i.test(part.slice(i, i + 6))) codeTags.push(from + i);
     if (!states.has(0)) continue;
     if (token === "](") { if (!simple(/\]\([^\s()`<>"'\\]*\)/y, i)) link = true; }
-    else if (token === "[") { if (!simple(/\[[^[\]`\n]*\]/y, i)) brackets++; }
+    else if (token === "[") { const pair = /\[[^[\]`\n]*\]/y; if (simple(pair, i)) paired = pair.lastIndex - 1; else brackets++; }
     else if (token === "<") { if (!simple(/<[a-z!/?][^<>`"'\n]*>/iy, i)) tag = true; }
     else if (token.startsWith("$")) math = true;
-    // Von `**` vor einem Leerraum kann noch das erste Zeichen allein öffnen.
-    else if (/^(?:\*\*|__)/.test(token) && !/^\S/.test(part.slice(i + token.length, i + token.length + 1))) style.set(token.charAt(0), "");
+    // Ob das Zeichen hier öffnet, ist nicht sicher: es zählt als offen.
+    else if (/^[*_]/.test(token) && !/^\S/.test(part.slice(i + token.length, i + token.length + 1))) style.set(token.charAt(0), "");
     else if (/^[*_~=]/.test(token) && /^\S/.test(part.slice(i + token.length, i + token.length + 1))) {
-      const pair = /(?=(\*+|_+|~~|==))\1[^`\n*_~=<]+\1/y;
+      // Ein Paar ohne alles, was selbst etwas öffnet, und mit klaren Rändern: sonst liest Obsidian eines der beiden Zeichen vielleicht als Text.
+      const pair = /(?=(\*+|_+|~~|==))\1(?:(?!:\/\/|www\.)[^`\n*_~=<\\$[\]|])*[^\s`*_~=<\\$[\]|]\1(?=[\s.,;:!?)"'“”»-]|$)/iy;
       pair.lastIndex = i;
-      if (pair.test(part)) re.lastIndex = pair.lastIndex;
-      else style.set(token.charAt(0), style.has(token.charAt(0)) ? "" : token);
+      if (clearBefore(i) && pair.test(part)) re.lastIndex = pair.lastIndex;
+      else style.set(token.charAt(0), style.has(token.charAt(0)) || !clearBefore(i) ? "" : token);
     }
     else if (urlEnd < 0 && i >= urlClean && (token === "://" || token.toLowerCase() === "www.")) {
       const word = /[^\s`<]*(`[^\s<]*)?/y;
@@ -695,44 +722,4 @@ function quietCodeTags(text: string, from: number, to: number, plain: Plain, ope
       at.add(plain.raw(e));
     }
   }
-}
-
-// ---- `<%` ----------------------------------------------------------------------------------------------------------
-
-const MARK = "<%";
-
-/** So viele Zeichen werden mindestens verglichen, bei langem Text das Vierfache seiner Länge. Danach gilt keine Stelle mehr als eigene: Teilen sich viele Marken ein Ende, wüchse die Arbeit sonst mit dem Quadrat der Länge. */
-const MIN_BUDGET = 1_000_000;
-
-/** Die Stellen, an denen `quietMarks` das Zeichen einsetzt, je mit ihrem Wortlaut: bis zum nächsten `%>`, ohne Ende bis zum Schluss. Was erst beim Zeichnen entsteht, endet auch an `%&gt;`. */
-function markedParts(text: string): { at: number; wording: string }[] {
-  const quiet = quietMarks(text);
-  if (quiet === text) return [];
-  const ends = (re: RegExp): number[] => [...text.matchAll(re)].map((m) => m.index);
-  const raw = ends(/%>/g), drawn = ends(/%(?:>|&gt;?|&#0*62;?|&#x0*3e;?)/gi);
-  const next = (list: number[], from: { i: number }, at: number): number => { while (from.i < list.length && (list[from.i] ?? 0) <= at) from.i++; return list[from.i] ?? text.length; };
-  let budget = Math.max(MIN_BUDGET, 4 * text.length);
-  const r = { i: 0 }, d = { i: 0 }, out: { at: number; wording: string }[] = [];
-  for (let at = 0, added = 0; at < text.length; at++) {
-    if (quiet[at + added] === text[at]) continue;
-    added++;
-    const open = text.startsWith(MARK, at - 1);
-    const end = open ? next(raw, r, at) : next(drawn, d, at);
-    budget -= end - at;
-    out.push({ at, wording: budget < 0 ? "" : `${open ? "<" : "&"}${text.slice(at, end + 2).replaceAll("\r\n", "\n")}` });
-  }
-  return out;
-}
-
-/** Wie {@link quietMarks} für einen Text, der `before` ersetzt: Eine Stelle, die im ganzen Wortlaut schon in `before` steht, gehört dem Nutzer und bleibt. CRLF und LF gelten als gleich. `quietNewMarks(x, x)` ist `x`, solange das Budget (`MIN_BUDGET`) reicht. */
-export function quietNewMarks(text: string, before: string): string {
-  const own = new Set(markedParts(before).map((p) => p.wording));
-  own.delete("");
-  let out = "", from = 0;
-  for (const { at, wording } of markedParts(text)) {
-    if (own.has(wording)) continue;
-    out += `${text.slice(from, at)}\u2060`;
-    from = at;
-  }
-  return out + text.slice(from);
 }

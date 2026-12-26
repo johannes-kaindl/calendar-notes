@@ -1,6 +1,7 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/path-reservation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/path-reservation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizePath, type App, type TFile } from "obsidian";
 import { errorMessage } from "../code-kit/error-message";
+import { newNoteText, type NoteOrigin } from "./foreign-note";
 
 /** Pfad-Reservierung gegen gleichzeitiges Anlegen (seit Welle 38, B2; aus `createNote`, K3, herausgezogen).
  *  Anlass: Obsidians `vault.create` und `createBinary` werfen bei zwei gleichzeitigen Aufrufen mit demselben Pfad nicht; beide melden Erfolg, der zweite überschreibt den ersten (gemessen 1.15,
@@ -56,11 +57,12 @@ export async function acquirePaths(app: App, paths: readonly string[]): Promise<
  *  `null` heißt belegt oder gerade von einem anderen Aufruf reserviert; dann ist nichts geschrieben. Andere Fehler werfen.
  *  Versteckte Pfade (ein Abschnitt mit `.` am Anfang) werfen vor dem Schreiben: der Vault indiziert sie nicht, `create` schriebe und lieferte nichts zurück. Den Elternordner legt der Aufrufer an.
  *  Belegt heißt: der Vault kennt den Pfad oder der Adapter meldet ihn (auch eine nicht gelistete Datei und, ohne Groß-/Kleinschreibung des Dateisystems, eine andere Schreibweise).
+ *  Text in einer Notiz (`.md`) geht durch `newNoteText`: `origin` sagt, woher er stammt (`foreign-note`). Wer sich den geschriebenen Text merkt, bildet ihn vorher selbst damit.
  *
  *  **Grenze (Lesson 2026-12-15, gemessen 1.15.1):** `vault.create` prüft erst und schreibt dann. Eine Datei, die in diesem Fenster an den Pfad VERSCHOBEN wird, überschreibt es; die Reservierung
  *  sieht nur, wer sie nutzt. Hier liegt die letzte Vault-Prüfung ohne `await` direkt vor `create`, das Fenster bleibt aber in Obsidians eigenem Code. Wer Dateien an einen Pfad verschiebt,
  *  den jemand anlegen könnte, reserviert ihn (`reservePath`). Ein Ordner, auf den ein fremdes Plugin mit eigener Notiz antwortet, ist damit nicht abgedeckt (siehe `note-folder`). */
-export async function createExclusive(app: App, path: string, data: string | ArrayBuffer): Promise<TFile | null> {
+export async function createExclusive(app: App, path: string, data: string | ArrayBuffer, origin?: NoteOrigin): Promise<TFile | null> {
   const target = normalizePath(path);
   if (target.split("/").some((part) => part.startsWith("."))) throw new Error(`createExclusive: hidden path ${target}`);
   const release = reservePath(app, target);
@@ -69,7 +71,7 @@ export async function createExclusive(app: App, path: string, data: string | Arr
     if (await app.vault.adapter.exists(target)) return null;
     // Ohne `await` zwischen dieser Prüfung und dem Anlegen: ein inzwischen abgeschlossenes Verschieben steht schon in der Dateitabelle.
     if (app.vault.getAbstractFileByPath(target) !== null) return null;
-    const file = typeof data === "string" ? await app.vault.create(target, data) : await app.vault.createBinary(target, data);
+    const file = typeof data === "string" ? await app.vault.create(target, newNoteText(target, data, origin)) : await app.vault.createBinary(target, data);
     // Ohne Datei zurück wurde geschrieben, aber nicht indiziert: nie als „belegt“ melden.
     if (!file) throw new Error(`createExclusive: written but not indexed ${target}`);
     return file;

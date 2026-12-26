@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/pure/link-target.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/pure/link-target.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Splits the text of an Obsidian link into the path to resolve, the subpath (`#Heading`, `#^block`), the alias and the size of an
  *  embedded image, for every form in which a plugin meets a link: a wikilink (`[[…]]`, `![[…]]`), a Markdown link (`[…](…)`,
  *  `![…](…)`) and the bare text an `src` attribute, a frontmatter value or a code-block parameter carries. Pure: it never reads a

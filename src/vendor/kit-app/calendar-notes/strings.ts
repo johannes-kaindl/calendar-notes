@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -422,7 +422,7 @@ export const EN: Record<string, string> = {
   "settings.area.profiles.desc": "Which server field goes into which note field",
   "settings.area.sync.desc": "Schedule, time window and manual runs",
   "settings.sync.intro": "What a sync does",
-  "settings.sync.introDesc": "The server stays the source of truth: anything you type into a mirrored note by hand is overwritten on the next sync — unless you explicitly send it back with the “Write hand edits” command.",
+  "settings.sync.introDesc": "The server stays the source of truth: anything you type into a mirrored note by hand is overwritten on the next sync — unless you explicitly send it back with the “Write hand edits to the server” command.",
   "settings.sync.heading": "Sync",
   "settings.sync.intervalMinutes": "Gap between runs (desktop, minutes)",
   "settings.sync.intervalMinutesDesc": "How often syncing happens in the background while Obsidian is open. 0 turns automatic syncing off — it then runs only when you start it yourself.",
@@ -882,7 +882,7 @@ export const DE: Record<string, string> = {
   "settings.area.profiles.desc": "Welches Serverfeld in welches Notizfeld gehört",
   "settings.area.sync.desc": "Takt, Zeitfenster und manuelle Läufe",
   "settings.sync.intro": "Was der Abgleich tut",
-  "settings.sync.introDesc": "Der Server bleibt die Wahrheit: Was du von Hand in eine gespiegelte Notiz schreibst, wird beim nächsten Abgleich überschrieben — es sei denn, du überträgst es ausdrücklich mit dem Kommando „Handänderungen übertragen“ zurück.",
+  "settings.sync.introDesc": "Der Server bleibt die Wahrheit: Was du von Hand in eine gespiegelte Notiz schreibst, wird beim nächsten Abgleich überschrieben — es sei denn, du überträgst es ausdrücklich mit dem Kommando „Handänderungen auf den Server übertragen“ zurück.",
   "settings.sync.heading": "Abgleich",
   "settings.sync.intervalMinutes": "Abstand zwischen zwei Läufen (Desktop, Minuten)",
   "settings.sync.intervalMinutesDesc": "Wie oft im Hintergrund abgeglichen wird, solange Obsidian offen ist. 0 schaltet den automatischen Abgleich ab — dann läuft er nur, wenn du ihn selbst startest.",
@@ -940,3 +940,9 @@ export function initI18n(rawLang: string | null | undefined): void {
 export const STRINGS = { en: EN, de: DE };
 
 export { t };
+
+/** Was ein Neubeginn mit Standardwerten kostet (Kit `external-settings`, `startOver`). */
+export const START_OVER = {
+  en: "Set up your accounts, collections and profiles again. Nothing is synced until then, and your notes stay.",
+  de: "Konten, Sammlungen und Profile richtest du neu ein. Bis dahin wird nichts abgeglichen, und deine Notizen bleiben.",
+};

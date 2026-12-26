@@ -1,8 +1,8 @@
-// vendored from code-kit@0.148.2, src/ts/pure/ical-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/pure/ical-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Changing and creating iCalendar data: VEVENT and VTODO mutations, new resources, and the iTIP `METHOD` line.
  *
  *  `createIcalWriter(ICAL, { prodId })` returns the writers; the library is injected (see `ical-lib`). A mutation keeps what it
- *  does not touch (unknown properties, VTIMEZONE, VALARM). Values are checked before they are written: a control character in an
+ *  does not touch (unknown properties, VTIMEZONE, VALARM), down to the spelling of the line (`kept-spelling`). Values are checked before they are written: a control character in an
  *  address, URL, parameter or time zone is refused (it would add lines to the calendar object). A time without `tzid` keeps the
  *  `TZID` the property has (`tzid: ""` writes a floating time). Moving a series moves its exceptions (`EXDATE`, `RDATE`,
  *  `RECURRENCE-ID`, `UNTIL`) by the same wall-clock difference; an override keeps its own start.
@@ -13,6 +13,7 @@ import {
   addChild, addProperty, addValue, finiteOr, IcalError, lineValue, newComponent, newProperty, parseRoot, removeOne,
   readable, setTextValue, textValue, type IcalComponent, type IcalLib, type IcalProperty, type IcalRecur, type IcalTime,
 } from "./ical-lib";
+import { keepSpelling } from "./kept-spelling";
 import { detectEol } from "./text-window";
 
 export type VtodoStatus = "NEEDS-ACTION" | "IN-PROCESS" | "COMPLETED" | "CANCELLED";
@@ -257,6 +258,8 @@ export function createIcalWriter(lib: IcalLib, options: { prodId: string }) {
     return root;
   }
 
+  const rewrite = (ics: string): string => parseRoot(lib, ics, "notVcalendar").toString();
+
   /** A change of the task in `ics`, returned as new ICS. A status change carries its side effects (`COMPLETED`,
    *  `PERCENT-COMPLETE`); `SEQUENCE` always rises. */
   function mutateTodo(ics: string, m: TodoMutation, opts: { now: Date }): string {
@@ -291,7 +294,7 @@ export function createIcalWriter(lib: IcalLib, options: { prodId: string }) {
         break;
     }
     stamp(vt, opts.now, true);
-    return root.toString();
+    return keepSpelling(ics, root.toString(), rewrite);
   }
 
   function priority(value: number): number {
@@ -361,7 +364,7 @@ export function createIcalWriter(lib: IcalLib, options: { prodId: string }) {
         break;
     }
     stamp(ve, opts.now, m.kind !== "partstat");
-    return root.toString();
+    return keepSpelling(ics, root.toString(), rewrite);
   }
 
   function newEventIcs(e: NewEvent, opts: { now: Date; prodId?: string }): string {

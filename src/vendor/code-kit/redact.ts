@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.2, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus ghostline/src/core/context.ts (redactText) und settings-assistant/src/core/secrets.ts (redactFields), 2026-10-09; vault-crews/src/core/redact.ts und llm-lab/src/core/redact_secrets.ts + redact_pii.ts (redactKeys, redactKeysInValue, createPiiRedactor), 2026-10-10
 import { escapeRegExp } from "./regexp-escape";
 /** Redaction of secrets, in two entry points (plus a reversible session for text): over free
@@ -48,7 +48,7 @@ import { escapeRegExp } from "./regexp-escape";
  *  signature under 16 characters, a header with whitespace BEFORE the brace (behind it any JSON whitespace is read) and one whose first key is no name (`{"1":…`, `eyI…`); of an encrypted token (five parts) only the first three go, and none if its key part is empty (`alg: dir`).
  *
  *  Rule sets are exported separately so a consumer picks the set it applies:
- *  {@link SECRET_REDACT_RULES} (keys, tokens, Bearer, PEM) and {@link EMAIL_REDACT_RULE}.
+ *  {@link SECRET_REDACT_RULES} (keys, tokens, Bearer, PEM), {@link WIDE_REDACT_RULES} (these and named fields) and {@link EMAIL_REDACT_RULE}.
  *  {@link DEFAULT_REDACT_RULES} is the secret set only. */
 
 // ---- text -------------------------------------------------------------------------------
@@ -96,7 +96,7 @@ const GOOGLE_KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2]
 //    `localhost`, and a password of 6+ characters holding a letter AND a digit or symbol; `mailto:`, `Kontakt:`, `support:` … are labels, no user names, unless the host is an IPv4 address or `localhost`; `@sha256:…` behind `//` is an image digest.
 //  - Behind `password`, `passwd`, `passwort`, `kennwort`, `pwd` with `:` or `=`: a value of 6+ characters without white space that holds a digit, or a
 //    symbol that is not its last character. Prose ("Password: please choose…"), types, paths, `${VAR}`, `<…>`, `****`, `process.env…` and calls stay.
-// Limits: a password of letters only stays behind a label, and so does one with a space, one starting with `$ { [ < * / . ~` and one behind another
+// Limits (a field of JSON or YAML: {@link WIDE_REDACT_RULES}): a password of letters only stays behind a label, and so does one with a space, one starting with `$ { [ < * / . ~` and one behind another
 // label (`pass:`, `secret:`); trailing `, ; . )` are read as punctuation of the sentence.
 const URL_PASSWORD_RULE: readonly [RegExp, string] = [/(\/\/[^\s/?#:@"'<>`]*:)((?!\[redacted)[^\s/?#"<>`]+)(?=@(?!sha(?:1|256|384|512):[0-9a-fA-F]))/g, "[redacted-password]"];
 const URL_MAIL_NAME_RULE: readonly [RegExp, string] = [
@@ -297,6 +297,189 @@ const HEX_AUTH_RULE: readonly [RegExp, string] = [
   "[redacted-token]",
 ];
 
+// Fields with a telling name in JSON and YAML, only in WIDE_REDACT_RULES: `"token": "…"`, `clientSecret`, `API_KEY`, `access_token`, `'secret': '…'`, `apiKey: …`. The NAME decides, by its last word, so the value needs no digit
+// and no length: `tokenCount`, `passwordHint`, `token_type`, `max_tokens` and `secretName` are other fields and stay. Read after every other rule, so nothing they replace changes; a value they took a
+// part of goes as a whole. Two rules, one per placeholder. Their expression finds the name only, `scan` reads the value by hand (`redactFieldValues`): a string in JSON in JSON ends at a quote with as many
+// backslashes as the one that opened it, which one expression cannot count. Only the value is replaced, never a quote, so JSON that could be parsed still can.
+//  - In quotes (JSON, also defective; JavaScript; YAML): the whole string, and every string of a list (`"apiKeys": ["…", "…"]`). Without a closing quote up to the end of the line.
+//  - Without quotes behind a quoted name (defective JSON): a word.
+//  - Without quotes behind a bare name at the start of a line, an entry or a string (YAML, `.env`): one word that ends the line, 6+ characters with a digit or 8+ without. A name written like a noun
+//    (`Token:`, `Passwort:`) is a label in a note as often as a field: there 12+ characters with a digit, so a glossary (`- Token: Worteinheit`) stays. In backticks 8+ with a digit.
+// What stays: an empty value, `null`, `true`, `false`, a placeholder as a whole (`${TOKEN}`, `{{token}}`, `<your-token>`, `[MASK]`, `****`), a text that names the field (`"password": "Please enter your
+// password"`, a file with translations), and without quotes a number, a call, a property chain, a variable that is named like a secret itself (`token: apiToken`), a type or a common word (`password: string`,
+// `Password: required!`). Under `pwd` a path stays (the working directory).
+// Typed quotes (`\u201c\u2026\u201d`) around a name or a value count as quotes and stay. `authorization`, `credentials` and `cookie` without quotes around the name are read only with a value in quotes.
+// Limits: an object under such a name (`"password": {"value": "…"}`), a YAML value of several words without quotes, a YAML block (`token: |`) and a YAML list stay, and so does a value without quotes of
+// more than 2048 characters.
+const PASSWORD_FIELD = String.raw`(?:passwor[dt]s?|passwds?|kennwort|pwd|passphrases?|passcode)`;
+const KEY_FIELD = String.raw`(?:api|access|secret|private|signing|encryption)[_. -]?keys?`;
+const TOKEN_FIELD = String.raw`(?:(?:access|api|auth|refresh|bearer|session)[_. -]?tokens|token|secrets?|${KEY_FIELD})`;
+/** Quotes a word processor or a chat put in place of `"` and `'`. They are never part of a hit: a repair writes real quotes around the placeholder, and the value would come back with the old ones in it. */
+const TYPED_QUOTES = "\u201c\u201d\u201e\u201f\u2018\u2019\u201a\u00ab\u00bb";
+/** Names that are read only with a value in quotes: `Authorization: …` and `Cookie: …` as a line of text have rules of their own or none. */
+const ONLY_WITH_STRING = "credentials?|authorization|cookie";
+/** The name with what stands around it: in quotes (group 1), in typed quotes, on one side or both (group 2), or bare at the start of a line, an entry, a string or behind a written `\n`. A name that lost one of its quotes reads
+ *  as a bare one. */
+const fieldName = (name: string): RegExp => {
+  const number = String.raw`[_-]?\d{0,3}`;
+  const quoted = String.raw`(\\{0,15}["'])[^"'\\\n,;]{0,64}?(?:${name})${number}\1`;
+  const typed = String.raw`(["${TYPED_QUOTES}])[^"'\\\n,;${TYPED_QUOTES}]{0,64}?(?:${name})${number}["${TYPED_QUOTES}]`;
+  const bare = String.raw`(?:^|[\n\r{,("']|\\[nr])[ \t]{0,256}(?:-[ \t]{1,8})?(?:export[ \t]{1,8})?[\w$.-]{0,64}?(?:${name})${number}(?:\\{0,15}["'])?`;
+  return new RegExp(String.raw`(?:${quoted}|${typed}|${bare})[ \t]{0,64}(?::|=>?)[ \t]{0,64}`, "gi");
+};
+const PASSWORD_FIELD_RULE: readonly [RegExp, string] = [fieldName(PASSWORD_FIELD), "[redacted-password]"];
+const TOKEN_FIELD_RULE: readonly [RegExp, string] = [fieldName(`${TOKEN_FIELD}|${ONLY_WITH_STRING}`), "[redacted-token]"];
+/** Each with the words that name such a field. */
+const FIELD_RULES = new WeakMap<RegExp, RegExp>([[PASSWORD_FIELD_RULE[0], new RegExp(PASSWORD_FIELD, "i")], [TOKEN_FIELD_RULE[0], new RegExp(TOKEN_FIELD, "i")]]);
+
+const NO_VALUE = /^(?:true|false|null|none|nil|undefined|include|omit|same-origin)$/i; // the last three: `credentials` of `fetch`
+const WHOLE_PLACEHOLDER = /^(?:\$\{[^{}]*\}|\$?\{\{[^{}]*\}\}|<[^<>]*>|\[[A-Z_ ]+\]|%[A-Z_]+%|\$[A-Z_][A-Z0-9_]*|[*\u2022\u00b7\u2026xX.-]+)$/;
+const NAMED_LIKE_A_SECRET = new RegExp(String.raw`(?:${PASSWORD_FIELD}|${TOKEN_FIELD})[_-]?\d{0,3}$`, "i");
+const PROPERTY_CHAIN = /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+$/;
+const COMMON_WORD =
+  /^(?:string|number|boolean|bigint|symbol|object|unknown|undefined|password(?:field|input)|required|optional|disabled|enabled|missing|generated|changed|expired|invalid|inherit|erforderlich|notwendig|unbekannt|vergessen|ge\u00e4ndert|geaendert|abgelaufen|ung\u00fcltig|ungueltig|vorhanden)$/i;
+/** Behind `case "token":` and in a type. */
+const CODE_WORD = /^(?:return|break|continue|throw|case|const|await|async|function|this|self|str|int|bool|any|void|never)$/;
+
+/** Nothing to hide: empty, a word for "no value", a placeholder, what another rule left (`Bearer [redacted-token]`), or a text of the interface that names the field itself (`"password": "Please enter your password"`,
+ *  `"apiKey": "API key"`: a file with translations). */
+function holdsNoSecret(value: string, label?: RegExp): boolean {
+  const v = value.trim();
+  if (v === "" || NO_VALUE.test(v) || WHOLE_PLACEHOLDER.test(v)) return true;
+  // First, because a placeholder names the field too: `[redacted-password]. Zeile` is what a rule left of a password.
+  if (v.includes("[redacted-")) return !/[\p{L}\p{N}]/u.test(v.replace(/\[redacted-[a-z0-9-]+\]/g, " ").replace(/\\[nrt]/g, " ").replace(/\b(?:bearer|basic|token)\b/gi, " "));
+  if (!label?.test(v)) return false;
+  const rest = v.replace(label, "");
+  // `token aBcDeF…`, `Bearer token …`: a word nobody writes in a sentence.
+  return rest === "" || (/\s/.test(v) && !/[0-9]|[a-z][A-Z]|\S{20}/.test(rest));
+}
+
+/** Where the string that opens at `from` ends: `[end of the value, behind the closing quote]`. `depth` is the number of backslashes in front of the opening quote. A backslash of the value itself is written as
+ *  `2 * depth + 2` more in front of the closing quote; fewer than `depth` close a string around this one. In YAML `''` is an apostrophe. `strict`: a name without quotes. */
+function stringEnd(text: string, from: number, quote: string, depth: number, strict: boolean): [end: number, next: number] {
+  let slashes = 0;
+  let to = text.length;
+  for (let i = from; i < text.length; i++) {
+    const c = text.charAt(i);
+    if (c === "\\") { slashes++; continue; }
+    if (c === "\n" || c === "\r") { to = i; break; }
+    if (c === quote) {
+      if (depth === 0 && quote === "'" && slashes === 0 && text.charAt(i + 1) === "'" && !/^''\s*(?:[,}\]]|$)/.test(text.slice(i, i + 16))) { i++; continue; }
+      if (slashes < depth) { to = i - slashes; break; }
+      if ((slashes - depth) % (2 * depth + 2) === 0) {
+        to = i - depth;
+        // A letter behind the quote (or what a rule left of one): it opens the next name, this value was never closed.
+        if (/^(?:[\p{L}\p{N}_]|\[redacted-)/u.test(text.slice(i + 1, i + 11))) break;
+        return [to, i + 1];
+      }
+    }
+    slashes = 0;
+  }
+  // Never closed: what belongs to the text around the value stays. Name and value both cut or broken: only the first word can be told from the text behind it. Otherwise up to a comma in front of a
+  // quote, or to a quote that ends a string around this one. Behind a placeholder of another rule nothing is read.
+  const value = text.slice(from, to);
+  const left = /^\[redacted-[a-z0-9-]+\](?=[\s,;}\])]|$)/.exec(value)?.[0];
+  const stop = value.search(strict ? /\s|\\[nr]|["'`]/ : UNCLOSED_END);
+  const end = from + (left ?? withoutClosers(stop < 0 ? value : value.slice(0, stop))).length;
+  return [end, end];
+}
+const UNCLOSED_END = new RegExp(String.raw`,\s{0,64}\\{0,15}["']|(?:\\{0,15}["']|[${TYPED_QUOTES}])\s{0,64}(?:[,:}\]]|$)`);
+const TYPED_CLOSER = new RegExp(String.raw`["${TYPED_QUOTES}](?=\s{0,64}(?:[,;:}\])]|\\{0,15}["'\x60]|\\[nr]|$))`);
+/** The same for a value behind a typed quote: up to a quote in front of a separator, else up to the next typed one, else one word. Reads 4096 characters of the line. */
+function typedEnd(text: string, from: number): [end: number, next: number] {
+  const line = /[^\r\n]{0,4096}/y;
+  line.lastIndex = from;
+  const rest = line.exec(text)?.[0] ?? "";
+  let end = rest.search(TYPED_CLOSER);
+  if (end < 0) end = rest.search(new RegExp(`[${TYPED_QUOTES}]`));
+  if (end >= 0) return [from + end, from + end + 1];
+  end = from + withoutClosers(/^\S*/.exec(rest)?.[0] ?? "").length;
+  return [end, end];
+}
+/** `value` without separators and typed quotes at its end and without brackets nothing in it opened. */
+function withoutClosers(value: string): string {
+  const loose = [` \t\r\n,;${TYPED_QUOTES}`, ...["{}", "[]", "()"].map((pair) => (value.includes(pair.charAt(0)) ? "" : pair.charAt(1)))].join("");
+  return withoutEnding(value, loose);
+}
+/** By hand: an expression that ends in `+$` is quadratic on a long run that something follows. */
+function withoutEnding(value: string, loose: string): string {
+  let end = value.length;
+  while (end > 0 && loose.includes(value.charAt(end - 1))) end--;
+  return value.slice(0, end);
+}
+
+const NOUN_NAME = new RegExp(String.raw`(?:^|[^\w$.-])[A-Z][a-z]+["'\\ \t${TYPED_QUOTES}]*[:=]>?[ \t]*$`);
+/** A value without quotes, or `null`. `name` is what the rule matched, `strict` a name without quotes. */
+function bareEnd(text: string, from: number, name: string, strict: boolean): number | null {
+  const read = strict ? /(?:[^\s"'`\\]|\\(?![nrt"'\\])){1,2048}/y : /(?:[^\s"'`\\,;{}[\]()<>]|\\(?![nrt"'\\]))+/y;
+  read.lastIndex = from;
+  const whole = read.exec(text)?.[0] ?? "";
+  const value = withoutClosers(whole);
+  const digit = /[0-9]/.test(value);
+  const word = withoutEnding(value, "!?.:");
+  if (value === "" || holdsNoSecret(value) || /^(?:[=[{(<]|\$\(|\*[A-Za-z])/.test(value) || text.charAt(from + whole.length) === "(") return null;
+  if (/^[A-Za-z_$][\w$.?]*\(/.test(value) || PROPERTY_CHAIN.test(word) || NAMED_LIKE_A_SECRET.test(word) || COMMON_WORD.test(word) || CODE_WORD.test(word)) return null;
+  if (/^[\d.,:/%+-]+$/.test(value)) return null; // a number, a date: a placeholder without quotes would break the JSON
+  if (!strict) return from + value.length;
+  if (NOUN_NAME.test(name) && !(digit && value.length >= 12)) return null;
+  const code = whole !== value && /^[,;]/.test(whole.slice(value.length)); // `token: Uint8Array;`, `token: token2,`
+  if (code) return digit && value.length >= 12 ? from + value.length : null;
+  if (value.length < (digit ? 6 : 8)) return null;
+  const rest = /[ \t]{0,64}(?:#|\r|\n|\\+[nr]|\\*["'`]|$)/y;
+  rest.lastIndex = from + whole.length;
+  return rest.test(text) ? from + value.length : null;
+}
+
+/** In a note backticks hold names as often as values (`- Secret: \`OPENAI_API_KEY\``). */
+const readsLikeAKey = (value: string): boolean => /^(?=\D*\d)\S{8,}$/.test(value) && !NAMED_LIKE_A_SECRET.test(value) && !PROPERTY_CHAIN.test(value);
+
+/** What may stand between a name or `[` and a string, or between two strings of a list. */
+const STRING_START = /(?:[\s,\d.-]|null|true|false|\\{1,8}[nrt]){0,256}(?:(\\{0,15})(["'`])|[\u201c\u201d\u201e\u201f\u2018\u2019\u201a\u00ab\u00bb])/y;
+const ONLY_WITH_STRING_NAME = new RegExp(String.raw`(?:${ONLY_WITH_STRING})[^A-Za-z]*$`, "i");
+/** Replaces the value of every field whose name `rule` reads, through `sub`. */
+function redactFieldValues(text: string, rule: RegExp, label: RegExp, own: string, sub: (hit: string) => string): string {
+  const names = new RegExp(rule.source, rule.flags);
+  let out = "";
+  let done = 0;
+  const take = (from: number, to: number): void => {
+    // Half a key block belongs to the rules for one: they need its marker to find the lines around it.
+    const half = /-----(BEGIN|END) [A-Z ]*PRIVATE KEY-----/.exec(text.slice(from, to));
+    if (half?.[1] === "END") return;
+    const value = text.slice(from, half === null ? to : from + half.index);
+    if (value === own || holdsNoSecret(value, label)) return;
+    out += text.slice(done, from) + sub(value);
+    done = from + value.length;
+  };
+  for (let m = names.exec(text); m !== null; m = names.exec(text)) {
+    const name = m[0];
+    const strict = m[1] === undefined;
+    const onlyString = strict && ONLY_WITH_STRING_NAME.test(name);
+    const workingDir = /pwd[_-]?\d{0,3}[^A-Za-z\d]*$/i.test(name);
+    let at = m.index + name.length;
+    const list = /\s{0,256}\[/y;
+    list.lastIndex = at;
+    const inList = list.test(text);
+    if (inList) at = list.lastIndex;
+    for (let k = 0; k === 0 || inList; k++) {
+      STRING_START.lastIndex = at;
+      const open = STRING_START.exec(text);
+      // Only a list has anything but blanks in front of a string, and a bare name has its value in the same line.
+      if (open === null || (!inList && !(strict ? /^[ \t]*\\*[^\s\d,.-]$/ : /^\s*\\*[^\s\d,.-]$/).test(open[0]))) break;
+      const from = STRING_START.lastIndex;
+      const [end, next] = open[2] === undefined ? typedEnd(text, from) : stringEnd(text, from, open[2], (open[1] ?? "").length, strict && m[2] === undefined);
+      const code = open[2] === "`" && !readsLikeAKey(text.slice(from, end));
+      if (!code && !(workingDir && /^(?:[~.]{0,2}[\\/]|[A-Za-z]:\\)/.test(text.slice(from, from + 4)))) take(from, end);
+      at = next;
+    }
+    if (!inList && !onlyString && at === m.index + name.length) {
+      const end = workingDir && /^[~./]/.test(text.charAt(at)) ? null : bareEnd(text, at, name, strict);
+      if (end !== null) { take(at, end); at = end; }
+    }
+    names.lastIndex = at;
+  }
+  return out + text.slice(done);
+}
+
 // A JSON Web Token (Welle 46): a base64url header (the smallest header `{"alg":"HS256"}` has 20 characters), a payload and a
 // signature, joined by dots; read after any character. The header starts with `eyJ` (base64 of `{"`) or, written with whitespace behind the brace (Welle 47),
 // with `eyA` (space) / `ew` + `o`, `0`, `k` (line feed, carriage return, tab) followed by `g i J K N` (the next byte: space, quote, tab, line feed, carriage
@@ -336,6 +519,15 @@ export const SECRET_REDACT_RULES: RedactRules = [
   CURL_RULE,
   // Behind `curl`: its placeholder is mostly longer than the password and would push a later `-u` out of the 300 characters `curlUser` reads.
   URL_MAIL_NAME_RULE,
+];
+
+/** {@link SECRET_REDACT_RULES} and the value of every field of JSON and YAML that is named like a secret (`"token": "…"`, `clientSecret`, `API_KEY`), whatever the value looks like. Not the default: it
+ *  replaces more, and an app that writes the answer of a model over the text it sent has to refuse one that lost a value ({@link lostSecrets}). Add {@link EMAIL_REDACT_RULE} behind it. */
+export const WIDE_REDACT_RULES: RedactRules = [
+  ...SECRET_REDACT_RULES,
+  // Last: what the rules above find does not depend on them.
+  PASSWORD_FIELD_RULE,
+  TOKEN_FIELD_RULE,
 ];
 
 // The letters of an address: Latin, Greek, Cyrillic, Armenian and Georgian, and combining accents (a decomposed `ü` is `u` and U+0308). Up to 0.145.0 only ASCII was read,
@@ -385,13 +577,38 @@ const ORPHAN_END = /^[\s\S]*-----END [A-Z ]*PRIVATE KEY-----/;
 const ORPHAN_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/;
 const ORPHAN_PLACEHOLDER = "[redacted-private-key]";
 
+/** Where the password stands in a hit of `NAMED_PASSWORD_RULE`. In closed quotes it is the whole hit. Otherwise typed quotes around it stay, and behind a name in quotes also brackets that nothing in the
+ *  value opened: they belong to the JSON around it (`{"password": 12345678}`, `{"password": "geheim7…}` without its closing quote). */
+function passwordIn(lead: string, hit: string, behind: string): [from: number, to: number] {
+  const quote = /["'`]$/.exec(lead)?.[0];
+  if (quote !== undefined && withoutLeading(behind, "\\").startsWith(quote)) return [0, hit.length];
+  const from = quote === undefined ? hit.length - withoutLeading(hit, TYPED_QUOTES).length : 0;
+  // `{"password":\u201cgeheim7\u201d,\u201cname\u201d:"\u2026"}`: without a blank the hit runs on into the next field.
+  const closed = from > 0 ? hit.slice(from).search(TYPED_CLOSER) : -1;
+  if (closed > 0) return [from, from + closed];
+  const inJson = from > 0 || /["'][ \t]*[:=]{1,2}[ \t]*\\*["'`]?$/.test(lead);
+  const to = (inJson ? withoutClosers(hit) : withoutEnding(hit, TYPED_QUOTES)).length;
+  return to > from ? [from, to] : [0, hit.length];
+}
+function withoutLeading(value: string, loose: string): string {
+  let start = 0;
+  while (start < value.length && loose.includes(value.charAt(start))) start++;
+  return value.slice(start);
+}
+
 /** Applies `rules`, then the built-in orphan rules, replacing every match through `sub`
  *  (`sub(match, replacement)` returns what goes in its place). One implementation for the one-way
  *  and the reversible entry point, so both find exactly the same places. */
 function scan(text: string, rules: RedactRules, sub: (match: string, replacement: string) => string): string {
   let out = text;
   for (const [re, rep] of rules) {
-    if (re === CURL_RULE[0]) out = redactCurl(out, text.includes("[redacted-password"), (hit) => sub(hit, rep));
+    const label = FIELD_RULES.get(re);
+    if (label !== undefined) out = redactFieldValues(out, re, label, rep, (hit) => sub(hit, rep));
+    else if (re === NAMED_PASSWORD_RULE[0]) out = out.replace(re, (m: string, lead: string, hit: string, at: number, all: string) => {
+      const [from, to] = passwordIn(lead, hit, all.slice(at + m.length, at + m.length + 16));
+      return lead + hit.slice(0, from) + sub(hit.slice(from, to), rep) + hit.slice(to);
+    });
+    else if (re === CURL_RULE[0]) out = redactCurl(out, text.includes("[redacted-password"), (hit) => sub(hit, rep));
     else if (LEAD_RULES.has(re)) out = out.replace(re, (_m, lead: string, hit: string) => lead + sub(hit, rep));
     else if (TAIL_RULES.has(re)) out = out.replace(re, (m, tail: string | undefined) => (tail === undefined ? m : sub(m, rep)));
     else out = out.replace(re, (m) => sub(m, rep));
@@ -517,6 +734,27 @@ export function createRedactionSession(rules: RedactRules = DEFAULT_REDACT_RULES
     restore,
     restorer,
   };
+}
+
+/** How many secrets of `sent` are missing from `answer`, or replaced by a placeholder. For an app that writes an answer of the model over the text it sent (a repair, a rewrite): the session puts the
+ *  originals back, but only where the model returned the placeholder as it stood. One it left out or rewrote would take the place of the value in the file. 0: every value is there as often as before.
+ *  A value whose escapes changed counts as missing, and so does one without quotes that holds a blank. Not seen: two secrets that changed places, and a character lost at the end of a value that was never closed. `answer` is the restored one, `rules` are those the text was sent with. */
+export function lostSecrets(sent: string, answer: string, rules: RedactRules = DEFAULT_REDACT_RULES): number {
+  // One session for both: the same value has the same placeholder.
+  const session = createRedactionSession(rules);
+  const count = (text: string): Map<string, number> => {
+    const found = new Map<string, number>();
+    for (const [ph] of text.matchAll(/\[redacted-[a-z0-9-]+\]/g)) found.set(ph, (found.get(ph) ?? 0) + 1);
+    return found;
+  };
+  const literal = count(sent);
+  const before = count(session.redact(sent));
+  const after = count(session.redact(answer));
+  let lost = 0;
+  for (const [ph, n] of before) lost += Math.max(0, n - (after.get(ph) ?? 0));
+  if (lost > 0) return lost;
+  for (const [ph, n] of count(answer)) lost += Math.max(0, n - (literal.get(ph) ?? 0));
+  return lost;
 }
 
 // ---- known keys -------------------------------------------------------------------------

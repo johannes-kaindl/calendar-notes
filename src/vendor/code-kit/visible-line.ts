@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.2, src/ts/pure/visible-line.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/pure/visible-line.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** A line of text from somebody else for a place where it is shown or logged on one line: control, format and line-separator characters gone,
  *  runs of white space one space, at most `max` characters. A name a caller gives itself, the id an SVG element carries, a model name from a server.
  *

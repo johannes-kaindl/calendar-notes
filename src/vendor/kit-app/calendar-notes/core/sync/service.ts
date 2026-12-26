@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type ServerDelta, type SyncSnapshot } from "../dav/sync";
@@ -20,8 +20,8 @@ import type { CollectionRunResult, RunResult, SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
 import { decodePercent } from "../../../../kit/link-target";
 
-/** 1: Abfragen in Backticks und Codeblöcken. Kommt eine Form dazu, wird die Zahl erhöht: dann sieht der nächste Abgleich die Notizen noch einmal durch. */
-const QUIET_AS = 1;
+/** 1: Abfragen in Backticks und Codeblöcken. 2: das Zeichen in jedem Feldwert, der es braucht (`quietValue` seit 0.171.2). 3: der Block durch dieselbe Regel wie beim Schreiben (`serverZone`). Kommt eine Form dazu, wird die Zahl erhöht: dann sieht der nächste Abgleich die Notizen noch einmal durch. */
+const QUIET_AS = 3;
 
 function zeroCounts(): RunInfo["counts"] {
   return { created: 0, updated: 0, skipped: 0, archived: 0, deleted: 0, errors: 0 };

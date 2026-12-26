@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/external-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/external-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `data.json` von außen und von innen (Welle 47, erweitert Welle 50): neu einlesen, wenn die Datei von außen geschrieben wurde (Obsidian Sync vom anderen Gerät), nichts überschreiben, was sich
  * nicht lesen ließ, und sagen, wenn ein Speichern verloren ging.
@@ -15,6 +15,9 @@
  *   gelesen (Sync schreibt vielleicht gerade), dann kommt ein bleibender Hinweis, dazu der Befehl „Einstellungsdatei prüfen“, der ihn wieder zeigt. Die App startet, sobald eine lesbare Fassung ankommt (gemeldet oder beim Nachsehen alle fünf
  *   Sekunden), die Datei weg ist oder der Nutzer neu beginnt; dabei wird die beschädigte Datei in `data-unreadable-<Prüfsumme>.json` umbenannt und bleibt im Plugin-Ordner. Bis dahin fehlen Befehle, Ansichten, Einstellungs-Tab und Plugin-API;
  *   Ansichten baut Obsidian nach, wenn ihr Typ angemeldet wird. Nachbarn erkennen das Warten an `pluginWaits` (`plugin-api`), auch schon während des ersten Lesens; wo ein Nachbar das Fehlen der API als „gibt es nicht“ läse, steht `waitingApi`.
+ * - **Was ein Neubeginn kostet, sagt die App vorher:** `startOver` in den Optionen, ein bis drei Sätze in beiden Sprachen, stehen im Hinweis vor dem Knopf. Tun ihre Vorgaben von selbst etwas Unwiderrufliches (umbenennen, löschen,
+ *   aufzeichnen, senden), fragt sie im Start `startedOver(plugin)`, setzt vorsichtige Werte und speichert sie. So hält es `filename-sanitizer`, `llm-lab` und `ghostline`; `tests/apps/settings-file-contract.test.ts` verlangt je App den Satz oder einen Platz in
+ *   der Liste der Apps, bei denen nur Einstellungen verloren gehen.
  * - „Fehlt“ gilt nur, wenn der Plugin-Ordner sich auflisten lässt und die Datei nicht nennt, nie wegen einer Fehlermeldung allein: ist ein Netzlaufwerk ganz weg, fehlt jede Datei. Scheitert nur das Auflisten, zählt, ob sich `manifest.json` lesen lässt.
  *   Grenze: ist `data.json` selbst ein Verweis, dessen Ziel gerade fehlt, sieht das aus wie „fehlt“. Das erste Speichern scheitert dann und wird gemeldet, und kommt das Ziel zurück, gilt, was dort steht.
  * - **Kommt während des Starts eine Fassung von außen an** (neues Gerät, der erste Abgleich läuft), gilt sie: was die App im Start von sich aus speichert (ein Salz, eine Umstellung), geht weder über einen Stand, den sie noch nicht kennt, noch über
@@ -47,7 +50,7 @@ import { errorMessage } from "../code-kit/error-message";
 import { sha256HexUtf8 } from "../code-kit/sha256";
 import { WAITS_FOR_SETTINGS } from "./plugin-api";
 import { pluginDir } from "./plugin-dir";
-import { noticeWithButton, settingsFileTexts } from "./settings-file-notices";
+import { noticeWithButton, settingsFileLang, settingsFileTexts } from "./settings-file-notices";
 
 /** So lange darf ein Abgleich an einer unlesbaren Datei noch schreiben, bevor sie als beschädigt gilt. */
 const RECHECK_MS = 1500;
@@ -71,10 +74,19 @@ const isEmpty = (data: Record<string, unknown>): boolean => Object.keys(data).le
 /** Womit die App startet: mit einem Stand (`read`) oder ohne Datei (`missing`: Neuinstallation, neuer Vault, Neubeginn). Ist die Datei da, aber nicht lesbar, startet sie nicht. */
 export type SettingsFile = "read" | "missing";
 const withoutFile = new WeakSet<Plugin>();
+const afterDamage = new WeakSet<Plugin>();
 
 /** `missing` gilt, bis die App gestartet ist, auch über ihr erstes Speichern hinweg. Ohne `watchExternalSettings` immer `read`. */
 export function settingsFile(plugin: Plugin): SettingsFile {
   return withoutFile.has(plugin) ? "missing" : "read";
+}
+
+/** Die App beginnt mit Vorgaben, obwohl es hier schon Einstellungen gab: die Datei war beschädigt, und die Person hat neu begonnen (oder sie gelöscht). Gilt bis zum Ende des Starts, zugleich ist `settingsFile` `missing`.
+ *
+ *  Für eine App, deren Vorgaben von selbst etwas tun, das sich nicht zurücknehmen lässt oder das die Person abgeschaltet haben kann: umbenennen, löschen, aufzeichnen, senden. Sie setzt dann vorsichtige Werte **und speichert sie**, sonst
+ *  gälten beim nächsten Start und auf dem nächsten Gerät doch die Vorgaben. Was sie tut, steht in {@link ExternalSettingsOptions.startOver}. */
+export function startedOver(plugin: Plugin): boolean {
+  return afterDamage.has(plugin);
 }
 
 export interface ExternalSettings {
@@ -88,6 +100,9 @@ export interface ExternalSettingsOptions {
   /** Was unter `plugin.api` steht, bis die App ihre eigene Schnittstelle anlegt, und solange der Start wartet. Für eine Schnittstelle, deren Fehlen ein Abnehmer als „gibt es nicht“ liest und dann auf etwas ausweicht, das die Person
    *  nicht gewählt hat (ein alter Endpunkt, Klartext). Sie nennt nichts und meldet „nicht bereit“. Weil sie am Plugin selbst hängt, schützt sie auch Abnehmer mit einem älteren Kit, die `pluginWaits` nicht kennen. */
   waitingApi?: unknown;
+  /** Was ein Neubeginn mit Standardwerten in dieser App kostet oder ändert, in ein bis drei Sätzen und beiden Sprachen; der Hinweis zeigt es vor dem Knopf. Kein `t(…)`: manche App kennt ihre Sprache erst nach dem Laden. Ohne Angabe gehen nur
+   *  Einstellungen verloren. */
+  startOver?: Record<"en" | "de", string>;
 }
 
 /** Was `saveDataChecked` vom Wächter braucht. */
@@ -311,6 +326,7 @@ export function watchExternalSettings(
     const start = waiting;
     answered = true;
     began(data);
+    if (data === null) afterDamage.add(plugin);
     lastRead ??= JSON.stringify(data);
     waiting = null;
     start?.notice?.hide();
@@ -327,7 +343,7 @@ export function watchExternalSettings(
       lookAgain();
     }
     waiting.notice?.hide();
-    waiting.notice = noticeWithButton(texts.unreadable(plugin.manifest.name, path()), texts.startOver, () => { void startOver(); });
+    waiting.notice = noticeWithButton(texts.unreadable(plugin.manifest.name, path(), options.startOver?.[settingsFileLang()]), texts.startOver, () => { void startOver(); });
   };
   let clearing = false;
   /** Der Knopf bleibt klickbar, während der Hinweis ausblendet: ein zweiter Klick zählt nicht. */
@@ -657,6 +673,7 @@ export function watchExternalSettings(
       started = run().then(() => {
         loaded = answered = true;
         withoutFile.delete(plugin);
+        afterDamage.delete(plugin);
         // Gelöscht wird der Merker erst, wenn das Einlesen wirklich etwas gelesen hat: bis dahin sieht jedes Speichern vorher nach.
         if (missed) void request();
       }).finally(() => { delete host[WAITS_FOR_SETTINGS]; });

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/pure/quiet-fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/pure/quiet-fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // quiet-fields.ts — `quiet-marks` für eine App, deren Kern kein obsidian importiert und deren Notizen aus eigenen Kopffeldern und einer verwalteten Zone bestehen. Kein obsidian-Import.
 //
 // `quietHead` braucht den YAML-Leser, der die Notiz später liest (Obsidians `parseYaml`). Ein Kern ohne obsidian-Import bekommt ihn einmal beim Laden (`useYamlReader`), statt ihn durch jede Funktion zu reichen.
@@ -41,11 +41,11 @@ export function quietZoneBlock(block: string, markers: ZoneMarkers): string {
 }
 
 /** Die Zone eines vorhandenen Texts, wie `quietZoneBlock` sie heute schriebe; davor und dahinter bleibt alles Byte für Byte. Eine beschädigte Zone bleibt, wie sie ist: das meldet, wer sie schreiben will.
- *  `quietManagedNote` rührt dagegen nur Marken an: für Zonen, deren Text die App schon selbst aufbereitet hat. */
-export function quietZone(body: string, markers: ZoneMarkers): string {
+ *  `quietManagedNote` rührt dagegen nur Marken an: für Zonen, deren Text die App schon selbst aufbereitet hat. `prepare`: was die App vor `quietZoneBlock` mit dem Text tut. */
+export function quietZone(body: string, markers: ZoneMarkers, prepare: (block: string) => string = (block) => block): string {
   const z = splitZone(body, markers);
   if (z.kind !== "zone") return body;
-  const block = quietZoneBlock(z.block, markers);
+  const block = quietZoneBlock(prepare(z.block), markers);
   if (block === z.block) return body;
   const result = upsertZone(body, markers, block);
   return result.ok ? result.body : body;

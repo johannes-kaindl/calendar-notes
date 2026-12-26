@@ -1,4 +1,4 @@
-// vendored from code-kit@0.148.2, src/ts/pure/fnv1a.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.149.2, src/ts/pure/fnv1a.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: new in code-kit (Welle 38, divergence run 2026-11-25, task "Textprüfsumme FNV-1a"). Five plugins and one kit module wrote the same
 // loop: vault-crews `src/core/collectors.ts:16` (`fnv1a`, the best copy), llm-lab `src/core/record.ts:29` (`hashPrompt`), wikijs-maintainer
 // `src/core/paths.ts:122` (`snapshotFileName`), obsidian-transmute `src/core/vault/snapshot.ts:32` and settings-assistant

@@ -1,8 +1,8 @@
-// vendored from obsidian-kit@0.171.1, src/apps/calendar-notes/core/mirror/body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/mirror/body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ContactData } from "../ical";
 import type { EventData, Attendee } from "../ical";
 import { formatAddress } from "../ical";
-import { quietZoneBlock } from "../../../../kit/quiet-fields";
+import { serverZoneBlock } from "../../../../kit/server-zone";
 import { splitZone, upsertZone, type ZoneMarkers, type ZoneSplit, type ZoneUpsert } from "../../../../code-kit/marker-zone";
 
 export const BLOCK_BEGIN = "%% dav:begin %%";
@@ -47,11 +47,12 @@ export function userContent(body: string): string {
 }
 
 /** Setzt, ersetzt oder (mit leerem `block`) entfernt die Zone ueber den Kit-Weg `upsertZone`: ausserhalb bleibt der Text Byte fuer Byte.
- *  Was in der Zone steht, kommt vom Server und bleibt Text (`quietZoneBlock`); das unsichtbare Zeichen steht nur hier: Felder, Pruefsumme und Rohtext tragen den Serverwert, und kein Rueckweg liest die Zone.
+ *  Was in der Zone steht, kommt vom Server: Es bleibt Text, und nichts darin laedt von selbst (`serverZoneBlock`). Beides steht nur hier: Felder, Pruefsumme und Rohtext tragen den
+ *  Serverwert, und kein Rueckweg liest die Zone.
  *  Wirft `BrokenZoneError`, wenn die Zone der Notiz beschaedigt ist oder ein zweiter Block dahinter steht (nur im Modus `block`). */
 export function mergeBody(existing: string, block: string, mode: "block" | "none"): string {
   if (mode === "none") return existing;
-  const result = upsertZone(existing, MARKERS, block === "" ? null : quietZoneBlock(block, MARKERS));
+  const result = upsertZone(existing, MARKERS, block === "" ? null : serverZoneBlock(block, MARKERS));
   if (!result.ok) throw new BrokenZoneError(result.reason);
   return result.body;
 }

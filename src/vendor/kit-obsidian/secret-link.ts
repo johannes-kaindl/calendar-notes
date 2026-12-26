@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/secret-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/secret-link.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/secret-link.ts
 //
 // Feste Schlüsselbund-Kennungen je Konto oder Host und der Umstieg von Obsidians `SecretComponent` auf die Geheimnis-Zeile (`secret-setting`, Welle 47; Entscheidung Johannes 2026-12-13).
@@ -9,12 +9,13 @@
 // - `secretIdForHost(prefix, host, salt)` für Hostnamen. Ohne Prüfsumme bekäme `git-example.de` die Kennung von `git.example.de` und damit dessen Token.
 // Beide enden auf eine Prüfsumme über Salz, Präfix und Eingabe; der lesbare Teil davor wird nötigenfalls gekürzt.
 //
-// **Vault-Salz.** Am Desktop ist der Schlüsselbund je Vault, am Telefon für alle Vaults gemeinsam (1.15.1: mobil `SecureStorage.set("secrets-encrypted")` ohne appId). Ohne Salz teilten sich zwei Vaults mit gleichem Plugin und Host ein Token,
-// und „Entfernen“ in einem löschte es im anderen. Das Salz ist kein Geheimnis und liegt in `data.json` (`ensureVaultSalt`): es wandert mit dem Vault, zwei Geräte desselben Vaults leiten dieselbe Kennung ab. Die appId taugt dafür nicht, sie ist je Gerät.
+// **Vault-Salz.** Am Desktop ist der Schlüsselbund je Vault. Am Telefon war er in 1.15.1 für alle Vaults gemeinsam (am Code gelesen: `SecureStorage.set("secrets-encrypted")` ohne appId), auf iOS 27.3 mit Obsidian 1.16.2 ist er je Vault getrennt
+// (am Gerät gemessen am 2026-12-25: zwei Vaults auf einem iPhone, ein Eintrag aus dem einen war im anderen nicht da). Android ist nicht gemessen. Das Salz deckt beides ab und bleibt deshalb: Ohne es teilten sich bei gemeinsamem Schlüsselbund
+// zwei Vaults mit gleichem Plugin und Host ein Token, und „Entfernen“ in einem löschte es im anderen. Das Salz ist kein Geheimnis und liegt in `data.json` (`ensureVaultSalt`): es wandert mit dem Vault, zwei Geräte desselben Vaults leiten dieselbe Kennung ab. Die appId taugt dafür nicht, sie ist je Gerät.
 // **Gedächtnis je Gerät (Welle 50, SK-04).** Ein Gerät mit einer älteren Fassung des Plugins schreibt `data.json` ohne das Salz. Kommt sie an, während Obsidian zu ist, fand der Start kein Salz und erzeugte ein neues: jede Kennung
 // war eine andere und jedes Geheimnis unerreichbar. `ensureVaultSalt(current, vaultSaltMemory(app, pluginId, file, restore))` merkt sich das Salz je Gerät und Vault; mit `restore` holt es das Gemerkte zurück (`restored`), vorerst nutzt das keine App. Steht in `data.json` ein anderes gültiges Salz,
 // gilt dieses: sonst schrieben zwei Geräte einander ihr Salz um. Nicht abgedeckt: ein Gerät ohne Gedächtnis (neu, oder der erste Start mit dieser Fassung) erzeugt in dem Fall weiter ein neues Salz, und die anderen folgen ihm.
-// Grenze: ein kopierter Vault-Ordner trägt das Salz mit und teilt am Telefon die Einträge mit dem Original.
+// Grenze: ein kopierter Vault-Ordner trägt das Salz mit und teilt, wo der Schlüsselbund gemeinsam ist, die Einträge mit dem Original.
 // Grenze, auch mit `restore`: Fehlt `data.json` beim Start und kommt sie danach ohne Salz zurück, muss das Geheimnis neu eingegeben werden. Der Start ohne Datei hat ein neues Salz gemerkt, der alte Eintrag bleibt ungenutzt im Schlüsselbund.
 // Das Gerät kann den Fall nicht von einem neuen Vault am selben Pfad unterscheiden, und dort darf kein fremdes Geheimnis auftauchen. Kommt die Datei mit ihrem Salz zurück, gilt es wieder.
 //

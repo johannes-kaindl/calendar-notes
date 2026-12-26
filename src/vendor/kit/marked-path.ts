@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/pure/marked-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/pure/marked-path.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Ein Vault-Pfad für eine Rückfrage („Aufgabe löschen: …“): was man nicht sieht, steht als `[U+200B]` da. Zwei verschiedene Dateien sehen darin nie gleich aus.
 //
 // Ablehnen (die Fassung davor in `tasknotes-provider`) war zu streng: Persisch braucht U+200C, ein Emoji mit Hautton und Verbinder trägt U+200D, japanische Namen U+3000. Solche Aufgaben ließen sich

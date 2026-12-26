@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.1, src/obsidian/replace-file-safely.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.171.2, src/obsidian/replace-file-safely.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Eine Datei ersetzen, ohne sie zerstören zu können (Welle 36, h2b, Bestellung 13; gehoben aus `device-files.ts`, Welle 36, kp1b, Teil D).
 //
 // Messung (REGISTRY „Eine Datei ersetzen, ohne sie zerstören zu können“, gemessen an Obsidian 1.13.7): `adapter.writeBinary` kürzt das Ziel auf 0 Bytes, bevor es die ersten Bytes liefert, und `adapter.rename`
@@ -75,7 +75,7 @@ export async function replaceFileSafely(adapter: ReplaceFileAdapter, path: strin
     const back = new Uint8Array(await adapter.readBinary(tmp));
     if (!bytesEqual(back, bytes)) {
       await quietly(() => adapter.remove(tmp));
-      return { ok: false, message: "Die geschriebene Datei stimmt beim Zurücklesen nicht mit den Bytes überein." };
+      return { ok: false, message: "the written file does not read back as it was written; the previous file is unchanged" };
     }
     // 2. die bisherige Fassung beiseitelegen (eine vollständige Datei wechselt den Namen)
     // Mit `"reject"` wird nie etwas beiseitegelegt: entstand das Ziel inzwischen, weigert sich `rename` in Schritt 3.
