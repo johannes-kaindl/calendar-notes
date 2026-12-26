@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.18.2] — 2026-12-26
+
 **Update all devices that share a vault.** A device with an earlier version writes notes in the old way again.
 
 ### Changed
