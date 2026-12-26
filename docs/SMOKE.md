@@ -236,6 +236,9 @@ npm run smoke:gui -- --keep                      # erzeugten Zustand NICHT zurü
 | P16 | Weiteres Gerät (`generic`) | Notiz zu `c3-1@test`: `email` und `job_title` von Hand, dann `state/` löschen und ctag/syncToken verwerfen, `runAll` → beide Werte bleiben, `handEdited` nennt die Notiz. Danach Server-PUT (URL geändert), `runAll` → `website` neu, `job_title` bleibt (nie geschrieben) |
 | P17 | Offener Editor vor dem Papierkorb (`generic`) | Termin spiegeln, Notiz offen mit ungespeichertem Text (`requestSave` stillgelegt), am Server löschen, `runAll` → Notiz bleibt mit dem Text. Gegenprobe im selben Punkt: auch `save()` stillgelegt → Notiz landet im Papierkorb |
 | P18 | Abbruch in `processFrontMatter` (`generic`) | Ein Wurf im Rückruf lässt Bytes und mtime stehen (geschlossen) und schreibt bei offenem Editor kein Feld; Gegenprobe ohne Wurf schreibt |
+| P19 | Andere Zeilen eines Kontakts (`generic`) | Kontakt mit Zeitzone, zwei Firmen, zwei Notizen und eigener Zeile am Server, `contact.set-title` → am Server ändern sich nur `TITLE` und `REV`, jede andere Zeile ist Zeichen für Zeichen gleich |
+| P31 | Bild aus dem Netz (`generic`) | Termin mit einem Bild aus dem Netz in der Beschreibung → die Leseansicht zeigt kein Netzbild, die Adresse steht als Text da, die eigene Einbettung daneben bleibt eine Einbettung |
+| P32 | Link zur Serie (`generic`) | Serie mit einer Notiz je Vorkommen, danach neuer Titel am Server → `series` nennt in allen drei Vorkommen den neuen Titel und ist so geschrieben wie `title`. `SMOKE_SERIENTITEL` setzt den Titel |
 
 Alle Prüfungen laufen über `cdp.evaluate` gegen `app.plugins.plugins["calendar-notes"]` — private TS-Methoden (`startAdoption`, `confirmAdoption`, `discoverAccount`, `createProfileFromNote`) sind zur Laufzeit ganz normale Objekteigenschaften (TS `private` ist ein Compile-Zeit-Konzept) und darüber ohne Änderung an `main.ts` erreichbar.
 

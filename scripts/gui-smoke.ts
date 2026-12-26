@@ -139,6 +139,9 @@ const PUNKT = {
   P16: "P16 Weiteres Gerät (kein state/): Handeinträge bleiben beim ersten Abgleich, ein nie geschriebenes Feld auch beim nächsten Serverstand",
   P17: "P17 Offener Editor mit ungespeichertem Text: die am Server gelöschte Notiz landet nicht im Papierkorb (Gegenprobe ohne save() landet dort)",
   P18: "P18 Wurf in processFrontMatter schreibt nichts (Bytes und mtime gleich; Gegenprobe ohne Wurf schreibt)",
+  P19: "P19 contact.set-title ändert am Server nur TITLE: Zeitzone, zweite Firma, zweite Notiz und eigene Zeilen bleiben Zeichen für Zeichen",
+  P31: "P31 Bild aus dem Netz steht als Text mit Adresse in der Notiz und wird nicht geladen, eigene Einbettungen bleiben",
+  P32: "P32 Link zur Serie in den Vorkommen folgt einem neuen Titel und steht so geschrieben wie das Feld title",
   P20: "P20 Aufgaben-Sammlung erkannt und aktivierbar",
   P21: "P21 Aufgaben-Profil automatisch zugewiesen",
   P22: "P22 Sync legt Notiz fuer die offene Aufgabe an",
@@ -173,7 +176,7 @@ type PunktName = (typeof PUNKT)[PunktId];
 
 const GRUND: PunktId[] = ["P0", "P1", "P2b", "P2a", "P2", "P2c"];
 const SOLL_JE_ABSCHNITT: Record<Section, readonly PunktId[]> = {
-  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16", "P17", "P18"],
+  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P31", "P32"],
   pallas: [...GRUND, "P3", "P3b"],
   pseudonymize: ["P0", "P1", "P2b", "P2a", "P2", "P2c", "PS_A1", "PS_A2", "PS_B1", "PS_B2", "PS_C1", "PS_C2", "PS_D1", "PS_D2", "PS_E2", "PS_E1", "PS_F3", "PS_F1", "PS_F2", "PS_G1", "PS_G2", "PS_G3"],
   todo: [...GRUND, "P21", "P20", "P22", "P23", "P24", "P25", "P26", "P30", "P27", "P28", "P29"],
@@ -1363,6 +1366,84 @@ async function checkP18(cdp: Cdp): Promise<void> {
     return { warf, gleich, mtime, gegen, offenWarf, offenFeld, offenText, offenBytes };
   `);
   record("P18", r.warf && r.gleich && r.mtime && r.gegen && r.offenWarf && r.offenFeld && r.offenText, JSON.stringify(r));
+}
+
+const syncJetzt = (cdp: Cdp): Promise<boolean> => cdp.evaluate(`return (await app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].service.runAll()).collections.every((c) => c.ok);`);
+
+/** P19: Verglichen wird der Stand am Server vor und nach dem Befehl, beide so, wie Radicale sie ausliefert. TITLE und REV sind ausgenommen. */
+async function checkP19(cdp: Cdp, radicale: RunningServer, source: string): Promise<void> {
+  const uid = "p19@test", href = "test/kontakte/p19.vcf";
+  const vcf = ["BEGIN:VCARD", "VERSION:3.0", `UID:${uid}`, "FN:Kim Probe", "N:Probe;Kim;;;", "ORG:Erste Firma;Technik", "ORG:Zweite Firma", "TITLE:Leitung", "TZ:Europe/Berlin", "NOTE:Erste Notiz", "NOTE:Zweite Notiz", "X-PROBE:a\\;b\\,c", "END:VCARD", ""].join("\r\n");
+  const put = await davPut(radicale, href, vcf, "text/vcard; charset=utf-8");
+  if (put < 200 || put >= 300 || !(await syncJetzt(cdp))) return unmeasured("P19", `Vorbedingung: PUT → HTTP ${put} oder Abgleich nicht grün`);
+  const zeilen = (vcard: string): string[] => vcard.replace(/\r?\n[ \t]/g, "").split(/\r?\n/).filter((z) => z !== "" && !/^(TITLE|REV)\b/.test(z)).sort();
+  const vorher = await davGet(radicale, href);
+  const befehl = await cdp.evaluate<string>(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    const plan = await plugin.api.plan("contact.set-title", { title: "Neue Aufgabe" }, ${JSON.stringify({ uid, source })});
+    if ("error" in plan) return "plan-fehler: " + String(plan.error).slice(0, 200);
+    const exec = await plugin.api.execute(plan);
+    return "error" in exec ? "exec-fehler: " + String(exec.error).slice(0, 200) : (exec.ok ? "ok" : "nicht-ok");
+  `);
+  const nachher = await davGet(radicale, href);
+  const alt = zeilen(vorher.body), neu = zeilen(nachher.body);
+  const vollstaendig = alt.filter((z) => /^(ORG|NOTE)\b/.test(z)).length === 4 && alt.some((z) => z.startsWith("TZ"));
+  if (!vollstaendig) return unmeasured("P19", `Vorbedingung: Radicale lieferte nicht alle Zeilen: ${alt.join(" | ").slice(0, 400)}`);
+  record("P19", befehl === "ok" && /^TITLE:Neue Aufgabe/m.test(nachher.body) && JSON.stringify(alt) === JSON.stringify(neu),
+    `Befehl=${befehl}; weg: ${JSON.stringify(alt.filter((z) => !neu.includes(z)))}; neu: ${JSON.stringify(neu.filter((z) => !alt.includes(z)))}`);
+}
+
+/** P31: Die Adresse liegt unter `.test` und löst nie auf. Gezählt wird in der Leseansicht; die Kontrolle ist die eigene Einbettung, die als Einbettung gezeichnet werden muss. */
+async function checkP31(cdp: Cdp, radicale: RunningServer): Promise<void> {
+  const uid = "p31@test", bild = "https://bild.example.test/p31.png";
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//DE", "BEGIN:VEVENT", `UID:${uid}`, "DTSTAMP:20260801T100000Z", "DTSTART:20261116T100000Z", "DTEND:20261116T110000Z", "SUMMARY:P31", `DESCRIPTION:Vorher ![Lageplan](${bild}) nachher ![[eigenes-p31.png]]`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+  const put = await davPut(radicale, "test/kalender/p31.ics", ics, "text/calendar; charset=utf-8");
+  if (put < 200 || put >= 300 || !(await syncJetzt(cdp))) return unmeasured("P31", `Vorbedingung: PUT → HTTP ${put} oder Abgleich nicht grün`);
+  const path = await pollUntil<string>(cdp, `return app.vault.getMarkdownFiles().find((x) => app.metadataCache.getFileCache(x)?.frontmatter?.["dav_uid"] === ${JSON.stringify(uid)})?.path ?? null;`, 5_000, 200);
+  if (!path) return unmeasured("P31", "Vorbedingung: keine gespiegelte Notiz");
+  const r = await cdp.evaluate<{ text: string; netz: number; eigene: number; adresse: boolean }>(`
+    const file = app.vault.getFileByPath(${JSON.stringify(path)});
+    const leaf = app.workspace.getLeaf(true);
+    await leaf.openFile(file, { state: { mode: "preview" } });
+    const el = leaf.view.containerEl;
+    for (let i = 0; i < 40 && !el.querySelector(".markdown-preview-view .internal-embed"); i++) await new Promise((r) => setTimeout(r, 100));
+    const out = { text: await app.vault.adapter.read(file.path), netz: el.querySelectorAll('.markdown-preview-view img[src^="http"]').length, eigene: el.querySelectorAll(".markdown-preview-view .internal-embed").length, adresse: (el.querySelector(".markdown-preview-view")?.textContent ?? "").includes(${JSON.stringify(bild)}) };
+    leaf.detach();
+    return out;
+  `);
+  if (r.eigene === 0) return unmeasured("P31", "Vorbedingung: Die Leseansicht zeigt die eigene Einbettung nicht, sie ist nicht fertig gezeichnet");
+  record("P31", r.netz === 0 && r.adresse && !r.text.includes("![Lageplan]") && r.text.includes("![[eigenes-p31.png]]"),
+    `Netzbilder=${r.netz}, eigene Einbettungen=${r.eigene}, Adresse als Text=${r.adresse}`);
+}
+
+/** P32: Serie mit einer Notiz je Vorkommen. Der Titel kommt aus SMOKE_SERIENTITEL, sonst ein gewöhnlicher; verglichen wird, ob der Link zur Serie
+ *  dasselbe unsichtbare Zeichen trägt wie das Feld title derselben Notiz, vor und nach einer Änderung des Titels am Server. */
+async function checkP32(cdp: Cdp, radicale: RunningServer, calendarId: string): Promise<void> {
+  const uid = "p32@test", titel = process.env["SMOKE_SERIENTITEL"] ?? "Probe P32", ZEICHEN = "\u2060";
+  const start = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+  const sende = (summary: string, seq: number): Promise<number> =>
+    davPut(radicale, "test/kalender/p32.ics", ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//DE", "BEGIN:VEVENT", `UID:${uid}`, `SEQUENCE:${seq}`, "DTSTAMP:20260801T100000Z", `DTSTART:${start}T100000Z`, `DTEND:${start}T110000Z`, "RRULE:FREQ=WEEKLY;COUNT=3", `SUMMARY:${summary}`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n"), "text/calendar; charset=utf-8");
+  await cdp.evaluate(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => c.id === ${JSON.stringify(calendarId)} ? { ...c, expandSeries: true } : c) };
+    await plugin.saveSettings(); return true;
+  `);
+  const lies = async (): Promise<{ title: string; series: string }[]> => {
+    await new Promise((r) => setTimeout(r, 1500));
+    const texte = await cdp.evaluate<string[]>(`
+      const out = [];
+      for (const f of app.vault.getMarkdownFiles()) { const fm = app.metadataCache.getFileCache(f)?.frontmatter; if (fm?.["dav_uid"] === ${JSON.stringify(uid)} && fm["dav_recurrence_id"]) out.push(await app.vault.adapter.read(f.path)); }
+      return out;
+    `);
+    const feld = (text: string, key: string): string => new RegExp(`^${key}: .*(?:\\n[ \\t]+.*)*`, "m").exec(text)?.[0] ?? "";
+    return texte.map((x) => ({ title: feld(x, "title"), series: feld(x, "series") }));
+  };
+  const put1 = await sende(titel, 0), ok1 = await syncJetzt(cdp), a = await lies();
+  const put2 = await sende(`${titel} neu`, 1), ok2 = await syncJetzt(cdp), b = await lies();
+  if (put1 >= 300 || put2 >= 300 || !ok1 || !ok2 || a.length !== 3 || b.length !== 3) return unmeasured("P32", `Vorbedingung: PUT ${put1}/${put2}, Abgleich ${ok1}/${ok2}, Vorkommen ${a.length}/${b.length}`);
+  const gleich = (n: { title: string; series: string }): boolean => n.series !== "" && n.series.includes(ZEICHEN) === n.title.includes(ZEICHEN);
+  record("P32", a.every(gleich) && b.every(gleich) && b.every((n) => n.series.includes(" neu")),
+    `Titel mit Zeichen=${a.filter((n) => n.title.includes(ZEICHEN)).length}/3, Link gleich geschrieben: angelegt ${a.filter(gleich).length}/3, nach neuem Titel ${b.filter(gleich).length}/3, Link nennt den neuen Titel ${b.filter((n) => n.series.includes(" neu")).length}/3`);
 }
 
 async function checkP13(cdp: Cdp): Promise<void> {
@@ -2748,6 +2829,9 @@ async function main(): Promise<void> {
       await checkP16(cdp, radicale);
       await checkP17(cdp, radicale);
       await checkP18(cdp);
+      await checkP19(cdp, radicale, `${ACCOUNT_ID}/${discovery.addressbookId}`);
+      await checkP31(cdp, radicale);
+      await checkP32(cdp, radicale, discovery.calendarId);
     }
 
     if (focus) await checkP8(port, vault);
