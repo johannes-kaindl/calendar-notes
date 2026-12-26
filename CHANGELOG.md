@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+**Update all devices that share a vault.** A device with an earlier version writes notes in the old way again.
+
+### Changed
+
+- An image from the web in the text of an event, task or contact stands in the note as text with its address, so Obsidian does not load it when it shows the note. A diagram that would load one is shown as its source. Links, embeds of your own files and other diagrams stay as they are, and what the plugin sends to the server does not change.
+- The first sync after the update goes through the existing notes of each collection once more, for these images and for a new spelling of the invisible character. It changes only the properties that come from the server and the part between the two markers; your own text stays.
+- The notice about a damaged `data.json` says before the button what **Start over with default settings** costs: accounts, collections and profiles have to be set up again, and your notes stay.
+- The settings name the command **Write hand edits to the server** the way it appears in the command palette.
+
+### Fixed
+
+- **Changing a contact could damage other details of the same contact on the server**, in every version so far. A time zone such as `Europe/Berlin` was cut off, a second company, job title or note was deleted when you changed the first one, and some custom fields gained a backslash with every change. Now only the detail you change is written; every other line stays as the server has it.
+- A property from the server that you continue by hand keeps fewer invisible characters.
+
+### Known limits
+
+- What earlier versions have already damaged in a contact does not come back by itself. If your last change to a contact did it and the contact has not been changed since, **Undo last change** restores it together with your change. If you pseudonymize the address book and come from 0.18.0 or earlier, undo before you update, because the first sync ends the undo history of these contacts.
+- If a contact has two companies, job titles or notes, clearing the first one shows the second, because the second now stays on the server.
+
 ## [0.18.1] — 2026-12-25
 
 **Update all devices that share a vault.** A device with an earlier version writes notes in the old way again.
