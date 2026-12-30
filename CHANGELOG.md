@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Each device keeps the password of an account for the server and user name it was entered for. If another device changes one of them, a notice asks for the password that belongs to it. A password that is stored already keeps working after the update.
 - Each device remembers which servers may receive the password of an account. A further server that arrives with synced settings receives it after you run **Test connection and find calendars** on that device.
 - Deleting an account deletes its password from the keychain on this device; an older keychain entry you picked yourself stays. The question before deleting says so.
-- A request that carries data, for example saving an event or a contact, does not follow a redirect to another server; it stops with an error. Enter the final address of your server.
+- A request that carries data, for example the connection test, a sync or saving an event or a contact, does not follow a redirect to another server; it stops with an error. Enter the final address of your server.
 
 ### Fixed
 
