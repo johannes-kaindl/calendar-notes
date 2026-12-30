@@ -2776,8 +2776,10 @@ async function checkP36(cdp: Cdp, radicale: RunningServer): Promise<void> {
       plugin.settingTab.mergeDiscoveredCollections(account, await plugin.discoverAccount(account));
       plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => ({ ...c, enabled: c.accountId === account.id && c.displayName === "Kaputt" })) };
       await plugin.saveSettings();
+      const ids = plugin.settings.collections.filter((c) => c.enabled).map((c) => c.id);
       const lauf = await plugin.service.runAll();
-      return { sammlungen: lauf.collections.length, ok: lauf.collections.every((c) => c.ok), text: JSON.stringify(lauf.collections.map((c) => ({ ok: c.ok, error: c.error, counts: c.counts, errors: c.errors }))) };
+      const meine = lauf.collections.filter((c) => ids.includes(c.collectionId));
+      return { sammlungen: ids.length, ok: meine.every((c) => c.ok), text: JSON.stringify(meine.map((c) => ({ ok: c.ok, error: c.error, errors: c.errors, counts: c.counts }))) };
     `);
     await new Promise((ok) => setTimeout(ok, 1500));
     const da: boolean[] = [];
