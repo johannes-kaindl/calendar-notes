@@ -24,7 +24,7 @@
  *   npm run smoke:gui -- --port 9384 --section pallas          # Profile aus Pallas-Notizen + Adoption
  *   npm run smoke:gui -- --port 9384 --section todo            # Aufgaben-Spiegel + Rueckschreiben (M6a/M6b)
  *   npm run smoke:gui -- --port 9384 --section generic --focus # zusaetzlich P8 (Settings-UI, Screenshot)
- *   npm run smoke:gui -- --port 9384 --section zugang          # nur P33/P34 (auch Teil von generic)
+ *   npm run smoke:gui -- --port 9384 --section zugang          # nur P33, P34, P36, P37 (auch Teil von generic)
  *   npm run smoke:gui -- --port 9384 --section uebernahme --alt-main <main.js>  # P35, Uebernahme aus der veroeffentlichten Fassung
  *
  * `--mutiertes-main <pfad>` (mit `--setup` und im Lauf) legt ein anderes main.js in den Staging-Vault und prueft gegen dieses
@@ -177,6 +177,8 @@ const PUNKT = {
   P33: "P33 Von aussen geaenderte Serveradresse: das gespeicherte Passwort bleibt beim bisherigen Server",
   P34: "P34 Speichern mit Weiterleitung (307) auf einen anderen Server: dort kommt nichts an",
   P35: "P35 Uebernahme: mit der veroeffentlichten Fassung gespeichertes Passwort, Abgleich mit der neuen ohne neue Eingabe",
+  P36: "P36 Ein Eintrag, an dem der Server mit 500 scheitert: die uebrigen kommen an, die Meldung nennt ihn",
+  P37: "P37 Ohne Passwort: Status und Meldung nennen den Grund statt eines gelungenen Laufs",
   P8: "P8 Settings-UI (Konto-Unterseite: Passwort-Feld, Discovery-Button, Sammlungs-Auswahl)",
 } as const;
 type PunktId = keyof typeof PUNKT;
@@ -184,8 +186,8 @@ type PunktName = (typeof PUNKT)[PunktId];
 
 const GRUND: PunktId[] = ["P0", "P1", "P2b", "P2a", "P2", "P2c"];
 const SOLL_JE_ABSCHNITT: Record<Section, readonly PunktId[]> = {
-  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P31", "P32", "P33", "P34"],
-  zugang: [...GRUND, "P33", "P34"],
+  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P31", "P32", "P33", "P34", "P36", "P37"],
+  zugang: [...GRUND, "P33", "P34", "P36", "P37"],
   uebernahme: [...GRUND, "P35"],
   pallas: [...GRUND, "P3", "P3b"],
   pseudonymize: ["P0", "P1", "P2b", "P2a", "P2", "P2c", "PS_A1", "PS_A2", "PS_B1", "PS_B2", "PS_C1", "PS_C2", "PS_D1", "PS_D2", "PS_E2", "PS_E1", "PS_F3", "PS_F1", "PS_F2", "PS_G1", "PS_G2", "PS_G3"],
@@ -2706,6 +2708,124 @@ async function checkP34(cdp: Cdp): Promise<void> {
   }
 }
 
+// ── P36/P37: kaputter Eintrag, fehlendes Passwort ────────────────────────
+/** Reicht alles an Radicale weiter; jedes Paket mit `kaputt` und der Einzelabruf davon enden mit 500. */
+async function stoerServer(ziel: string, kaputt: string): Promise<{ baseUrl: string; gestoert: () => number; close(): void }> {
+  let n = 0;
+  const srv = createServer((rq, rs) => {
+    const teile: Buffer[] = [];
+    rq.on("data", (d: Buffer) => teile.push(d));
+    rq.on("end", () => {
+      const body = Buffer.concat(teile).toString("utf8");
+      const url = rq.url ?? "/";
+      if ((rq.method === "REPORT" && body.includes("multiget") && body.includes(kaputt)) || (rq.method === "GET" && url.endsWith(kaputt))) {
+        n++;
+        rs.writeHead(500); rs.end(); return;
+      }
+      const headers: Record<string, string> = {};
+      for (const k of ["authorization", "content-type", "depth", "if-match", "if-none-match", "prefer"]) {
+        const v = rq.headers[k];
+        if (typeof v === "string") headers[k] = v;
+      }
+      void fetch(new URL(url, ziel), { method: rq.method ?? "GET", headers, body: body === "" ? undefined : body, redirect: "manual" })
+        .then(async (res) => {
+          const out: Record<string, string> = {};
+          for (const k of ["content-type", "etag", "location", "dav"]) { const v = res.headers.get(k); if (v !== null) out[k] = v; }
+          const text = Buffer.from(await res.arrayBuffer());
+          rs.writeHead(res.status, out); rs.end(text);
+        })
+        .catch(() => { rs.writeHead(502); rs.end(); });
+    });
+  });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  return { baseUrl: `http://127.0.0.1:${(srv.address() as { port: number }).port}/`, gestoert: () => n, close: () => { srv.closeAllConnections(); srv.close(); } };
+}
+
+async function checkP36(cdp: Cdp, radicale: RunningServer): Promise<void> {
+  const P = `app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]`;
+  const lauf = Date.now();
+  const coll = `test/kaputt-${lauf}/`, accId = `acc-kaputt-${lauf}`, secretId = `calendar-notes-${accId}`;
+  const uids = ["a", "b", "c"].map((x) => `p36-${x}-${lauf}@test`);
+  const namen = ["p36-a.ics", "p36-kaputt.ics", "p36-c.ics"];
+  let server: Awaited<ReturnType<typeof stoerServer>> | undefined;
+  let vorher: string | undefined;
+  try {
+    const auth = davAuthHeader(radicale.user, radicale.pass);
+    const mk = await fetch(new URL(coll, radicale.baseUrl), {
+      method: "MKCALENDAR", headers: { Authorization: auth, "Content-Type": "application/xml; charset=utf-8" },
+      body: '<?xml version="1.0" encoding="utf-8"?><C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:set><D:prop><D:displayname>Kaputt</D:displayname></D:prop></D:set></C:mkcalendar>',
+    });
+    const tag = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+    const puts: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//smoke//DE", "BEGIN:VEVENT", `UID:${uids[i]}`, "DTSTAMP:20260101T000000Z", `DTSTART:${tag}T1${i}0000Z`, `DTEND:${tag}T1${i}3000Z`, `SUMMARY:Probe P36 ${"abc"[i]}`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+      puts.push(await davPut(radicale, `${coll}${namen[i]}`, ics, "text/calendar; charset=utf-8"));
+    }
+    if (mk.status >= 300 || puts.some((p) => p >= 300)) {
+      unmeasured("P36", `Vorbedingung: MKCALENDAR ${mk.status}, PUT ${puts.join("/")}`);
+      return;
+    }
+    server = await stoerServer(radicale.baseUrl, "p36-kaputt.ics");
+    vorher = await cdp.evaluate<string>(`return JSON.stringify(${P}.settings);`);
+    const r = await cdp.evaluate<{ sammlungen: number; ok: boolean; text: string }>(`
+      const plugin = ${P};
+      const account = { id: ${JSON.stringify(accId)}, name: "Kaputt", baseUrl: ${JSON.stringify(server.baseUrl)}, username: ${JSON.stringify(radicale.user)}, secretId: ${JSON.stringify(secretId)} };
+      plugin.settings = { ...plugin.settings, accounts: [...plugin.settings.accounts, account] };
+      app.secretStorage.setSecret(${JSON.stringify(secretId)}, ${JSON.stringify(radicale.pass)});
+      await plugin.saveSettings();
+      plugin.settingTab.mergeDiscoveredCollections(account, await plugin.discoverAccount(account));
+      plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => ({ ...c, enabled: c.accountId === account.id && c.displayName === "Kaputt" })) };
+      await plugin.saveSettings();
+      const lauf = await plugin.service.runAll();
+      return { sammlungen: lauf.collections.length, ok: lauf.collections.every((c) => c.ok), text: JSON.stringify(lauf.collections.map((c) => ({ ok: c.ok, error: c.error, counts: c.counts, errors: c.errors }))) };
+    `);
+    await new Promise((ok) => setTimeout(ok, 1500));
+    const da: boolean[] = [];
+    for (const uid of uids) da.push((await notizMitUid(cdp, uid).catch(() => "")) !== "");
+    const genannt = r.text.includes("p36-kaputt");
+    record("P36", server.gestoert() > 0 && r.sammlungen === 1 && da[0] === true && da[1] === false && da[2] === true && genannt,
+      `Server antwortete ${server.gestoert()}x mit 500; Sammlungen=${r.sammlungen}; Notizen vorhanden a=${da[0]}, kaputter=${da[1]}, c=${da[2]} (erwartet true/false/true); Meldung nennt den Eintrag=${genannt}; Lauf: ${r.text.slice(0, 260)}`);
+  } catch (e) {
+    unmeasured("P36", e instanceof Error ? e.message : String(e));
+  } finally {
+    if (vorher !== undefined) {
+      await cdp.evaluate(`${P}.settings = JSON.parse(${JSON.stringify(vorher)}); await ${P}.saveSettings(); for (const id of await app.secretStorage.listSecrets()) if (id.startsWith(${JSON.stringify(secretId)})) ${SECRET_WEG("id")} return true;`);
+    }
+    server?.close();
+    await davDelete(radicale, coll).catch(() => 0);
+  }
+}
+
+async function checkP37(cdp: Cdp, radicale: RunningServer): Promise<void> {
+  const P = `app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]`;
+  const account = `${P}.settings.accounts.find((a) => a.id === ${JSON.stringify(ACCOUNT_ID)})`;
+  try {
+    await clearNotices(cdp);
+    const r = await cdp.evaluate<{ weg: number; laeufe: { ok: boolean; error: string }[] }>(`
+      const plugin = ${P};
+      const acc = ${account};
+      let weg = 0;
+      for (const id of await app.secretStorage.listSecrets()) if (id === acc.secretId || id.startsWith(acc.secretId + "-")) { ${SECRET_WEG("id")} weg++; }
+      const ids = plugin.settings.collections.filter((c) => c.accountId === acc.id && c.enabled).map((c) => c.id);
+      const stand = () => ids.map((id) => plugin.settingTab.host.status(id).lastRun);
+      const vorher = JSON.stringify(stand());
+      app.commands.executeCommandById(${JSON.stringify(`${PLUGIN_ID}:sync-all`)});
+      for (let i = 0; i < 60 && JSON.stringify(stand()) === vorher; i++) await new Promise((ok) => setTimeout(ok, 250));
+      await new Promise((ok) => setTimeout(ok, 1000));
+      return { weg, laeufe: stand().map((l) => ({ ok: !!(l && l.ok), error: String((l && l.error) || "") })) };
+    `);
+    const meldungen = await notices(cdp);
+    const ehrlich = r.laeufe.length > 0 && r.laeufe.every((l) => !l.ok && /passwor/i.test(l.error) && l.error.includes(ACCOUNT_NAME));
+    const gemeldet = /passwor/i.test(meldungen) && meldungen.includes(ACCOUNT_NAME);
+    record("P37", r.weg > 0 && ehrlich && gemeldet,
+      `${r.weg} Eintrag/Eintraege entfernt; Status je Sammlung: ${JSON.stringify(r.laeufe).slice(0, 240)}; Meldung nennt Passwort und Konto=${gemeldet}${meldungen ? `: ${meldungen.slice(0, 160)}` : ""}`);
+  } catch (e) {
+    unmeasured("P37", e instanceof Error ? e.message : String(e));
+  } finally {
+    await cdp.evaluate(`app.secretStorage.setSecret(${account}.secretId, ${JSON.stringify(radicale.pass)}); return true;`);
+  }
+}
+
 /** Erst die veroeffentlichte Fassung (`--alt-main`) speichert das Passwort und gleicht ab, dann die neue im selben Profil und Vault. */
 async function checkP35(cdp: Cdp, radicale: RunningServer, vaultMain: string, altMain: string): Promise<void> {
   if (altMain === "") {
@@ -2979,6 +3099,8 @@ async function main(): Promise<void> {
       await schalteAufgabenAus(cdp, discovery.todoId);
       await checkP33(cdp, radicale);
       await checkP34(cdp);
+      await checkP36(cdp, radicale);
+      await checkP37(cdp, radicale);
     } else if (section === "pallas") {
       const profileIds = await createPallasProfiles(cdp);
       await wirePallasCollections(cdp, profileIds);
@@ -3031,6 +3153,8 @@ async function main(): Promise<void> {
       await checkP32(cdp, radicale, discovery.calendarId);
       await checkP33(cdp, radicale);
       await checkP34(cdp);
+      await checkP36(cdp, radicale);
+      await checkP37(cdp, radicale);
     }
 
     if (focus) await checkP8(port, vault);
