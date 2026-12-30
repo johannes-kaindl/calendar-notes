@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (without a `v` prefix).
 
 ## [Unreleased]
+### Changed
+
+- A collection that is skipped because no password applies on this device is reported as skipped with the reason, in the settings and on the command line. A sync you start yourself names the account.
+
+### Fixed
+
+- One broken entry no longer stops a whole calendar or address book. Some servers answer the request for up to 50 entries with an error (500) when they cannot read one of them. The sync then ended, no other change or deletion of that collection arrived, and the notice came only once. The sync now divides the request until it finds the entry, brings in the rest and names the entry. It asks for that entry on its own in every sync, so it arrives as soon as the server can deliver it. If the server answers nothing at all, the sync still ends with the error and changes nothing. If it fails in the middle, what has arrived stays, and the entries it was not asked about do not count as broken.
+- An entry the server refused for a while now also arrives if, in the very sync that finally gets it, the pseudonymizer waits for your review or the note cannot be written. Before, no later sync asked for it again.
+- If a contact, event or task is still on an old version because an earlier version of the app missed its change, “Rebuild from the server…” brings the current one. The sync alone cannot see this gap.
+- If the server stops answering in the middle of a sync, the sync ends after the first request that runs into the time limit. Before, it could wait for the full limit up to 50 times, 25 minutes with the default setting.
+- An event that moves into the synced period gets its note even if nothing else changes in that calendar, and one that leaves it is archived. The same holds after changing "Days ahead" or "Days back". Before, a calendar without changes on the server was never listed again, and every sync reported success. A calendar is now listed once a day.
+- An event also gets its note if the server lists it a day before it falls into the range here. That happens when the calendar uses a time zone east of the device and the event lasts all day; until now it never got a note. The sync asks for its data again each time it lists the calendar, until the day has come.
+- If you have deleted the note of a past event, the sync no longer reports the missing note as an error when the event leaves the range.
+- A very large number in "Days ahead" or "Days back" no longer stops the sync; the range ends 100 years away.
+- An event the server moves past the end of the synced period is archived once and then left alone. No later sync asks for it again, and the list of the calendar counts as complete, so a cut-off list still holds back notes of other events.
+- If you delete the note of an event that was moved past the end of the synced period, it stays deleted when the period reaches the event again, unless the server has changed the event since. “Rebuild from the server…” brings it back.
+- Text that a calendar entry carries inside a `data:` link is read as plain text by the pseudonymizer, and unchanged parts are written back as they were stored.
 
 ## [0.19.0] — 2026-12-30
 
