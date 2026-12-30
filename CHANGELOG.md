@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+**Update all devices that share a vault.** A device with an earlier version handles passwords the old way.
+
+### Changed
+
+- Each device keeps the password of an account for the server and user name it was entered for. If another device changes one of them, a notice asks for the password that belongs to it. A password that is stored already keeps working after the update.
+- Each device remembers which servers may receive the password of an account. A further server that arrives with synced settings receives it after you run **Test connection and find calendars** on that device.
+- Deleting an account deletes its password from the keychain on this device; an older keychain entry you picked yourself stays. The question before deleting says so.
+- A request that carries data, for example saving an event or a contact, does not follow a redirect to another server; it stops with an error. Enter the final address of your server.
+
+### Fixed
+
+- Error messages and the sync status name the server, or say that its address cannot be read.
+- A sync, an adoption and the clean-up of server text change an open note through its editor, so the change stays. This also holds for a note that is edited in a Canvas card, in the page preview, in a table cell or in a second window. A note that cannot be saved counts as failed and is tried again.
+- A backslash in the name of a person and in other parameter values stays a backslash.
+- A contact whose birthday is written as free text is read; until now the whole contact could not be read.
+- A recurring task comes before its exceptions, whatever order the server sends.
+- A structured address is split into postal code and city at any kind of space; if it cannot be split, nothing is sent.
+- A damaged or half-synced `data.json`: the notice says what starting over with default settings costs, and several rare cases in which a setting could be lost are closed.
+
 ## [0.18.2] — 2026-12-26
 
 **Update all devices that share a vault.** A device with an earlier version writes notes in the old way again.
