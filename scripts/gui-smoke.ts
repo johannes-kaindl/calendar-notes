@@ -24,6 +24,11 @@
  *   npm run smoke:gui -- --port 9384 --section pallas          # Profile aus Pallas-Notizen + Adoption
  *   npm run smoke:gui -- --port 9384 --section todo            # Aufgaben-Spiegel + Rueckschreiben (M6a/M6b)
  *   npm run smoke:gui -- --port 9384 --section generic --focus # zusaetzlich P8 (Settings-UI, Screenshot)
+ *   npm run smoke:gui -- --port 9384 --section zugang          # nur P33/P34 (auch Teil von generic)
+ *   npm run smoke:gui -- --port 9384 --section uebernahme --alt-main <main.js>  # P35, Uebernahme aus der veroeffentlichten Fassung
+ *
+ * `--mutiertes-main <pfad>` (mit `--setup` und im Lauf) legt ein anderes main.js in den Staging-Vault und prueft gegen dieses
+ * statt gegen den Build des Repos (Gegenprobe; Konvention von `messlauf.sh`, MUTMAIN).
  *
  * Jeder Lauf legt ein eigenes Konto + zwei Sammlungen an, benutzt Radicale auf Port 5298
  * (die produktive Kollisionsgefahr mit einem laufenden Port-5232-Radicale entfaellt damit),
@@ -137,7 +142,7 @@ const PUNKT = {
   P14: "P14 contact.clear-title und contact.clear-note entfernen TITLE und NOTE am Server, set-title mit leerem Wert wird abgewiesen",
   P15: "P15 event.create mit notePath bindet die vorhandene Notiz (keine zweite), alarms stehen als VALARM auf dem Server, eine zweite Ausfuehrung wird abgewiesen",
   P16: "P16 Weiteres Gerät (kein state/): Handeinträge bleiben beim ersten Abgleich, ein nie geschriebenes Feld auch beim nächsten Serverstand",
-  P17: "P17 Offener Editor mit ungespeichertem Text: die am Server gelöschte Notiz landet nicht im Papierkorb (Gegenprobe ohne save() landet dort)",
+  P17: "P17 Offener Editor mit ungespeichertem Text: die am Server gelöschte Notiz bleibt, auch wenn sich nicht speichern lässt (Gegenprobe ohne Getipptes: Papierkorb)",
   P18: "P18 Wurf in processFrontMatter schreibt nichts (Bytes und mtime gleich; Gegenprobe ohne Wurf schreibt)",
   P19: "P19 contact.set-title ändert am Server nur TITLE: Zeitzone, zweite Firma, zweite Notiz und eigene Zeilen bleiben Zeichen für Zeichen",
   P31: "P31 Bild aus dem Netz steht als Text mit Adresse in der Notiz und wird nicht geladen, eigene Einbettungen bleiben",
@@ -169,6 +174,9 @@ const PUNKT = {
   PS_G1: "PS-G1 Normaler Abgleich gegen den DAV-Ersatzserver (Basic-Auth, Discovery, Listen, PUT) läuft grün",
   PS_G2: "PS-G2 302 auf anderen Ursprung: der Zielserver bekommt keinen Authorization-Kopf",
   PS_G3: "PS-G3 Kontrolle: gleicher Ursprung behält den Authorization-Kopf",
+  P33: "P33 Von aussen geaenderte Serveradresse: das gespeicherte Passwort bleibt beim bisherigen Server",
+  P34: "P34 Speichern mit Weiterleitung (307) auf einen anderen Server: dort kommt nichts an",
+  P35: "P35 Uebernahme: mit der veroeffentlichten Fassung gespeichertes Passwort, Abgleich mit der neuen ohne neue Eingabe",
   P8: "P8 Settings-UI (Konto-Unterseite: Passwort-Feld, Discovery-Button, Sammlungs-Auswahl)",
 } as const;
 type PunktId = keyof typeof PUNKT;
@@ -176,7 +184,9 @@ type PunktName = (typeof PUNKT)[PunktId];
 
 const GRUND: PunktId[] = ["P0", "P1", "P2b", "P2a", "P2", "P2c"];
 const SOLL_JE_ABSCHNITT: Record<Section, readonly PunktId[]> = {
-  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P31", "P32"],
+  generic: [...GRUND, "P4a", "P4b", "P5", "P9", "P6", "P7", "P10", "P12", "P11", "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P31", "P32", "P33", "P34"],
+  zugang: [...GRUND, "P33", "P34"],
+  uebernahme: [...GRUND, "P35"],
   pallas: [...GRUND, "P3", "P3b"],
   pseudonymize: ["P0", "P1", "P2b", "P2a", "P2", "P2c", "PS_A1", "PS_A2", "PS_B1", "PS_B2", "PS_C1", "PS_C2", "PS_D1", "PS_D2", "PS_E2", "PS_E1", "PS_F3", "PS_F1", "PS_F2", "PS_G1", "PS_G2", "PS_G3"],
   todo: [...GRUND, "P21", "P20", "P22", "P23", "P24", "P25", "P26", "P30", "P27", "P28", "P29"],
@@ -244,6 +254,11 @@ async function runSetup(port: number, vault: string): Promise<void> {
   });
   for (const line of log) console.log(`  ${line}`);
   console.log(`\nVault gebaut unter ${vaultDir}.`);
+  const mutiert = arg("mutiertes-main", "");
+  if (mutiert) {
+    copyFileSync(resolve(mutiert), join(vaultDir, ".obsidian/plugins", PLUGIN_ID, "main.js"));
+    console.log(`  main.js ersetzt durch ${mutiert}`);
+  }
   if (arg("section", "generic") === "pseudonymize") {
     // Das echte Plugin `pseudonymizer` (gebaut, unveraendert) neben calendar-notes legen; der Treiber schaltet es ein und aus.
     const quelle = resolve(process.env["PSEUDONYMIZER_DIR"] ?? join(REPO_ROOT, "../pseudonymizer"));
@@ -361,7 +376,7 @@ async function seedAccount(cdp: Cdp, radicale: RunningServer): Promise<void> {
   `);
 }
 
-type Section = "generic" | "pallas" | "todo" | "pseudonymize";
+type Section = "generic" | "pallas" | "todo" | "pseudonymize" | "zugang" | "uebernahme";
 
 interface DiscoverInfo {
   collections: number;
@@ -1300,7 +1315,7 @@ async function checkP16(cdp: Cdp, radicale: RunningServer): Promise<void> {
 /** P17: Obsidian speichert einen offenen Editor erst nach rund zwei Sekunden. Nachgestellt durch Stilllegen von `requestSave` an der Ansicht, damit der getippte Text
  *  sicher nicht auf der Platte steht; `save()` bleibt echt. Die Gegenprobe legt zusätzlich `save()` still und muss die Notiz im Papierkorb finden. */
 async function checkP17(cdp: Cdp, radicale: RunningServer): Promise<void> {
-  const lauf = async (uid: string, ohneSave: boolean): Promise<{ vorher: boolean; vorhanden: boolean; getippt: boolean; meldung: string } | string> => {
+  const lauf = async (uid: string, ohneSave: boolean, tippen = true): Promise<{ vorher: boolean; vorhanden: boolean; getippt: boolean; meldung: string } | string> => {
     const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//DE", "BEGIN:VEVENT", `UID:${uid}`, "DTSTAMP:20260801T100000Z", "DTSTART:20261115T100000Z", "DTEND:20261115T110000Z", `SUMMARY:${uid.split("@")[0]}`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
     const put = await davPut(radicale, `test/kalender/${uid.split("@")[0]}.ics`, ics, "text/calendar; charset=utf-8");
     if (put < 200 || put >= 300) return `PUT → HTTP ${put}`;
@@ -1316,7 +1331,7 @@ async function checkP17(cdp: Cdp, radicale: RunningServer): Promise<void> {
       const view = leaf.view;
       view.requestSave = () => {};
       if (${String(ohneSave)}) view.save = async () => {};
-      view.editor.replaceRange("\\nGETIPPT-P17", { line: view.editor.lastLine(), ch: view.editor.getLine(view.editor.lastLine()).length });
+      if (${String(tippen)}) view.editor.replaceRange("\\nGETIPPT-P17", { line: view.editor.lastLine(), ch: view.editor.getLine(view.editor.lastLine()).length });
       const vorher = !(await app.vault.adapter.read(file.path)).includes("GETIPPT-P17");
       const r = await app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}].service.runAll();
       const vorhanden = await app.vault.adapter.exists(${JSON.stringify(path)});
@@ -1327,11 +1342,14 @@ async function checkP17(cdp: Cdp, radicale: RunningServer): Promise<void> {
   };
   const fall = await lauf("p17a@test", false);
   if (typeof fall === "string") return unmeasured("P17", `Vorbedingung: ${fall}`);
-  const gegen = await lauf("p17b@test", true);
+  const fest = await lauf("p17b@test", true);
+  if (typeof fest === "string") return unmeasured("P17", `Vorbedingung ohne save(): ${fest}`);
+  const gegen = await lauf("p17c@test", false, false);
   if (typeof gegen === "string") return unmeasured("P17", `Vorbedingung Gegenprobe: ${gegen}`);
-  if (!fall.vorher || !gegen.vorher) return unmeasured("P17", "Vorbedingung: der getippte Text stand schon vor dem Abgleich auf der Platte");
-  record("P17", fall.vorhanden && fall.getippt && !gegen.vorhanden,
-    `mit save(): Notiz da=${fall.vorhanden}, Text auf der Platte=${fall.getippt}; Gegenprobe ohne save(): Notiz da=${gegen.vorhanden}; Lauf: ${fall.meldung.slice(0, 300)}`);
+  if (!fall.vorher || !fest.vorher) return unmeasured("P17", "Vorbedingung: der getippte Text stand schon vor dem Abgleich auf der Platte");
+  const gemeldet = fest.meldung.includes('"ok":false');
+  record("P17", fall.vorhanden && fall.getippt && fest.vorhanden && gemeldet && !gegen.vorhanden,
+    `mit save(): Notiz da=${fall.vorhanden}, Text auf der Platte=${fall.getippt}; ohne save(): Notiz da=${fest.vorhanden}, Sammlung meldet Fehler=${gemeldet}; Gegenprobe ohne Getipptes: Notiz da=${gegen.vorhanden}; Lauf ohne save(): ${fest.meldung.slice(0, 260)}`);
 }
 
 /** P18: der Abbruch ohne Schreiben, auf den `assertUnchanged` baut, war nur am Quelltext belegt. Geschlossene Datei und offener Editor mit ungespeichertem Text. */
@@ -2564,7 +2582,8 @@ async function checkPseudonymize(cdp: Cdp, radicale: RunningServer, discovery: D
   const rAnders = await versuch(`http://127.0.0.1:${portA}/`);
   const aSahAuth = logA.some((l) => l.auth !== null);
   const bAuth = logB.filter((l) => l.auth !== null).length;
-  record("PS_G2", logB.length >= 1 && aSahAuth && bAuth === 0,
+  // Eine Anfrage mit Inhalt (PROPFIND) folgt nicht auf einen anderen Server: der Zielserver darf auch leer ausgehen. Dass der Weg lebt, zeigen Quelle und PS-G3.
+  record("PS_G2", aSahAuth && bAuth === 0,
     `302 auf anderen Port: Quelle sah Authorization=${aSahAuth} (Kontrolle: der Kopf wird gesendet), Zielserver bekam ${logB.length} Anfrage(n), davon mit Authorization=${bAuth} (erwartet 0); Discovery-Antwort: ${rAnders}`);
   logA.length = 0;
   ziel = `http://127.0.0.1:${portA}/gleich`;
@@ -2573,6 +2592,176 @@ async function checkPseudonymize(cdp: Cdp, radicale: RunningServer, discovery: D
   record("PS_G3", gleichMit >= 1, `Kontrolle gleicher Ursprung: Anfragen an /gleich mit Authorization=${gleichMit} (erwartet >=1); Antwort: ${rGleich}`);
   srvA.close(); srvB.close();
   await schliesseEinstellungen(cdp);
+}
+
+// ── P33-P35: Serveradresse von aussen, Weiterleitung beim Speichern, Uebernahme ───────────────────
+
+interface Anfrage { method: string; url: string; auth: boolean; body: string }
+
+/** Lokaler Mitschreib-Server auf freiem Port: haelt je Anfrage fest, ob ein Authorization-Kopf dabei war. */
+async function mitschreibServer(antwort: (url: string) => { status: number; location?: string }): Promise<{ origin: string; log: Anfrage[]; close(): void }> {
+  const log: Anfrage[] = [];
+  const srv = createServer((rq, rs) => {
+    const teile: Buffer[] = [];
+    rq.on("data", (d: Buffer) => teile.push(d));
+    rq.on("end", () => {
+      log.push({ method: rq.method ?? "", url: rq.url ?? "", auth: rq.headers["authorization"] !== undefined, body: Buffer.concat(teile).toString("utf8") });
+      const a = antwort(rq.url ?? "");
+      rs.writeHead(a.status, a.location ? { Location: a.location } : {});
+      rs.end();
+    });
+  });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  const origin = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  return { origin, log, close: () => { srv.closeAllConnections(); srv.close(); } };
+}
+
+async function schalteAufgabenAus(cdp: Cdp, todoId: string): Promise<void> {
+  await cdp.evaluate(`
+    const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+    plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => ({ ...c, enabled: c.id !== ${JSON.stringify(todoId)} })) };
+    await plugin.saveSettings();
+    return true;
+  `);
+}
+
+async function ladeNeu(cdp: Cdp): Promise<void> {
+  const P = `app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]`;
+  await cdp.evaluate(`await app.plugins.disablePlugin(${JSON.stringify(PLUGIN_ID)}); await app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)}); return true;`);
+  await requireUntil(cdp, `${P} && typeof ${P}.discoverAccount === "function" && ${P}.service && ${P}.settings`, "Plugin nach dem Neuladen nicht bereit");
+}
+
+/** Wartet, bis das laufende Plugin die von aussen geschriebene data.json uebernommen hat; kommt Obsidians Waechter nicht, ruft der Treiber den Weg selbst. */
+async function uebernimmVonAussen(cdp: Cdp, origin: string): Promise<string> {
+  const P = `app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]`;
+  const steht = `${P}.settings.accounts.some((a) => a.id === ${JSON.stringify(ACCOUNT_ID)} && a.baseUrl.startsWith(${JSON.stringify(`${origin}/`)}))`;
+  if (await pollUntil<boolean>(cdp, `return ${steht} ? true : null;`, 8000, 300)) return "Obsidian rief onExternalSettingsChange";
+  await cdp.evaluate(`await ${P}.onExternalSettingsChange(); return true;`);
+  await requireUntil(cdp, steht, "Die von aussen geschriebene Adresse kam nicht im Plugin an");
+  return "onExternalSettingsChange vom Treiber gerufen";
+}
+
+async function checkP33(cdp: Cdp, radicale: RunningServer): Promise<void> {
+  const zweiter = await mitschreibServer(() => ({ status: 404 }));
+  let zurueck: (() => void) | undefined;
+  try {
+    const datei = await cdp.evaluate<string>(`return app.vault.adapter.basePath + "/" + app.vault.configDir + "/plugins/${PLUGIN_ID}/data.json";`);
+    const vorher = await syncJetzt(cdp);
+    const original = readFileSync(datei, "utf8");
+    const bisher = new URL(radicale.baseUrl).origin;
+    // Wie von einem anderen Geraet: Kontoadresse und alle daraus gebildeten Adressen zeigen auf den zweiten Server.
+    zurueck = () => writeFileSync(datei, original);
+    writeFileSync(datei, original.split(bisher).join(zweiter.origin));
+    const weg = await uebernimmVonAussen(cdp, zweiter.origin);
+    const r = await cdp.evaluate<{ pruefung: string; abgleich: string[] }>(`
+      const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+      const account = plugin.settings.accounts.find((a) => a.id === ${JSON.stringify(ACCOUNT_ID)});
+      let pruefung = "ohne Fehler";
+      try { await plugin.discoverAccount(account); } catch (e) { pruefung = String((e && e.message) || e).slice(0, 160); }
+      const lauf = await plugin.service.runAll();
+      return { pruefung, abgleich: lauf.collections.map((c) => (c.ok ? "ok" : String(c.error || c.skippedReason || "nicht ok").slice(0, 80))) };
+    `);
+    await new Promise((ok) => setTimeout(ok, 1500));
+    const mitKopf = zweiter.log.filter((a) => a.auth).length;
+    zurueck(); zurueck = undefined;
+    await uebernimmVonAussen(cdp, bisher);
+    const nachher = await syncJetzt(cdp);
+    record("P33", vorher && mitKopf === 0 && nachher,
+      `zweiter Server: ${zweiter.log.length} Anfrage(n), davon mit Authorization=${mitKopf} (erwartet 0); ${weg}; Abgleich vorher ok=${vorher}, nach Rueckkehr zur alten Adresse ohne neue Eingabe ok=${nachher}; Verbindungspruefung: ${r.pruefung}; Abgleich: ${JSON.stringify(r.abgleich)}`);
+  } catch (e) {
+    unmeasured("P33", e instanceof Error ? e.message : String(e));
+  } finally {
+    zurueck?.();
+    zweiter.close();
+  }
+}
+
+async function checkP34(cdp: Cdp): Promise<void> {
+  const ziel = await mitschreibServer(() => ({ status: 201 }));
+  let location = `${ziel.origin}/ziel.ics`;
+  const quelle = await mitschreibServer((url) => (url.startsWith("/gleich") ? { status: 201 } : { status: 307, location }));
+  try {
+    const speichere = (): Promise<string> => cdp.evaluate<string>(`
+      const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+      const account = { id: "acc-weiter", name: "Weiter", baseUrl: ${JSON.stringify(`${quelle.origin}/`)}, username: "u", secretId: "" };
+      try {
+        const res = await plugin.deps.transportFor(account, "nur-ein-platzhalter")({ url: ${JSON.stringify(`${quelle.origin}/x.ics`)}, method: "PUT", headers: { "Content-Type": "text/calendar" }, body: "BEGIN:VCALENDAR\\r\\nSUMMARY:p34\\r\\nEND:VCALENDAR\\r\\n" });
+        return "Status " + res.status + " " + String(res.text || "").slice(0, 120);
+      } catch (e) { return "Fehler: " + String((e && e.message) || e).slice(0, 160); }
+    `);
+    const anders = await speichere();
+    await new Promise((ok) => setTimeout(ok, 500));
+    const beimZiel = ziel.log.length;
+    const gesendet = quelle.log.some((a) => a.method === "PUT" && a.auth && a.body.includes("p34"));
+    location = `${quelle.origin}/gleich.ics`;
+    const gleich = await speichere();
+    const gefolgt = quelle.log.some((a) => a.url === "/gleich.ics" && a.method === "PUT" && a.body.includes("p34"));
+    record("P34", gesendet && beimZiel === 0 && gefolgt,
+      `anderer Server: ${beimZiel} Anfrage(n)${beimZiel > 0 ? ` (${ziel.log.map((a) => `${a.method}, Inhalt=${a.body.includes("p34")}, Authorization=${a.auth}`).join("; ")})` : ""} (erwartet 0), Quelle bekam das PUT=${gesendet}; Antwort: ${anders}. Kontrolle gleicher Server: PUT samt Inhalt am Ziel=${gefolgt}; Antwort: ${gleich}`);
+  } catch (e) {
+    unmeasured("P34", e instanceof Error ? e.message : String(e));
+  } finally {
+    ziel.close();
+    quelle.close();
+  }
+}
+
+/** Erst die veroeffentlichte Fassung (`--alt-main`) speichert das Passwort und gleicht ab, dann die neue im selben Profil und Vault. */
+async function checkP35(cdp: Cdp, radicale: RunningServer, vaultMain: string, altMain: string): Promise<void> {
+  if (altMain === "") {
+    unmeasured("P35", "--alt-main <main.js der veroeffentlichten Fassung> fehlt");
+    return;
+  }
+  try {
+    const id = `acc-upgrade-${Date.now()}`, secretId = `calendar-notes-${id}`, uid = "p35@test";
+    const neuesMain = readFileSync(vaultMain);
+    // Geraetevermerk der neuen Fassung zu diesem Konto: Beleg, welche Fassung gerade lief.
+    const vermerkt = (): Promise<boolean> => cdp.evaluate<boolean>(`return Object.keys(localStorage).some((k) => k.includes("account-hosts") && String(localStorage.getItem(k)).includes(${JSON.stringify(id)}));`);
+
+    writeFileSync(vaultMain, readFileSync(resolve(altMain)));
+    await ladeNeu(cdp);
+    await cdp.evaluate(`
+      const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+      const account = { id: ${JSON.stringify(id)}, name: "Uebernahme", baseUrl: ${JSON.stringify(radicale.baseUrl)}, username: ${JSON.stringify(radicale.user)}, secretId: ${JSON.stringify(secretId)} };
+      plugin.settings = { ...plugin.settings, accounts: [account], collections: [], sync: { ...plugin.settings.sync, pastDays: ${FIXTURE_PAST_DAYS} } };
+      app.secretStorage.setSecret(${JSON.stringify(secretId)}, ${JSON.stringify(radicale.pass)});
+      await plugin.saveSettings();
+      return true;
+    `);
+    await ladeNeu(cdp);
+    const alt = await cdp.evaluate<{ sammlungen: number; ok: boolean }>(`
+      const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+      const account = plugin.settings.accounts.find((a) => a.id === ${JSON.stringify(id)});
+      plugin.settingTab.mergeDiscoveredCollections(account, await plugin.discoverAccount(account));
+      plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => ({ ...c, enabled: c.displayName !== "Aufgaben" })) };
+      await plugin.saveSettings();
+      const lauf = await plugin.service.runAll();
+      return { sammlungen: lauf.collections.length, ok: lauf.collections.every((c) => c.ok) };
+    `);
+    const altOhneVermerk = !(await vermerkt());
+
+    const tag = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//smoke//DE", "BEGIN:VEVENT", `UID:${uid}`, "DTSTAMP:20260101T000000Z", `DTSTART:${tag}T100000Z`, `DTEND:${tag}T110000Z`, "SUMMARY:Probe P35", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+    const put = await davPut(radicale, "test/kalender/p35.ics", ics, "text/calendar; charset=utf-8");
+
+    await clearNotices(cdp);
+    writeFileSync(vaultMain, neuesMain);
+    await ladeNeu(cdp);
+    const neu = await cdp.evaluate<{ abgleich: boolean; passwort: boolean }>(`
+      const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
+      const lauf = await plugin.service.runAll();
+      const account = plugin.settings.accounts.find((a) => a.id === ${JSON.stringify(id)});
+      return { abgleich: lauf.collections.length > 0 && lauf.collections.every((c) => c.ok), passwort: app.secretStorage.getSecret(account.secretId) === ${JSON.stringify(radicale.pass)} };
+    `);
+    const notiz = await notizMitUid(cdp, uid).catch(() => "");
+    const meldungen = await notices(cdp);
+    const nachfrage = /passwor|kennwort/i.test(meldungen);
+    const neuVermerkt = await vermerkt();
+    record("P35", alt.ok && alt.sammlungen > 0 && altOhneVermerk && put < 300 && neu.abgleich && neu.passwort && notiz !== "" && !nachfrage && neuVermerkt,
+      `veroeffentlichte Fassung: ${alt.sammlungen} Sammlungen abgeglichen ok=${alt.ok}, Geraetevermerk=${!altOhneVermerk}; neue Fassung: Abgleich ok=${neu.abgleich}, Passwort unter der Kennung des Kontos=${neu.passwort}, neuer Server-Termin als Notiz=${notiz !== ""}, Passwort-Nachfrage=${nachfrage}, Geraetevermerk=${neuVermerkt}${meldungen ? `; Meldungen: ${meldungen.slice(0, 200)}` : ""}`);
+  } catch (e) {
+    unmeasured("P35", e instanceof Error ? e.message : String(e));
+  }
 }
 
 // ── main ─────────────────────────────────────────────────────────────────
@@ -2585,7 +2774,7 @@ async function main(): Promise<void> {
   const port = Number(portArg);
   const vault = arg("vault", "calendar-notes");
   const section = arg("section", "generic") as Section;
-  if (!(section in SOLL_JE_ABSCHNITT)) throw new Error(`Unbekannter --section "${section}" (generic | pallas | todo | pseudonymize)`);
+  if (!(section in SOLL_JE_ABSCHNITT)) throw new Error(`Unbekannter --section "${section}" (generic | pallas | todo | pseudonymize | zugang | uebernahme)`);
   const keep = flag("keep");
   const focus = flag("focus");
   const setup = flag("setup");
@@ -2637,7 +2826,7 @@ async function main(): Promise<void> {
   `);
   requireEigenerBuild(
     join(ort.basePath, ort.configDir, "plugins", PLUGIN_ID, "main.js"),
-    join(REPO_ROOT, "main.js"),
+    arg("mutiertes-main", "") ? resolve(arg("mutiertes-main", "")) : join(REPO_ROOT, "main.js"),
   );
 
   let radicale: RunningServer | undefined;
@@ -2776,6 +2965,20 @@ async function main(): Promise<void> {
         `),
       );
       await checkPseudonymize(cdp, radicale, discovery, port);
+    } else if (section === "uebernahme") {
+      const vaultMain = join(ort.basePath, ort.configDir, "plugins", PLUGIN_ID, "main.js");
+      const neuesMain = readFileSync(vaultMain);
+      // Nach den Settings-Schritten angemeldet, laeuft also VOR ihnen: erst wieder die neue Fassung, dann wird zurueckgesetzt.
+      anmelden("Neue Fassung zuruecklegen, Schluesselbund-Eintraege der Uebernahme loeschen", async () => {
+        writeFileSync(vaultMain, neuesMain);
+        await ladeNeu(cdp);
+        await cdp.evaluate(`for (const id of await app.secretStorage.listSecrets()) if (id.startsWith("calendar-notes-acc-upgrade-")) ${SECRET_WEG("id")} return true;`);
+      });
+      await checkP35(cdp, radicale, vaultMain, arg("alt-main", ""));
+    } else if (section === "zugang") {
+      await schalteAufgabenAus(cdp, discovery.todoId);
+      await checkP33(cdp, radicale);
+      await checkP34(cdp);
     } else if (section === "pallas") {
       const profileIds = await createPallasProfiles(cdp);
       await wirePallasCollections(cdp, profileIds);
@@ -2802,13 +3005,7 @@ async function main(): Promise<void> {
       // die Zahlen hier (5 creates, Events/=3, Contacts/=2) sind Aussagen ueber Termine und
       // Kontakte — wer die Aufgaben mitlaufen laesst, macht aus jeder davon eine Summe, die
       // nichts mehr benennt.
-      await cdp.evaluate(`
-        const plugin = app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}];
-        const todoId = ${JSON.stringify(discovery.todoId)};
-        plugin.settings = { ...plugin.settings, collections: plugin.settings.collections.map((c) => ({ ...c, enabled: c.id !== todoId })) };
-        await plugin.saveSettings();
-        return true;
-      `);
+      await schalteAufgabenAus(cdp, discovery.todoId);
       await checkP4(cdp);
       await checkP5(cdp, radicale);
       await checkP6(cdp, radicale);
@@ -2832,6 +3029,8 @@ async function main(): Promise<void> {
       await checkP19(cdp, radicale, `${ACCOUNT_ID}/${discovery.addressbookId}`);
       await checkP31(cdp, radicale);
       await checkP32(cdp, radicale, discovery.calendarId);
+      await checkP33(cdp, radicale);
+      await checkP34(cdp);
     }
 
     if (focus) await checkP8(port, vault);
