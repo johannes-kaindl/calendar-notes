@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/dav/discovery.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/dav/discovery.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { CoreError } from "../errors";
 import { DavError, type DavCollection, type Transport } from "./types";
 import { parseMultistatus, hrefsOf, hasChild, textOf, type MsResponse } from "./xml";

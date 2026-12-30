@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/foreign-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/foreign-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Fremder Text (Modell, Server, Datei, Transkript) in einer Notiz: Er bleibt dort Text. `pure/quiet-note` mit Obsidians YAML-Leser, nur für `.md`.
 // `createNote`, `createExclusive` und `appendOrCreateNote` rufen das selbst (`origin`); einzeln brauchen es Schreibwege in bestehende Notizen und alle, die sich den geschriebenen Text merken.
 import { parseYaml } from "obsidian";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/plan-card.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/plan-card.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Plan-Karte: die Info-/Ergebnis-Karte (UI-STANDARD §8) für einen Plan VOR dem Schreiben, mit einem nativen `<details>` je Gruppe, einem Zähler „unverändert“
  *  und einer optionalen Auswahl, welche Einträge überschrieben werden dürfen. Die Karte entscheidet nichts: Gruppen, Zeilen und Texte kommen fertig vom
  *  Aufrufer. Herkunft: docs-mirror `obsidian/plan-view.ts` (`renderPlan`), 2026-12-05 gehoben; zweiter Verbraucher ist die Import-Vorschau von mailstone.
@@ -40,6 +40,8 @@ export interface PlanCardGroup {
   /** Abgesetzt gezeigt (gestrichelte Linie): etwas, das der Lauf nicht anfasst. */
   separate?: boolean;
   hint?: string | null;
+  /** Ein Knopf für die ganze Gruppe, über den Zeilen, etwa „Alle freigeben“; `ariaLabel` nennt die Gruppe für Screenreader. */
+  action?: { label: string; ariaLabel?: string; run: () => void };
   rows: readonly PlanCardRow[];
   /** „… und N weitere“, wenn der Aufrufer selbst gekappt hat; dann kappt die Karte nicht mehr. */
   more?: string | null;
@@ -118,6 +120,13 @@ function renderGroup(card: HTMLElement, group: PlanCardGroup, build: Build): voi
   details.addEventListener("toggle", () => { options.openState?.set(group.id, details.open); });
   details.createEl("summary", { cls: `okit-plan-summary ${FOCUSABLE}`, text: group.label, attr: focusAttr(`summary:${group.id}`, group.id) });
   if (group.hint !== undefined && group.hint !== null) details.createDiv({ cls: "okit-plan-hint", text: group.hint });
+
+  const action = group.action;
+  if (action !== undefined) {
+    const attr: Record<string, string> = { type: "button", ...focusAttr(`groupaction:${group.id}`, group.id) };
+    if (action.ariaLabel !== undefined) attr["aria-label"] = action.ariaLabel;
+    details.createDiv({ cls: "okit-plan-bar" }).createEl("button", { cls: FOCUSABLE, text: action.label, attr }).addEventListener("click", () => { action.run(); });
+  }
 
   const overwrite = options.overwrite;
   if (overwrite !== undefined && group.rows.some((r) => r.overwritable === true)) {

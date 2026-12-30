@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/device-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/device-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/device-secrets.ts
 //
 // Welcher Schlüsselbund-Eintrag auf DIESEM Gerät für ein Konto gilt (Welle 50, SK-04). `data.json` wandert mit dem Vault, der Schlüsselbund nicht:
@@ -97,6 +97,8 @@ export interface DeviceSecrets {
   follow(uses: readonly SecretUse[]): string[];
   /** Der Schreibweg für einen Wert, den `data.json` mitbringt (kein Tippen der Person): Liegt unter der festen Kennung schon das Geheimnis für ein anderes Ziel, bleibt es dort, und der Wert bekommt eine eigene. Lesen wie `store`. */
   fromFile(use: SecretUse): SecretStore;
+  /** Lag auf diesem Gerät schon ein Geheimnis für dieses Konto und Ziel? Obsidian meldet einen gesperrten Schlüsselbund wie einen fehlenden Eintrag: Wer selbst einen Wert erzeugt, tut das nur, wenn hier noch keiner lag. */
+  held(use: Pick<SecretUse, "account" | "target">): boolean;
   /** Vergisst das Verzeichnis dieses Geräts (nicht die Einträge im Schlüsselbund). Für ein Geheimnis ohne Ziel, wenn `data.json` fehlt. */
   forget(): void;
 }
@@ -512,6 +514,7 @@ export function createDeviceSecrets(app: DeviceStorageApp, pluginId: string, key
     fromFile,
     resolve,
     follow,
+    held: (use) => entryOf(load(), use) !== undefined,
     vaultSalt(current, file, running = "") {
       if (running !== "") reloaded = true;
       const inFile = current !== undefined && isVaultSalt(current);

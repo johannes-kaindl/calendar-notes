@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/sync/filter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/filter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Import-Filter einer Sammlung: Serientermine auslassen, Titelmuster überspringen. Er entscheidet nur über NEUE Notizen:
 // hat ein Objekt schon eine Notiz, läuft es unverändert durch den Abgleich (nie löschen oder archivieren, weil ein Filter es jetzt träfe).
 import type { PseudonymizeMode } from "../../../../kit/pseudonymize-mode";
@@ -10,6 +10,7 @@ import { parseEvents, primaryEvent, type EventData } from "../ical";
 import type { NoteLookup } from "../mirror/apply";
 import { fnv1a32Hex } from "../../../../code-kit/fnv1a";
 import type { MappingProfile } from "../mirror/profile";
+import type { Window } from "../mirror/window";
 import type { CollectionConfig } from "../settings";
 import { READ_AS, removeObject, type CollectionState, type ObjectState } from "../state/collection-state";
 import { carriesPlaceholder } from "../transform/protect-delta";
@@ -168,9 +169,20 @@ function again(state: CollectionState, snapshot: SyncSnapshot, hrefs: readonly s
   return forced({ ...state, rebuildOpen: [...new Set([...(state.rebuildOpen ?? []), ...listed])] }, { ...snapshot, etags: { ...snapshot.etags, ...Object.fromEntries(listed.map((hp) => [hp, "*"])) } });
 }
 
+const daysOf = (range: Window): string => `${range.start.toISOString().slice(0, 10)}/${range.end.toISOString().slice(0, 10)}`;
+
+/** Rückt der Zeitraum weiter (jeden Tag, oder weil jemand ihn umstellt), muss der Kalender neu gelistet werden, auch wenn sein ctag gleich blieb: sonst bekäme ein Termin, der jetzt hineinfällt, nie eine Notiz, und
+ *  einer, der hinausfällt, bliebe stehen. Ohne `range` (Kontakte, Aufgaben) gibt es keinen Zeitraum am Server. */
+export function rewindowSnapshot(state: CollectionState, snapshot: SyncSnapshot, range: Window | undefined): { snapshot: SyncSnapshot; state: CollectionState } {
+  const key = range && daysOf(range);
+  if (state.windowKey === key) return { snapshot, state };
+  const { windowKey: _w, ...rest } = state;
+  return key === undefined ? { snapshot, state: rest } : forced({ ...rest, windowKey: key }, snapshot);
+}
+
 /** Zeitraum-Marke der aufgelösten Serien. Ändert sie sich, müssen die Serien neu vom Server kommen, auch ohne Serveränderung. */
-export function expandKeyOf(col: CollectionConfig, range: { start: Date; end: Date }): string | undefined {
-  return col.expandSeries && !col.skipRecurring ? `${range.start.toISOString().slice(0, 10)}/${range.end.toISOString().slice(0, 10)}` : undefined;
+export function expandKeyOf(col: CollectionConfig, range: Window): string | undefined {
+  return col.expandSeries && !col.skipRecurring ? daysOf(range) : undefined;
 }
 
 /** Markiert die Serien im Snapshot als „neu holen“, ohne sie zu vergessen (sonst bliebe eine Löschung auf dem Server unbemerkt): der ETag `""` heißt „nur der Zeitraum

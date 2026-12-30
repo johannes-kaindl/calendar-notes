@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/write-ports.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/write-ports.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/write-ports.ts` (gehoben 2026-11-02, nur der Import auf
 // `../pure/block-writer` ist angepasst).
 // Die Obsidian-Seite der Schreib-Ports aus `block-writer.ts`. Bewusst winzig:

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/dav/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/dav/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { redactUrlCredentials } from "../../../../code-kit/redact";
 import type { CoreErrorArg, CoreErrorCode } from "../errors";
 export interface DavRequest { method: string; url: string; headers?: Record<string, string>; body?: string }

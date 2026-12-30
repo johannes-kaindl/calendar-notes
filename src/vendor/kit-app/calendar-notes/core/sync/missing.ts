@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/sync/missing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/missing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Was ein Server in seiner Liste nicht nennt, ist nicht deshalb gelöscht: eine leere oder abgeschnittene Antwort (507) und ein Eintrag mit 403 oder 503 sehen genauso aus. Bis Kit 0.168 kamen die Notizen
 // dazu in den Papierkorb. Weg ist nur, was der Server auf Nachfrage für genau diesen Eintrag mit 404 oder 410 beantwortet.
 import { bytesDamaged, restoreBytes } from "../../../../kit/vcard-raw-shape";
@@ -8,6 +8,7 @@ import { fetchWanted, GIVE_UP_AFTER, multiget, type ServerDelta, type SyncDelta,
 import { DavError, type DavCollection, type Transport } from "../dav/types";
 import { hrefPath, resolveHref } from "../dav/url";
 import { decodePercent } from "../../../../kit/link-target";
+import { isUnansweredStatus } from "../../../../kit/unanswered-status";
 import { parseMultistatus, textOf } from "../dav/xml";
 import type { CollectionState } from "../state/collection-state";
 
@@ -21,7 +22,7 @@ async function askBatch(t: Transport, col: DavCollection, hrefs: readonly string
   const paths = hrefs.map((h) => hrefPath(h));
   const body = col.kind === "calendar" ? calendarMultigetBody(paths, true) : addressbookMultigetBody(paths, true);
   const res = await t({ method: "REPORT", url: col.href, headers: { Depth: "0", "Content-Type": "application/xml; charset=utf-8" }, body }).catch(() => undefined);
-  if (res === undefined) return undefined;
+  if (res === undefined || isUnansweredStatus(res.status)) return undefined;
   const out = new Map<string, Answer>();
   if (res.status !== 207) return out;
   try {
@@ -50,7 +51,7 @@ async function ask(t: Transport, col: DavCollection, hrefs: readonly string[], s
         try {
           out.set(href, { etag: (await getObject(t, href)).etag });
         } catch (e) {
-          if (!(e instanceof DavError)) return out;
+          if (!(e instanceof DavError) || isUnansweredStatus(e.status)) return out;
           if (isGone(e.status)) out.set(href, "gone");
         }
       }

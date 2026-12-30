@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/edit-frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/edit-frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Eigenschaften einer Notiz ändern wie `fileManager.processFrontMatter`, aber über `editNote`: im offenen Editor, sonst an der Datei. Obsidians Fassung schreibt nur die Datei; steht in der offenen Notiz
 // Ungesichertes, sichert Obsidian danach den alten Kopf darüber, und die Änderung ist ohne Meldung weg (gemessen im echten Obsidian 1.16.2, Welle 50). Lesen und Schreiben des Kopfs folgen Obsidians
 // Funktion (gelesen in 1.16.2): `parseYaml`, `fn` ändert die Felder an Ort und Stelle, `stringifyYaml` schreibt den ganzen Kopf neu, ohne Felder entfällt er. Anders als dort verdeckt ein BOM am

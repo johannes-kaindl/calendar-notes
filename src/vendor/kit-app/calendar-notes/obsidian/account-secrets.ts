@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/obsidian/account-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/obsidian/account-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { accountSecretId as kitSecretId, accountSecretUses, adoptAccountSecrets as kitAdopt } from "../../../kit-obsidian/account-secrets";
 import { secretTarget, type DeviceSecrets, type SecretUse } from "../../../kit-obsidian/device-secrets";
 import type { Account, PluginSettings } from "../core/settings";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/pure/edit-confirmed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/pure/edit-confirmed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // `editAtomic` und `swapNote` für Aufrufer, die danach einen Erfolg melden. `persisted` heißt dort „auf der Platte steht genau der geschriebene Text“: Wer weitertippt, während Obsidian sichert, macht es falsch,
 // obwohl die Änderung längst in der Notiz steht, und der Aufrufer wartet die volle Frist. Hier zählt die Änderung selbst (`changeStands`): `persisted` ist wahr, sobald sie auf der Platte steht, auch neben
 // weiter Getipptem. Bleibt es falsch, hat Obsidian nicht gesichert (Platte voll, keine Rechte) oder die geänderten Zeilen sind inzwischen andere; dann ist es kein Erfolg.

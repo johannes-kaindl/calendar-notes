@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/commands/imip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/commands/imip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { parseEvents, primaryEvent } from "../ical";
 import type { CommandPlan } from "./types";
 import type { ImipMessage } from "../../../../kit/calendar-notes-source";

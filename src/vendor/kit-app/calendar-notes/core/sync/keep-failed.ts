@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import type { SyncSnapshot } from "../dav/sync";
 import type { NotePlan } from "../mirror/plan";
 import type { CollectionState } from "../state/collection-state";
 
@@ -9,6 +10,20 @@ export function keepCollectionMark(next: CollectionState, prev: CollectionState)
   delete snap.ctag;
   delete snap.syncToken;
   return { ...next, snapshot: { ...snap, ...(ctag !== undefined ? { ctag } : {}), ...(syncToken !== undefined ? { syncToken } : {}) } };
+}
+
+/** Ein Eintrag, den frühere Läufe nicht bekamen (`before.open`), ist jetzt geliefert, aber nicht geschrieben (`paths`: er wartet, ist unlesbar, das Schreiben scheiterte): er bleibt offen. ctag und syncToken sind
+ *  längst an ihm vorbei; vergäße ihn der Schnappschuss, fragte kein Lauf je wieder nach ihm. */
+export function keepOpen(next: CollectionState, before: SyncSnapshot, paths: readonly string[]): CollectionState {
+  const open = { ...next.snapshot.open };
+  let kept = false;
+  for (const hp of paths) {
+    const was = before.open?.[hp];
+    if (was === undefined || open[hp] !== undefined) continue;
+    open[hp] = was;
+    kept = true;
+  }
+  return kept ? { ...next, snapshot: { ...next.snapshot, open } } : next;
 }
 
 /** Die Objekte mit einem gescheiterten Plan bleiben auf dem Stand vor dem Lauf (etag, raw; die Eintraege der gescheiterten Notizen; ein neues Objekt ohne

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/pure/quiet-marks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/pure/quiet-marks.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // quiet-marks.ts — fremder Text (Mail, Einladung, Dokument vom Server, Antwort eines Modells) bleibt in einer Notiz Text. Kein obsidian-Import. Hintergrund: Cockpit obsidian-kit.
 //
 // Nach dem Durchgang stehen `<` und `%` aus fremdem Text nirgends mehr nebeneinander:

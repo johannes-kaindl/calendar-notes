@@ -1,15 +1,17 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/dav/sync.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/dav/sync.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DavError, type DavCollection, type DavObject, type Transport } from "./types";
 import { parseMultistatus, textOf, hasChild, type MsResponse } from "./xml";
 import { syncCollectionBody, calendarMultigetBody, addressbookMultigetBody, propfindBody, calendarQueryBody } from "./requests";
 import { getObject } from "./client";
 import { resolveHref, hrefPath } from "./url";
 import { decodePercent } from "../../../../kit/link-target";
+import { isUnansweredStatus } from "../../../../kit/unanswered-status";
 
 /** Nach so vielen Läufen ohne Daten hält ein Eintrag die Sammlung nicht mehr auf. */
 export const GIVE_UP_AFTER = 3;
-/** Ein Eintrag, den der Server nennt und nicht liefert: der etag der Liste und die Läufe ohne Daten. `refused`: der Server verneint oder verweigert ihn, statt gestört zu sein. */
-export interface OpenEntry { etag: string; runs: number; refused?: true }
+/** Ein Eintrag, den der Server nennt und nicht liefert: der etag der Liste und die Läufe ohne Daten. `refused`: der Server verneint oder verweigert ihn, statt gestört zu sein. `breaks`: der Server scheitert an jedem
+ *  Paket mit ihm; er wird nur noch einzeln geholt, sonst suchte jeder Lauf ihn von neuem. */
+export interface OpenEntry { etag: string; runs: number; refused?: true; breaks?: true }
 export interface SyncSnapshot {
   syncToken?: string;
   ctag?: string;
@@ -51,24 +53,100 @@ function isFailing(r: MsResponse): boolean { return [r.status ?? 0, ...r.propsta
 /** Der etag, den kein Server vergibt: steht für „Daten holen“, bis der echte da ist. */
 const UNKNOWN_ETAG = "*";
 
-/** Holt die Daten in Paketen. `refused`: die Pfade (dekodiert), die der Server im Paket selbst mit 403 verweigert. */
-async function multigetAnswers(t: Transport, col: DavCollection, hrefs: string[], batchSize = 50): Promise<{ objects: DavObject[]; refused: Set<string> }> {
+/** Der Server scheitert am Inhalt des Pakets, nicht an der Anfrage überhaupt: ein einziger Eintrag kann der Grund sein (500, zu groß, zu langsam). Anmeldung, Sperre, Wartung (503) und zu viele Anfragen gelten für alle;
+ *  Teilen hilft dort nicht. */
+const blamesContent = (status: number): boolean => [400, 413, 422].includes(status) || (status >= 500 && status !== 501 && status !== 503);
+/** So viel zählt eine Anfrage, auf die niemand antwortete, gegen die beiden Grenzen darunter: sonst wartete ein Lauf bis zu 20-mal die volle Frist ab. */
+const SILENT_WEIGHT = 5;
+/** Ein Fehler, der so lange braucht, zählt wie eine Anfrage ohne Antwort. */
+const SLOW_MS = 10_000;
+/** So viele gescheiterte Anfragen hintereinander: wohl ist der Server gestört, nicht ein Eintrag. */
+const SERVER_DOWN = 20;
+/** So viele Anfragen dürfen in einem Abruf scheitern, danach wird nicht weiter geteilt. Was dann ohne Daten ist, bleibt offen, und der nächste Lauf fragt wieder. */
+const MAX_FAILED = 40;
+/** `at`: die Stelle des ersten Eintrags unter allen verlangten. */
+interface Pack { at: number; paths: string[] }
+
+/** Holt die Daten in Paketen. Scheitert der Server an einem Paket, wird es geteilt, bis der Eintrag gefunden ist, an dem es liegt: sonst hielte er alle übrigen für immer auf.
+ *  Pfade sind dekodiert. `refused`: der Server verweigert den Eintrag im Paket selbst mit 403; `breaks`: er scheitert an ihm allein. `proven`: ein Eintrag, den er schon einmal lieferte (sonst dient einer aus
+ *  diesem Abruf). Kommt der, während viele Anfragen hintereinander scheitern, ist nicht der Server gestört, sondern alles Verlangte kaputt. Kommt er nicht, endet der Abruf (`down`); `unasked`: wonach er bis dahin nur
+ *  zusammen mit anderen oder gar nicht fragte. */
+async function multigetAnswers(t: Transport, col: DavCollection, hrefs: string[], batchSize = 50, proven?: string): Promise<{ objects: DavObject[]; refused: Set<string>; breaks: Set<string>; unasked: Set<string>; down: boolean }> {
+  const answers: { at: number; responses: MsResponse[] }[] = [];
+  const breaks = new Set<string>();
+  let failed = 0;
+  /** Was seit der letzten Antwort scheiterte. */
+  let row = 0;
+  /** Einzelne Einträge, an denen er seither scheiterte. */
+  let doubtful: Pack[] = [];
+  let down = false;
+  const dataOf = (r: MsResponse): string | undefined => textOf(r.props["calendar-data"]) ?? textOf(r.props["address-data"]);
+  /** Die Antworten zu einem Paket, oder warum der Server an ihm scheiterte. */
+  const read = async (paths: string[]): Promise<MsResponse[] | Error> => {
+    const body = col.kind === "calendar" ? calendarMultigetBody(paths) : addressbookMultigetBody(paths);
+    const res = await t({ method: "REPORT", url: col.href, headers: { Depth: "0", ...XML }, body });
+    if (res.status !== 207) {
+      const e = new DavError(res.status, `multiget ${col.href} → ${res.status}`, col.href);
+      if (blamesContent(res.status)) return e;
+      throw e;
+    }
+    try {
+      return parseMultistatus(res.text, `REPORT multiget ${col.href}`).responses;
+    } catch (e) {
+      // Der Server brach mitten in der Antwort ab, oder ein Eintrag macht sie unlesbar.
+      return e instanceof Error ? e : new Error(String(e));
+    }
+  };
+  /** Fragt nach einem Paket. Ergibt, was davon noch zu teilen ist. */
+  const ask = async ({ at, paths }: Pack): Promise<Pack[]> => {
+    const asked = Date.now();
+    const said = await read(paths);
+    if (Array.isArray(said)) {
+      answers.push({ at, responses: said });
+      row = 0;
+      doubtful = [];
+      return [];
+    }
+    const weight = (said instanceof DavError && isUnansweredStatus(said.status)) || Date.now() - asked > SLOW_MS ? SILENT_WEIGHT : 1;
+    failed += weight;
+    row += weight;
+    if (row >= SERVER_DOWN) {
+      row = 0;
+      const came = proven ?? answers.flatMap((a) => a.responses).find((r) => dataOf(r) !== undefined)?.href;
+      down = came === undefined || !(await read([hrefPath(resolveHref(col.href, came))]).then(Array.isArray, () => false));
+      if (down && answers.length === 0) throw said;
+      if (down) {
+        // Woran er zuletzt einzeln scheiterte, lag nicht am Eintrag.
+        for (const p of doubtful) breaks.delete(decodePercent(p.paths[0] ?? ""));
+        return [...doubtful, { at, paths }];
+      }
+      doubtful = [];
+    }
+    if (paths.length > 1) return [{ at, paths }];
+    breaks.add(decodePercent(paths[0] ?? ""));
+    doubtful.push({ at, paths });
+    return [];
+  };
+  const broken: Pack[] = [];
+  const askUnlessDown = async (pack: Pack): Promise<Pack[]> => (down ? [pack] : ask(pack));
+  for (let at = 0; at < hrefs.length; at += batchSize) broken.push(...(await askUnlessDown({ at, paths: hrefs.slice(at, at + batchSize).map((h) => hrefPath(h)) })));
+  // Beide Hälften, ehe es tiefer geht: ist eine gesund, steht sofort fest, dass der Server antwortet.
+  while (broken.length > 0 && failed < MAX_FAILED && !down) {
+    const pack = broken.shift() as Pack;
+    const half = Math.ceil(pack.paths.length / 2);
+    const left = await ask({ at: pack.at, paths: pack.paths.slice(0, half) });
+    broken.unshift(...left, ...(await askUnlessDown({ at: pack.at + half, paths: pack.paths.slice(half) })));
+  }
   const objects: DavObject[] = [];
   const refused = new Set<string>();
-  for (let i = 0; i < hrefs.length; i += batchSize) {
-    const batch = hrefs.slice(i, i + batchSize).map((h) => hrefPath(h));
-    const body = col.kind === "calendar" ? calendarMultigetBody(batch) : addressbookMultigetBody(batch);
-    const res = await t({ method: "REPORT", url: col.href, headers: { Depth: "0", ...XML }, body });
-    if (res.status !== 207) throw new DavError(res.status, `multiget ${col.href} → ${res.status}`, col.href);
-    for (const r of parseMultistatus(res.text, `REPORT multiget ${col.href}`).responses) {
-      const data = textOf(r.props["calendar-data"]) ?? textOf(r.props["address-data"]);
-      const etag = etagOf(r);
-      const href = resolveHref(col.href, r.href);
-      if (data && etag) objects.push({ href, etag, data });
-      else if (r.status === 403 || r.propstats.some((p) => p.status === 403 && ("calendar-data" in p.props || "address-data" in p.props))) refused.add(decodePercent(hrefPath(href)));
-    }
+  for (const { responses } of answers.sort((a, b) => a.at - b.at)) for (const r of responses) {
+    const data = dataOf(r);
+    const etag = etagOf(r);
+    const href = resolveHref(col.href, r.href);
+    if (data && etag) objects.push({ href, etag, data });
+    else if (r.status === 403 || r.propstats.some((p) => p.status === 403 && ("calendar-data" in p.props || "address-data" in p.props))) refused.add(decodePercent(hrefPath(href)));
   }
-  return { objects, refused };
+  return { objects, refused, breaks, unasked: new Set(broken.flatMap((p) => p.paths.map(decodePercent))), down };
 }
 
 export async function multiget(t: Transport, col: DavCollection, hrefs: string[], batchSize = 50): Promise<DavObject[]> {
@@ -129,19 +207,20 @@ function knownSpelling(listed: readonly string[], objects: readonly string[], et
 /** Der Server verneint oder verweigert den Eintrag: Wiederholen im selben Lauf hilft nicht. Anmeldung (401), Zeitüberschreitung, Sperre und zu viele Anfragen sind keine Aussage über ihn. */
 const isRefusal = (status: number): boolean => status === 501 || (status >= 400 && status < 500 && ![401, 408, 423, 425, 429].includes(status));
 
-/** Ein Eintrag, dessen Daten fehlen: sein Pfad, wie der Server ihn schreibt, und der etag der Liste. */
-export interface Wanted { path: string; etag: string }
+/** Ein Eintrag, dessen Daten fehlen: sein Pfad, wie der Server ihn schreibt, und der etag der Liste. `breaks` wie in `OpenEntry`. */
+export interface Wanted { path: string; etag: string; breaks?: true }
 
-/** Holt die Daten zu genannten Einträgen (Schlüssel im Stand → Eintrag). Was das Paket weglässt, wird einzeln geholt; `singly` wählt aus dem Rest, wonach gefragt wird (sonst so viele, wie ein Paket groß ist).
+/** Holt die Daten zu genannten Einträgen (Schlüssel im Stand → Eintrag). Was das Paket weglässt oder zum Scheitern bringt (`breaks`), wird einzeln geholt; `singly` wählt aus dem Rest, wonach gefragt wird (sonst so viele, wie ein Paket groß ist).
  *  Einzeln Geholtes trägt den etag der Liste: der aus der Antwort kann fehlen oder schwach sein, und mit ihm scheiterte jedes Senden. `open`: ohne Daten und ohne klare Antwort; `refused`: verneint, verweigert oder
- *  eine Datei, die weder Termin noch Kontakt ist. */
-export async function fetchWanted(t: Transport, col: DavCollection, wanted: ReadonlyMap<string, Wanted>, batchSize = 50, singly = (left: string[]): string[] => left.slice(0, batchSize)): Promise<{ changed: DavObject[]; open: string[]; refused: string[] }> {
-  if (wanted.size === 0) return { changed: [], open: [], refused: [] };
+ *  eine Datei, die weder Termin noch Kontakt ist. `misses`: so viele einzelne Anfragen dürfen vergeblich sein; solange der Server liefert, geht es weiter. `unasked`: offen, aber in diesem Lauf nie für sich gefragt.
+ *  `proven` wie in `multigetAnswers`. */
+export async function fetchWanted(t: Transport, col: DavCollection, wanted: ReadonlyMap<string, Wanted>, batchSize = 50, singly = (left: string[]): string[] => left.slice(0, batchSize), proven?: string, misses = Infinity): Promise<{ changed: DavObject[]; open: string[]; refused: string[]; breaks: string[]; unasked: string[] }> {
+  if (wanted.size === 0) return { changed: [], open: [], refused: [], breaks: [], unasked: [] };
   const keyOf = new Map([...wanted].map(([key, w]) => [decodePercent(w.path), key]));
   const left = new Map(wanted);
   const changed: DavObject[] = [];
   const refused: string[] = [];
-  const said = await multigetAnswers(t, col, [...wanted.values()].map((w) => resolveHref(col.href, w.path)), batchSize);
+  const said = await multigetAnswers(t, col, [...wanted.values()].filter((w) => w.breaks !== true).map((w) => resolveHref(col.href, w.path)), batchSize, proven);
   for (const o of said.objects) {
     const key = keyOf.get(decodePercent(hrefPath(o.href)));
     if (key !== undefined) left.delete(key);
@@ -152,9 +231,12 @@ export async function fetchWanted(t: Transport, col: DavCollection, wanted: Read
     const key = keyOf.get(path);
     if (key !== undefined && left.has(key)) refuse(key);
   }
-  for (const key of singly([...left.keys()])) {
+  for (const key of said.down ? [] : singly([...left.keys()])) {
     const w = left.get(key);
     if (w === undefined) continue;
+    if (misses <= 0) break;
+    misses--;
+    said.unasked.delete(decodePercent(w.path));
     try {
       const o = await getObject(t, resolveHref(col.href, w.path));
       if (!/BEGIN:V(?:CALENDAR|CARD)/i.test(o.data)) { refuse(key); continue; }
@@ -162,20 +244,21 @@ export async function fetchWanted(t: Transport, col: DavCollection, wanted: Read
       if (etag === "") continue;
       changed.push({ href: resolveHref(col.href, key), etag, data: o.data });
       left.delete(key);
+      misses++;
     } catch (e) {
-      if (!(e instanceof DavError) || e.status === 429) break;
+      if (!(e instanceof DavError) || e.status === 429 || isUnansweredStatus(e.status)) break;
       if (isRefusal(e.status)) refuse(key);
     }
   }
-  return { changed, open: [...left.keys()], refused };
+  return { changed, open: [...left.keys()], refused, breaks: [...wanted].filter(([, w]) => w.breaks === true || said.breaks.has(decodePercent(w.path))).map(([key]) => key), unasked: [...left].filter(([, w]) => said.unasked.has(decodePercent(w.path))).map(([key]) => key) };
 }
 
 /** Einträge, die schon aufgegeben sind, bekommen je Lauf höchstens so viele einzelne Anfragen, reihum. */
 const LATE_SINGLES = 5;
 
 /** Holt, was ein Lauf braucht (`wanted`), und fragt nach dem, was frühere Läufe nicht bekamen (`waiting`: solange nichts dagegen spricht, dass es den Eintrag noch gibt). Ergibt die etags und die offenen Einträge des
- *  neuen Schnappschusses. */
-async function deliver(t: Transport, col: DavCollection, wanted: ReadonlyMap<string, Wanted>, etags: Record<string, string>, prev: SyncSnapshot | undefined, waiting: (key: string) => boolean, opts: SyncOptions): Promise<{
+ *  neuen Schnappschusses. `back`: die Liste nennt den Eintrag wieder in der Fassung, die der Stand hat; dann fehlt nichts mehr. */
+async function deliver(t: Transport, col: DavCollection, wanted: ReadonlyMap<string, Wanted>, etags: Record<string, string>, prev: SyncSnapshot | undefined, waiting: (key: string) => boolean, opts: SyncOptions, back: (key: string) => boolean = () => false): Promise<{
   changed: DavObject[]; etags: Record<string, string>; open: Record<string, OpenEntry>; undelivered: string[]; givenUp: string[]; undeliveredNew: boolean;
 }> {
   const before = prev?.etags ?? {};
@@ -184,22 +267,30 @@ async function deliver(t: Transport, col: DavCollection, wanted: ReadonlyMap<str
   const fresh = new Map<string, Wanted>();
   const late = new Map<string, Wanted>();
   const isLate = (o: OpenEntry | undefined, etag: string): boolean => o !== undefined && o.runs >= GIVE_UP_AFTER && same(o, etag);
-  for (const [key, w] of wanted) (isLate(known[key], w.etag) ? late : fresh).set(key, w);
-  for (const [key, o] of Object.entries(known)) if (!wanted.has(key) && waiting(key)) (isLate(o, o.etag) ? late : fresh).set(key, { path: key, etag: o.etag });
-  const got = await fetchWanted(t, col, fresh, opts.batchSize);
+  const ask = (key: string, w: Wanted): void => {
+    const o = known[key];
+    (isLate(o, w.etag) ? late : fresh).set(key, o?.breaks === true && same(o, w.etag) ? { ...w, breaks: true } : w);
+  };
+  for (const [key, w] of wanted) ask(key, w);
+  for (const [key, o] of Object.entries(known)) if (!wanted.has(key) && waiting(key) && !back(key)) ask(key, { path: key, etag: o.etag });
+  const proven = Object.keys(etags).find((key) => before[key] === etags[key] && etags[key] !== UNKNOWN_ETAG && !fresh.has(key) && !(key in known));
+  const got = await fetchWanted(t, col, fresh, opts.batchSize, undefined, proven);
   // Eine eigene Anfrage: was aufgegeben ist, darf den Rest des Laufs nicht mitreißen.
   const again = await fetchWanted(t, col, late, opts.batchSize, (left) => {
-    const disturbed = left.filter((key) => known[key]?.refused !== true);
+    const disturbed = left.filter((key) => known[key]?.refused !== true || late.get(key)?.breaks === true);
     const from = disturbed.length === 0 ? 0 : (known[disturbed[0] ?? ""]?.runs ?? 0) % disturbed.length;
-    return [...disturbed.slice(from), ...disturbed.slice(0, from)].slice(0, LATE_SINGLES);
-  }).catch(() => ({ changed: [], open: [...late.keys()], refused: [] }));
+    return [...disturbed.slice(from), ...disturbed.slice(0, from)];
+  }, proven, LATE_SINGLES).catch(() => ({ changed: [], open: [...late.keys()], refused: [], breaks: [...late].filter(([, w]) => w.breaks === true).map(([key]) => key), unasked: [] }));
+  const breaks = new Set([...got.breaks, ...again.breaks]);
+  const unasked = new Set(got.unasked);
   const open: Record<string, OpenEntry> = {};
   const next = { ...etags };
   const missed = (key: string, refused: boolean): void => {
     const o = known[key];
     const etag = (fresh.get(key) ?? late.get(key))?.etag ?? UNKNOWN_ETAG;
-    const runs = (o !== undefined && same(o, etag) ? o.runs : 0) + 1;
-    open[key] = refused ? { etag, runs: Math.max(runs, GIVE_UP_AFTER), refused: true } : { etag, runs };
+    // Ein Lauf zählt nur gegen den Eintrag, wenn nach ihm gefragt wurde: fiel der Server vorher aus, gälte sonst nach drei Läufen die halbe Sammlung als aufgegeben, und mit ihr ginge der Halt vor dem Löschen.
+    const runs = (o !== undefined && same(o, etag) ? o.runs : 0) + (unasked.has(key) ? 0 : 1);
+    open[key] = { etag, runs: refused ? Math.max(runs, GIVE_UP_AFTER) : runs, ...(refused ? { refused } : {}), ...(breaks.has(key) ? { breaks: true } : {}) };
     // Ein etag gilt erst, wenn die Daten dazu da sind: was ohne blieb, behält den alten Stand; war es nicht genannt, kommt sein etag mit den Daten.
     const old = before[key];
     if (old === undefined) delete next[key];
@@ -263,12 +354,14 @@ async function viaSyncCollection(t: Transport, col: DavCollection, prev: SyncSna
   const spell = knownSpelling(live.map(({ path }) => path), opts.known ?? [], before);
   const listed = new Set(live.map(({ path }) => spell(path)));
   const wanted = new Map<string, Wanted>();
+  const same = new Set<string>();
   /** Genannt, aber ohne etag und ohne Störung: ob es ihn noch gibt, sagt erst die Nachfrage. */
   const unclear: string[] = [];
   for (const { r, path } of live) {
     const key = spell(path);
     const e = etagOf(r) ?? (isFailing(r) ? UNKNOWN_ETAG : undefined);
     if (e === undefined && key in before) unclear.push(key);
+    if (e !== undefined && e !== UNKNOWN_ETAG && before[key] === e) same.add(key);
     if (!e || (e !== UNKNOWN_ETAG && etags[key] === e)) continue;
     etags[key] = e;
     wanted.set(key, { path, etag: e });
@@ -276,7 +369,7 @@ async function viaSyncCollection(t: Transport, col: DavCollection, prev: SyncSna
   // Mit Token nennt der Server Gelöschtes selbst; ohne Token ist die Antwort eine Liste, und was darin fehlt, ist nur nicht genannt.
   const goneKeys = [...new Set(ms.named.filter(({ r }) => isGone(r)).map(({ path }) => spell(path)))].filter((k) => !listed.has(k));
   const unlisted = [...unclear, ...(prev?.syncToken === undefined ? Object.keys(before).filter((k) => !listed.has(k) && !goneKeys.includes(k)) : [])];
-  const got = await deliver(t, col, wanted, etags, prev, (key) => !goneKeys.includes(key) && !unlisted.includes(key), opts);
+  const got = await deliver(t, col, wanted, etags, prev, (key) => !goneKeys.includes(key) && !unlisted.includes(key), opts, (key) => same.has(key));
   const known = goneKeys.filter((k) => k in before);
   const deleted = [...(got.undeliveredNew ? [] : known), ...unlisted];
   for (const k of deleted) delete got.etags[k];
@@ -316,7 +409,7 @@ async function viaEtagDiff(t: Transport, col: DavCollection, prev: SyncSnapshot 
     etags[key] = e;
     if (e === UNKNOWN_ETAG || prevEtags[key] !== e) wanted.set(key, { path, etag: e });
   }
-  const got = await deliver(t, col, wanted, etags, prev, (key) => cut || key in etags, opts);
+  const got = await deliver(t, col, wanted, etags, prev, (key) => cut || key in etags, opts, (key) => etags[key] !== undefined && etags[key] !== UNKNOWN_ETAG && etags[key] === prevEtags[key]);
   // Ein offener Eintrag, den eine abgeschnittene Liste verschweigt und der jetzt doch kam, lebt. Blieb er wieder ohne Daten, sagt erst die Nachfrage, ob es ihn noch gibt; mit etag gälte er dort als gelistet.
   const absent = Object.keys(prevEtags).filter((p) => !(p in etags) && (!(p in got.etags) || p in got.open));
   for (const p of absent) delete got.etags[p];

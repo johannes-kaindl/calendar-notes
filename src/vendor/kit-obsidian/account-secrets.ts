@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/account-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/account-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/account-secrets.ts
 //
 // Schlüsselbund-Kennung je Konto und der Umstieg aller Konten darauf, über `device-secrets`. Herkunft: calendar-notes und mailstone `obsidian/account-secrets.ts` (bis auf die Plugin-Kennung gleich).

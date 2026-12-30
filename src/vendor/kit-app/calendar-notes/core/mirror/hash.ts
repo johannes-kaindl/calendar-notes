@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/mirror/hash.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/mirror/hash.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { sha256HexUtf8 } from "../../../../code-kit/sha256";
 import { valueEquals, type FmValue, type ValueEqualsOptions } from "../../../../kit/frontmatter";
 import { unquietValue } from "../../../../kit/quiet-marks";

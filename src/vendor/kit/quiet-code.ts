@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/pure/quiet-code.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/pure/quiet-code.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Fremder Text (Modell, Server, Dokument), der in einer Notiz steht und dort Text bleiben soll.
  *
  *  Code, dessen getrimmter Text mit `=` oder `$=` beginnt, und ein Zaun mit einer der Sprachen in `LANGUAGE` bekommen ein unsichtbares U+2060. `trim()` nimmt es

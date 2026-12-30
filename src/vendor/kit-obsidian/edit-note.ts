@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/edit-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/edit-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Eine Notiz ändern wie mit `vault.process`, aber so, dass die Änderung auch dann bleibt, wenn die Notiz offen ist. `vault.process`, `processFrontMatter`, `vault.append` und `vault.modify` schreiben nur die
 // Datei: Steht im offenen Editor Ungesichertes, legt Obsidian beim nächsten Sichern den alten Text darüber, und wer schon Erfolg gemeldet hat, hat etwas Falsches gemeldet.
 //

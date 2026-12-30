@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/obsidian/note-flush.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/obsidian/note-flush.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Vor dem Lesen und Schreiben an der Platte (Stand sichern, Lauf zurückholen): Die Platte trägt, was die Person sieht. Obsidian sichert Getipptes erst nach rund 2 s, und wer solange die Platte liest,
 // sichert einen alten Stand; wer sie dann überschreibt, verliert seine Änderung ans nächste Sichern. Gemessen im Nachbau `tests/helpers/ports` (Obsidian 1.16.2), Tests: `note-flush`.
 // Wer eine Notiz über `editNote`, `editAtomic`, `swapNote` oder `readNoteText` liest und schreibt, braucht das nicht: Dort gilt der offene Editor. Wer vor `editNote` ein Vorabbild von der Platte nimmt,

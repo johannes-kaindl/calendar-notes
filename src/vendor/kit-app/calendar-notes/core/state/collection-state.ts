@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncSnapshot } from "../dav/sync";
 import type { FmVal } from "../mirror/profile";
 
@@ -22,6 +22,8 @@ export interface ObjectState {
   unprotected?: true;
   /** Jeder Lauf mit bereitem Pseudonymizer versucht den Schutz noch einmal. `unprotected` ohne diese Marke: es fehlt eine Entscheidung, die der nächste Abgleich von Hand erfragt. */
   retry?: true;
+  /** Der etag, mit dem der Termin zuletzt hinter den Zeitraum verlegt ankam. Tritt er unverändert wieder ein, entsteht eine von Hand gelöschte Notiz nicht neu. */
+  left?: string;
 }
 export interface RunInfo {
   at: string;
@@ -50,6 +52,8 @@ export interface CollectionState {
   announced?: string[];
   /** Mit welcher Leseweise die Objekte aufgenommen sind (`READ_AS`, `markReread`). */
   readAs?: number;
+  /** Zeitraum, für den der Kalender zuletzt gelistet wurde (nur Termine). */
+  windowKey?: string;
 }
 export const HISTORY_MAX = 10;
 /** 1: Namen mit Komma, Semikolon, Rückstrich, einem anderen Zeichen am Rand oder einem Zusatz in Klammern, weitere Vornamen, der Spitzname und „Name, Vorname, Titel“ gehen auch im Rohtext durch die Erkennung, und der
@@ -93,6 +97,7 @@ interface LegacyObjectState {
   history?: unknown;
   unprotected?: unknown;
   retry?: unknown;
+  left?: unknown;
 }
 
 function migrateObject(o: LegacyObjectState): ObjectState {
@@ -103,7 +108,8 @@ function migrateObject(o: LegacyObjectState): ObjectState {
   const unprotected = o.unprotected === true ? { unprotected: true as const } : {};
   const retry = o.retry === true ? { retry: true as const } : {};
   if (o.notes && typeof o.notes === "object") {
-    return { uid, etag, raw, notes: o.notes, history, ...unprotected, ...retry };
+    const left = typeof o.left === "string" ? { left: o.left } : {};
+    return { uid, etag, raw, notes: o.notes, history, ...unprotected, ...retry, ...left };
   }
   // altes Schema: notePaths + written + hash galten fuer alle Pfade gemeinsam
   const notePaths = o.notePaths && typeof o.notePaths === "object" ? o.notePaths : {};
@@ -139,5 +145,6 @@ export function parseState(json: unknown, source: string): CollectionState {
     ...(typeof j["expandKey"] === "string" ? { expandKey: j["expandKey"] } : {}),
     ...(Array.isArray(j["announced"]) ? { announced: j["announced"].filter((h): h is string => typeof h === "string") } : {}),
     ...(typeof j["readAs"] === "number" ? { readAs: j["readAs"] } : {}),
+    ...(typeof j["windowKey"] === "string" ? { windowKey: j["windowKey"] } : {}),
   };
 }

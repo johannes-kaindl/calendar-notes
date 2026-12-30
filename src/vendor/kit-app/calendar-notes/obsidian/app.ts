@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItemsRevealed, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { revealText } from "../core/sync/execute";
@@ -190,14 +190,25 @@ export class CalendarNotesApp {
     }
   }
 
-  private recordRun(finishedAt: string, results: CollectionRunResult[]): void {
+  /** `interactive`: der Nutzer hat den Lauf ausgeloest und bekommt fehlende Passwoerter gemeldet. */
+  private recordRun(finishedAt: string, results: CollectionRunResult[], interactive: boolean): void {
+    const unsent = new Set<string>();
     for (const r of results) {
       // dryRun schreibt nichts; "busy" (Ueberlappung mit einem anderen Lauf) ist ebenfalls kein
       // echtes Ergebnis — beides wuerde sonst den zuletzt ECHTEN Status im Cache ueberschreiben.
       if (r.dryRun || r.skippedReason === "busy") continue;
-      this.lastRunCache.set(r.collectionId, toRunInfo(finishedAt, r));
+      // Ohne Passwort ging nichts hinaus: das ist kein gelungener Lauf.
+      const error = r.skippedReason === "no-secret" ? this.noSecretMessage(r.collectionId) : undefined;
+      if (error !== undefined) unsent.add(error);
+      this.lastRunCache.set(r.collectionId, toRunInfo(finishedAt, error !== undefined ? { ...r, ok: false, error } : r));
     }
+    if (interactive) for (const message of unsent) new Notice(message);
     this.settingTab.update();
+  }
+
+  private noSecretMessage(collectionId: string): string {
+    const accountId = this.settings.collections.find((c) => c.id === collectionId)?.accountId;
+    return t("core.error.noSecret", this.settings.accounts.find((a) => a.id === accountId)?.name ?? accountId ?? collectionId);
   }
 
   /** Fire-and-forget fuer Kommandos/Timer: eine Ablehnung (Wurf VOR dem Try/Catch je Sammlung
@@ -215,7 +226,7 @@ export class CalendarNotesApp {
       discover: (account) => this.discoverAccount(account),
       allowedHosts: (account) => this.deviceHosts.allowed(account),
       syncNow: (collectionId) => {
-        if (collectionId) this.fireAndForget(this.service.runCollection(collectionId, { interactive: true }).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
+        if (collectionId) this.fireAndForget(this.service.runCollection(collectionId, { interactive: true }).then((r) => this.recordRun(new Date().toISOString(), [r], true)), t("notice.what.sync"));
         else this.fireAndForget(this.runAll({ interactive: true }), t("notice.what.sync"));
       },
       preview: () => this.fireAndForget(this.previewSync(), t("notice.what.preview")),
@@ -298,7 +309,7 @@ export class CalendarNotesApp {
 
   async runAll(opts?: { interactive?: boolean }): Promise<void> {
     const result = await this.service.runAll(opts?.interactive ? { interactive: true } : undefined);
-    this.recordRun(result.finishedAt, result.collections);
+    this.recordRun(result.finishedAt, result.collections, opts?.interactive === true);
   }
 
   private async previewSync(): Promise<void> {
@@ -318,7 +329,7 @@ export class CalendarNotesApp {
       return;
     }
     void this.pickCollection(enabled, t("cmd.syncCollection.placeholder")).then((c) => {
-      if (c) this.fireAndForget(this.service.runCollection(c.id, { interactive: true }).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
+      if (c) this.fireAndForget(this.service.runCollection(c.id, { interactive: true }).then((r) => this.recordRun(new Date().toISOString(), [r], true)), t("notice.what.sync"));
     });
   }
 
@@ -346,7 +357,7 @@ export class CalendarNotesApp {
     openPreview(
       this.app,
       { startedAt, finishedAt: new Date().toISOString(), collections: [dry] },
-      () => this.fireAndForget(this.service.runCollection(collectionId, { interactive: true, rebuild: true }).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.rebuild")),
+      () => this.fireAndForget(this.service.runCollection(collectionId, { interactive: true, rebuild: true }).then((r) => this.recordRun(new Date().toISOString(), [r], true)), t("notice.what.rebuild")),
       (id) => this.settings.collections.find((c) => c.id === id)?.displayName ?? id,
     );
   }

@@ -1,14 +1,14 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type ServerDelta, type SyncSnapshot } from "../dav/sync";
 import type { NotePlan } from "../mirror/plan";
 import type { MappingProfile } from "../mirror/profile";
-import { keepCollectionMark, keepFailed } from "./keep-failed";
+import { keepCollectionMark, keepFailed, keepOpen } from "./keep-failed";
 import { hrefPath, resolveHref } from "../dav/url";
 import { applyDelta, surelyInWindow } from "../mirror/apply";
 import { healBytes, recallLost, settleMissing } from "./missing";
-import { expandKeyOf, filterDelta, filterKeyOf, markReread, reexpandSnapshot, refilterSnapshot, rereadDue, rereadMarked, stampRead } from "./filter";
+import { expandKeyOf, filterDelta, filterKeyOf, markReread, reexpandSnapshot, refilterSnapshot, rereadDue, rereadMarked, rewindowSnapshot, stampRead } from "./filter";
 import { answers, protectDelta, protectStored } from "../transform/protect-delta";
 import { healDataLines } from "../transform/heal-data-lines";
 import { revealRaw, revealText } from "./execute";
@@ -177,7 +177,8 @@ export class SyncService {
     let state = refiltered.state;
     if (rebuild) { const { filtered: _f, ...rest } = state; state = rest; }
     const expandWindow = windowFor(this.deps.now(), settings.sync.pastDays, settings.sync.futureDays);
-    const reexpanded = reexpandSnapshot(state, refiltered.snapshot, profile.kind === "event" ? expandKeyOf(col, expandWindow) : undefined);
+    const rewindowed = rewindowSnapshot(state, refiltered.snapshot, profile.kind === "event" ? expandWindow : undefined);
+    const reexpanded = reexpandSnapshot(rewindowed.state, rewindowed.snapshot, profile.kind === "event" ? expandKeyOf(col, expandWindow) : undefined);
     state = reexpanded.state;
     if (profile.kind !== "todo") state = healDataLines(state, (line) => { const r = revealText(this.deps, col, line); return r.ok ? r.text : undefined; });
     // Ein Neuaufbau, der nicht fertig wird, darf den alten ctag nicht behalten: er gleicht dem Server, und kein Lauf holte das Liegengebliebene nach.
@@ -274,6 +275,7 @@ export class SyncService {
       if (pending.length > 0) prot.delta = { ...prot.delta, snapshot: { ...prot.delta.snapshot, etags: { ...prot.delta.snapshot.etags, ...Object.fromEntries(pending.map((hp) => [hp, "*"])) } } };
       const applyResult = applyDelta({
         profile, source, delta: prot.delta, state, lookup, now,
+        ...(rebuild ? { rebuild: true } : {}),
         ...(timeWindow ? { timeWindow } : {}),
         ...(state.expandKey !== undefined ? { expand: { range: expandWindow, noCreate, windowOnly: new Set(Object.entries(prevSnapshot.etags).filter(([, e]) => e === "").map(([hp]) => hp)) } } : {}),
         ...(onlyReread.size > 0 ? { reread: onlyReread } : {}),
@@ -314,6 +316,7 @@ export class SyncService {
       // Ohne gespeichertes Token darf nichts festgehalten werden: jeder Lauf wäre ein Erstabgleich und erführe nie von Gelöschtem.
       const retry = applyResult.retry && (markToKeep.snapshot.syncToken !== undefined || delta.strategy === "etag-diff");
       const incomplete = settled.hold || listed.undelivered.length > 0;
+      const unreadable = [...applyResult.errors, ...prot.errors];
       if (held || retry || incomplete) applyResult.state = keepCollectionMark(applyResult.state, markToKeep);
       for (const [paths, rest] of [[listed.undelivered, "the next sync asks again"], [listed.givenUp, "every sync asks for them again, the rest of the collection goes on"]] as const) {
         if (paths.length === 0) continue;
@@ -381,6 +384,7 @@ export class SyncService {
       }
       // Offen bleibt, was in diesem Lauf wieder scheiterte; was der Lauf nicht geholt hat, bleibt stehen.
       const failedObjects = new Set([...failed].map((p) => applyResult.origin.get(p)).filter((h): h is string => h !== undefined));
+      applyResult.state = keepOpen(applyResult.state, prevSnapshot, [...failedObjects, ...[...prot.waiting, ...unreadable].map((w) => hrefPath(w.href))]);
       // Wer aus dem Zeitraum fiel und keine Notiz mehr hat, bekommt keinen Plan und ist trotzdem erledigt. Bliebe er offen, hielte ihn „*“ für immer in der Liste, und `protectStored` käme nie an seinen Rohtext.
       const delivered = new Set([...applyResult.origin.values(), ...prot.delta.outOfWindow.map((h) => hrefPath(h))]);
       // Beim Neuaufbau zählt auch, was auf den Pseudonymizer wartet, an ihm scheitert oder vom Server nicht kam: sonst schriebe der nächste Lauf es ohne Schonregel.

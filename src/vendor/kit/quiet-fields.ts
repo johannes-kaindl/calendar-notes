@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/pure/quiet-fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/pure/quiet-fields.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // quiet-fields.ts — `quiet-marks` für eine App, deren Kern kein obsidian importiert und deren Notizen aus eigenen Kopffeldern und einer verwalteten Zone bestehen. Kein obsidian-Import.
 //
 // `quietHead` braucht den YAML-Leser, der die Notiz später liest (Obsidians `parseYaml`). Ein Kern ohne obsidian-Import bekommt ihn einmal beim Laden (`useYamlReader`), statt ihn durch jede Funktion zu reichen.

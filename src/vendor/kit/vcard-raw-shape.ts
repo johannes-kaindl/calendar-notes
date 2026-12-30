@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/pure/vcard-raw-shape.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/pure/vcard-raw-shape.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Rohtext von vCard und iCalendar vor und nach dem Pseudonymisieren (Welle 48, p-cal; Erstverbraucher calendar-notes). Obsidian-frei und ohne Vault-Annahme: Kandidat für code-kit, sobald dort ein Tag ansteht.
 //
 // Gegliederte Anschrift im Rohtext: `ADR:;;Straße;Ort;;PLZ;` trägt Ort und Postleitzahl durch Semikolon getrennt, und die Erkennung des Pseudonymizers findet sie nur zusammen im
@@ -323,6 +323,97 @@ export function restoreBytes(raw: string, original: string): string | undefined 
   return withStop(mine.join(""), unfoldLines(raw));
 }
 
+// ---- Text in einem Verweis ----------------------------------------------------------------------------------------
+//
+// Thunderbird schreibt eine formatierte Beschreibung zweimal: als Text und als HTML, prozentkodiert, in einem Parameter (`DESCRIPTION;ALTREP="data:text/html,%3Cb%3E…":…`, RFC 5545 3.2.1). Vor jedem Namen steht dort
+// `%20`, ein Umlaut als `%C3%BC`: eine Erkennung findet nichts, und zurück gehört der Wert wieder kodiert. Links (`https:`) gehen den gewöhnlichen Weg. Die Erkennung liest Markdown, der Text eines Verweises
+// ist keines: was dort eine Stelle schützen würde (Code, Kommentar, Formel, Klammern, Tag), sieht sie als unsichtbares Zeichen ohne Ziffer und Buchstaben (`hideMarks`). Eine URL bleibt eine URL: Nummern in einem Link (Konferenzraum, Messenger) sind keine Telefonnummer und werden nicht umgeschrieben.
+// Grenzen: Ein Zeichen in einem zurückgesetzten Wert (`@`, `+`, `,`) kommt so, wie der übrige Verweis es durchgehend schreibt, sonst kodiert, auch wenn es dort unkodiert stand; der gelesene Text ist derselbe. Steht in einem früher ersetzten
+// Verweis ein Platzhalter mitten in einer Prozentfolge, ist der Verweis nicht lesbar und bleibt, wie er ist. Eine Zeichenfolge wie `%C3` in einem eingesetzten Wert gilt als schon kodiert: so stehen Werte
+// in der Tabelle, die eine Erkennung am kodierten Text gefunden hat. Ein `%` direkt vor einem Wert, der wie eine Hex-Folge beginnt, kommt unkodiert zurück.
+
+const DATA_TEXT = /="data:(?![^",]*;base64)[^",]*,([^"]*)"/gi;
+
+/** Der Text eines `data:`-Verweises. `undefined`, wenn er kein UTF-8 ist. */
+function readCoded(coded: string): string | undefined {
+  try { return decodeURIComponent(coded); } catch { return undefined; }
+}
+
+/** Die unsichtbaren Gegenstücke liegen im Bereich für eigene Zeichen, je eines so lang wie sein Zeichen. */
+const MARK_BASE = 0xe900;
+const HIDDEN_MARKS = /[\ue900-\ue97f]/g;
+const MARKS = /^---(?=[ \t]*(?:\r?\n|$))|[`$#\]]|%{2,}|%(?=[0-9a-f]{2})|~{3,}|<(?=!--)/gi;
+const unseen = (text: string): string => text.replace(/[\s\S]/g, (c) => String.fromCharCode(MARK_BASE + c.charCodeAt(0)));
+const hideMarks = (text: string): string => text.replace(MARKS, unseen);
+const showMarks = (text: string): string => text.replace(HIDDEN_MARKS, (c) => String.fromCharCode(c.charCodeAt(0) - MARK_BASE));
+
+/** Ein Zeichen, wie es kodiert dasteht: eine UTF-8-Folge oder das Zeichen selbst. */
+const CODED_UNIT = /%(?:[0-7][0-9a-f]|[cd][0-9a-f]%[89ab][0-9a-f]|e[0-9a-f](?:%[89ab][0-9a-f]){2}|f[0-7](?:%[89ab][0-9a-f]){3})|[\s\S]/giu;
+
+/** Welche Stelle von `text` unverändert aus welcher Stelle von `before` stammt. Geschnitten wird die Seite mit den Platzhaltern, ihre Stücke dazwischen werden in der anderen der Reihe nach gesucht. */
+function unchanged(text: string, before: string): Map<number, number> {
+  // Auch geklebte Kennungen ohne Ziffer zählen: eine Stelle zu viel kostet nur die alte Schreibweise, eine zu wenig verschiebt die Zuordnung.
+  const spots = (v: string) => [...v.matchAll(new RegExp(PLACEHOLDER_ANYWHERE, "gi"))].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  const [mine, old] = [spots(text), spots(before)];
+  const forward = mine.length >= old.length;
+  const [cut, other, at] = forward ? [text, before, mine] : [before, text, old];
+  const out = new Map<number, number>();
+  let done = 0;
+  let from = 0;
+  for (let i = 0; i <= at.length; i++) {
+    const piece = cut.slice(done, at[i]?.start ?? cut.length);
+    const found = i === 0 ? (other.startsWith(piece) ? 0 : -1) : i === at.length ? (other.endsWith(piece) && other.length - piece.length >= from ? other.length - piece.length : -1) : other.indexOf(piece, from);
+    if (found >= 0) {
+      for (let k = 0; k < piece.length; k++) out.set(forward ? done + k : found + k, forward ? found + k : done + k);
+      from = found + piece.length;
+    }
+    done = at[i]?.end ?? done;
+  }
+  return out;
+}
+
+/** Gegenstück zu `readCoded`. Was unverändert ist, behält seine Schreibweise aus `coded`; Neues wird kodiert, außer das Zeichen steht dort nur unkodiert. */
+function writeCoded(text: string, coded: string): string {
+  const units = (coded.match(CODED_UNIT) ?? []).map((raw) => ({ raw, read: raw.length > 2 ? decodeURIComponent(raw) : raw }));
+  const encoded = new Set(units.filter((u) => u.raw !== u.read).map((u) => u.read));
+  const bare = new Set(units.filter((u) => u.raw === u.read && !encoded.has(u.read)).map((u) => u.raw));
+  const unitAt = new Map<number, { raw: string; read: string }>();
+  let before = "";
+  for (const u of units) { unitAt.set(before.length, u); before += u.read; }
+  const shown = before.search(HIDDEN_MARKS) < 0 ? showMarks(text) : text;
+  const kept = unchanged(shown, before);
+  let out = "";
+  for (let i = 0; i < shown.length;) {
+    const from = kept.get(i);
+    const unit = from === undefined ? undefined : unitAt.get(from);
+    if (from !== undefined && unit !== undefined && kept.get(i + unit.read.length - 1) === from + unit.read.length - 1) { out += unit.raw; i += unit.read.length; continue; }
+    const written = /^%[0-9a-f]{2}/i.exec(text.slice(i, i + 3))?.[0];
+    // Steht die Folge schon im gelesenen Text, ist sie dort Inhalt und wird kodiert: ein geklebter Platzhalter verschiebt sonst die Zuordnung, und aus `%23` würde `#`.
+    if (written !== undefined && !before.includes(written)) { out += written; i += written.length; continue; }
+    const ch = String.fromCodePoint(shown.codePointAt(i) ?? 0);
+    out += ch !== "%" && bare.has(ch) ? ch : /^[\ud800-\udfff]$/.test(ch) ? "%EF%BF%BD" : encodeURIComponent(ch);
+    i += ch.length;
+  }
+  return out;
+}
+
+/** Nimmt die lesbaren Texte aus den Verweisen im Kopf einer entfalteten Zeile; an ihrer Stelle steht `ADR_MARK`. */
+function cutCoded(line: string): { line: string; texts: { coded: string; text: string }[] } | undefined {
+  if (line.includes(ADR_MARK) || !/="data:/i.test(line)) return undefined;
+  const texts: { coded: string; text: string }[] = [];
+  const head = headEnd(line);
+  const cut = line.slice(0, head).replace(DATA_TEXT, (whole: string, coded: string) => {
+    const text = coded === "" ? undefined : readCoded(coded);
+    if (text === undefined) return whole;
+    texts.push({ coded, text });
+    return `${whole.slice(0, -1 - coded.length)}${ADR_MARK}"`;
+  });
+  return texts.length === 0 ? undefined : { line: cut + line.slice(head), texts };
+}
+
+/** Ob ein Rohtext lesbaren Text in einem Verweis trägt. Auch mit Platzhaltern darin: daneben kann noch ein Wert offen stehen. */
+export const hidesCoded = (raw: string): boolean => /="data:/i.test(raw) && unfoldLines(raw).split(/\r?\n/).some((line) => cutCoded(line) !== undefined);
+
 /** Zeilen aus einem einzigen Text: ein bloßes Komma trennt dort nichts, die Kalenderbibliothek läse den Rest aber nicht mehr. */
 const SINGLE_TEXT = new RegExp(`${PREFIX}(?:NOTE|FN|TITLE|ROLE|SUMMARY|DESCRIPTION|LOCATION|COMMENT)[;:]`, "i");
 /** Die gegliederten Felder der vCard. */
@@ -406,13 +497,13 @@ function outbox(lineId: string, pieceId: string): { parts: RawPart[]; line: (tex
 }
 type Outbox = ReturnType<typeof outbox>;
 /** Der Weg einer Zeile zurück: die ersetzte Zeile, oder ein zweiter Durchgang, dessen Texte in `later` liegen. `undefined`: die Antwort passt nicht zur Zeile. */
-type Back = (results: Results, later: Outbox) => string | ((results: Results) => string) | undefined;
+type Back = (results: Results, later: Outbox) => string | ((results: Results) => string | undefined) | undefined;
 
 /** Der Name einer Person in seinen Teilen: keiner reicht über ein Semikolon hinweg, sonst stünden Nach- und Vorname in einem Platzhalter, und wer den Vornamen ändert, behielte den alten im Nachnamen. */
 const NAME_LINE = new RegExp(`${PREFIX}N[;:]`, "i");
 
-/** Eine Zeile, die für sich durch die Erkennung geht; `undefined`, wenn sie im gemeinsamen Text bleiben kann. */
-function ownLine(line: string, box: Outbox): Back | undefined {
+/** Eine Zeile, die für sich durch die Erkennung geht; `undefined`, wenn sie im gemeinsamen Text bleiben kann (nie mit `alone`). */
+function ownLine(line: string, box: Outbox, alone = false): Back | undefined {
   const at = headEnd(line);
   const { head, bits } = ownValue(line.slice(0, at));
   const bare = head + line.slice(at);
@@ -420,7 +511,7 @@ function ownLine(line: string, box: Outbox): Back | undefined {
   const one = isOneText(line);
   const name = at > 0 && NAME_LINE.test(line);
   const parted = at > 0 && !one && (name || hasMasked(value));
-  if (bits === undefined && !one && !parted && openBreaks(line) === line && !CROSSES_LINES.test(line) && !line.startsWith(STAND_IN)) return undefined;
+  if (!alone && bits === undefined && !one && !parted && openBreaks(line) === line && !CROSSES_LINES.test(line) && !line.startsWith(STAND_IN)) return undefined;
   /** Ein Platzhalter in einer Zeile ohne Kennzeichnung stammt aus früherer Zeit, sein Wert steht so in der Tabelle, wie der Server ihn schrieb. */
   const old = (nth: number): boolean => bits === undefined || servedAt(bits, nth);
   const whole = name ? box.line(openBreaks(`${head}:`), old) : box.line(one ? openPlain(bare) : openBreaks(bare), old);
@@ -458,14 +549,33 @@ function ownLine(line: string, box: Outbox): Back | undefined {
   };
 }
 
+/** Eine Zeile mit Text in einem Verweis (`cutCoded`): der Text geht für sich und dekodiert, die Zeile ohne ihn wie jede andere. */
+function codedLine(line: string, box: Outbox): Back | undefined {
+  const cut = cutCoded(line);
+  const rest = cut === undefined ? undefined : ownLine(cut.line, box, true);
+  if (cut === undefined || rest === undefined) return undefined;
+  const sent = (text: string): Run[] => runsOf(text, () => true).map((r) => (r.served !== undefined || text.search(HIDDEN_MARKS) >= 0 ? r : { text: hideMarks(r.text) }));
+  const texts = cut.texts.map((t) => ({ ...t, back: box.piece(sent(t.text)) }));
+  return (results, later) => {
+    const written = texts.map((t) => { const r = t.back(results, true); return r.same ? t.coded : writeCoded(r.text, t.coded); });
+    const put = (text: string | undefined): string | undefined => {
+      const around = text?.split(ADR_MARK) ?? [];
+      return around.length === written.length + 1 ? around.map((a, i) => a + (written[i] ?? "")).join("") : undefined;
+    };
+    const next = rest(results, later);
+    return typeof next === "function" ? (again) => put(next(again)) : put(next);
+  };
+}
+
 /** Teilt den entfalteten Rohtext für eine Erkennung, die Markdown liest: zuerst der Text (`raw`), dann jede Zeile mit einem Umbruch im Wert oder zeilenübergreifender Auszeichnung für sich, mit echten Umbrüchen;
  *  im Text steht für sie eine Ersatzzeile. Lesbare Zeilen mit Zeit, Regel, Zahl oder festem Wort (`dataLine`) stehen in keinem Teil: ein Datum ohne Uhrzeit gälte als Telefonnummer, ein Wochentag als Name. Ebenso
  *  fehlen die Bytes von Foto, Anhang und Kartenverweis. Eine Zeile aus einem Text steht ohne Maskierung in ihrem Teil (`Zwirner; Kestrel` statt `Zwirner\; Kestrel`). Eine gegliederte mit maskierten Zeichen geht
- *  doppelt hin: ganz und in der Schreibweise des Servers, weil ein Wert über ein Trennzeichen hinweg reichen kann („Straße;PLZ Ort“), und in ihren Stücken ohne Maskierung; `N` nur in Stücken.
+ *  doppelt hin: ganz und in der Schreibweise des Servers, weil ein Wert über ein Trennzeichen hinweg reichen kann („Straße;PLZ Ort“), und in ihren Stücken ohne Maskierung; `N` nur in Stücken. Der Text in einem
+ *  Verweis (`ALTREP="data:text/html,…"`) geht dekodiert und für sich.
  *
- *  `join` setzt alles wieder zusammen; `undefined`, wenn eine Ersatzzeile oder die Stelle der Bytes fehlt. Die Stücke gelten; hat die Erkennung auch in der ganzen Zeile etwas ersetzt, geht diese mit den
+ *  `join` setzt alles wieder zusammen; `undefined`, wenn eine Ersatzzeile oder die Stelle der Bytes oder eines Verweises fehlt. Die Stücke gelten; hat die Erkennung auch in der ganzen Zeile etwas ersetzt, geht diese mit den
  *  eingesetzten Stücken noch einmal hin (`parts`, meist leer). */
-export function splitRaw(raw: string): { parts: RawPart[]; join: (results: Results) => { parts: RawPart[]; join: (results: Results) => string } | undefined } {
+export function splitRaw(raw: string): { parts: RawPart[]; join: (results: Results) => { parts: RawPart[]; join: (results: Results) => string | undefined } | undefined } {
   const own: Back[] = [];
   const box = outbox("raw", "piece");
   const shared = withoutStop(raw).split(/(\r?\n)/).map((line, i) => {
@@ -479,7 +589,7 @@ export function splitRaw(raw: string): { parts: RawPart[]; join: (results: Resul
         const at = text.indexOf(ADR_MARK);
         return at < 0 ? undefined : text.slice(0, at) + cut.bytes + text.slice(at + 1);
       };
-    } else back = dataLine(line) === "readable" ? () => line : ownLine(line, box);
+    } else back = dataLine(line) === "readable" ? () => line : codedLine(line, box) ?? ownLine(line, box);
     return back === undefined ? line : `${STAND_IN}${String(own.push(back))}:`;
   }).join("");
   return {
@@ -497,13 +607,19 @@ export function splitRaw(raw: string): { parts: RawPart[]; join: (results: Resul
         return found ?? "";
       });
       if (next !== own.length || lost) return undefined;
-      return { parts: later.parts, join: (again) => withStop(out.map((x) => (typeof x === "string" ? x : x(again))).join(""), raw) };
+      return {
+        parts: later.parts,
+        join: (again) => {
+          const lines = out.map((x) => (typeof x === "string" ? x : x(again)));
+          return lines.includes(undefined) ? undefined : withStop(lines.join(""), raw);
+        },
+      };
     },
   };
 }
 
-/** Ob der Rohtext Zeilen trägt, die eine Erkennung am Stück nicht ganz liest: maskierte Zeichen, Umbrüche im Wert, Auszeichnung über das Zeilenende hinaus. */
-export const hidesValues = (raw: string): boolean => raw.split(/\r?\n/).some((line) => dataLine(line) !== "readable" && (hasMasked(line.slice(headEnd(line) + 1)) || openBreaks(line) !== line || CROSSES_LINES.test(line)));
+/** Ob der Rohtext Zeilen trägt, die eine Erkennung am Stück nicht ganz liest: maskierte Zeichen, Umbrüche im Wert, Auszeichnung über das Zeilenende hinaus, Text in einem Verweis. */
+export const hidesValues = (raw: string): boolean => hidesCoded(raw) || raw.split(/\r?\n/).some((line) => dataLine(line) !== "readable" && (hasMasked(line.slice(headEnd(line) + 1)) || openBreaks(line) !== line || CROSSES_LINES.test(line)));
 
 /** Wendet `fn` auf jede Inhaltszeile an, mit echten Umbrüchen im Wert; `undefined` von `fn` bricht ab. Erwartet entfalteten Text, Zeilenenden bleiben. */
 export function mapRawLines(raw: string, fn: (line: string) => string | undefined): string | undefined {
@@ -587,7 +703,11 @@ function mapValues(stored: string, fn: MapValue, mask: (line: string, head: numb
     const inner = quoted ? value.slice(1, -1) : value;
     const from = nameEnd + at + whole.indexOf(inner, 1);
     const plain = inner.replace(PAIR, (pair: string, k: number) => (rule(pair, from + k) ? "\n" : pair === "^^" ? "^" : pair === "^'" ? '"' : pair));
-    const next = stop ? undefined : fn(plain, edged(asIs, plain));
+    const link = /^data:(?![^,]*;base64)[^,]*,/i.exec(plain)?.[0] ?? "";
+    const text = link === "" ? undefined : readCoded(plain.slice(link.length));
+    const read = text ?? plain;
+    const back = stop ? undefined : fn(read, edged(asIs, read));
+    const next = text === undefined || back === undefined ? back : back === text ? plain : link + writeCoded(back, plain.slice(link.length));
     if (next === undefined) { stop = true; return whole; }
     if (next === plain) return whole;
     const coded = maskAt(next.replace(/\^([\^'nN])?/g, (m, pair?: string) => (pair !== undefined && !/\^[\^'nN]/.test(plain) ? m : `^^${pair ?? ""}`)).replace(/"/g, "^'"), Infinity, inner, rule, from);
@@ -603,7 +723,7 @@ function mapValues(stored: string, fn: MapValue, mask: (line: string, head: numb
 
 /** Setzt Werte in den Rohtext ein, ohne dessen Form zu brechen: `fn` bekommt je Inhaltszeile den Namen, jeden Parameterwert und den Wert, jeweils ohne Maskierung. Ein geänderter Parameter steht danach nach
  *  RFC 6868 maskiert da und in Anführungszeichen, wenn er Komma, Semikolon oder Doppelpunkt trägt; ein eingesetzter Wert, der `^'`, `^n` oder `^^` schon trägt (so stand der Name im Rohtext), behält sie; ein geänderter Name in Großbuchstaben. `undefined` von `fn` bricht ab, ebenso ein Name, der keiner
- *  ist. Was `fn` nicht ändert, bleibt zeichengleich. Komma, Semikolon und Rückstrich des Werts stehen schon maskiert da; was `fn` dort einsetzt, führt es durch `mask`, sonst endet ein Text beim nächsten Lesen am
+ *  ist. Den Text eines Verweises (`data:text/html,…`) bekommt `fn` dekodiert. Was `fn` nicht ändert, bleibt zeichengleich. Komma, Semikolon und Rückstrich des Werts stehen schon maskiert da; was `fn` dort einsetzt, führt es durch `mask`, sonst endet ein Text beim nächsten Lesen am
  *  ersten Komma. `stored`: der Rohtext, in dem die Werte einmal ersetzt wurden. Was dort schon mit demselben Namen und Wert steht, hat niemand geschrieben, und `mask` lässt es, wie es ist: ein Trennzeichen im
  *  Wert stand dort so. Nur in einer Zeile aus einem einzigen Text wird es auch dann maskiert, dort kann es nichts trennen. Trägt die Zeile dort `OWN_VALUE`, gilt das je Stelle, auch wenn die geschriebene Zeile den
  *  Parameter verloren hat. In eine neue Zeile kommt ein Wert, den `stored` so kennzeichnet, mit genauer Maskierung; jeder andere Platzhalter kann aus einer älteren Tabelle stammen, sein Wert ist dann schon

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
@@ -63,6 +63,8 @@ export interface ApplyInput {
   expand?: { range: Window; noCreate?: ReadonlySet<string>; windowOnly?: ReadonlySet<string> };
   /** Objekte, die nur mit der neuen Leseweise noch einmal kommen: bei unverändertem ETag entsteht eine von Hand gelöschte Notiz nicht neu. */
   reread?: ReadonlySet<string>;
+  /** „Neu aufbauen“: auch gelöschte Notizen entstehen wieder (`ObjectState.left` gilt dann nicht). */
+  rebuild?: boolean;
 }
 export interface ApplyResult {
   plans: NotePlan[];
@@ -148,6 +150,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
   let state = i.state;
   const taken = new Set<string>();
   const erroredHps = new Set<string>();
+  /** Termine, die der Server schon nennt und die hier noch vor dem Zeitraum liegen. */
+  const ahead = new Set<string>();
   const at = i.now.toISOString();
   const origin = new Map<NotePlan, string>();
   const movedFrom = new Map<NotePlan, string>();
@@ -281,6 +285,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         }
       }
       const inWindow = objectInWindow(kind, obj.data, i.timeWindow);
+      // Der Server nennt einen Termin schon, der hier erst morgen in den Zeitraum fällt (er rechnet einen ganzen Tag in der Zone des Kalenders). Mit seinem etag gälte er als erledigt und bekäme nie eine Notiz.
+      if (kind === "event" && !inWindow && i.timeWindow && objectInWindow(kind, obj.data, { start: i.timeWindow.end, end: new Date(8.64e15) })) ahead.add(hp);
       let seriesLink: string | undefined;
       const sameEtag = i.state.objects[hp]?.etag === obj.etag;
       const keep = i.expand?.windowOnly?.has(hp) === true && sameEtag;
@@ -295,6 +301,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           ?? (i.claim && i.claim.uid === it.uid && it.recurrenceId === undefined ? i.lookup.byPath(i.claim.path) : undefined);
         if (!inWindow) {
           if (existing) push(planArchive(i.profile, existing), hp);
+          const os = state.objects[hp];
+          if (kind === "event" && os) state = { ...state, objects: { ...state.objects, [hp]: { ...os, left: obj.etag } } };
           continue;
         }
         const prevNote = state.objects[hp]?.notes[from ?? rid];
@@ -325,7 +333,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           continue;
         }
         if (series && !existing && i.expand?.noCreate?.has(hp) && !prevNote) continue;
-        const deleted = onlyReread && !existing && prevNote !== undefined;
+        const sameAsLeft = !i.rebuild && i.state.objects[hp]?.left === obj.etag;
+        const deleted = (onlyReread || sameAsLeft) && !existing && prevNote !== undefined;
         const path = existing?.path ?? (keep || deleted ? prevNote?.path : undefined) ?? freePath({ ...profile, folder: noteFolder(profile, it.data, it.values) }, noteBasename(profile, it.data), it.uid, i.lookup, taken);
         taken.add(path);
         if (series && rid === "") seriesLink = `[[${path}|${(it.data as EventData).summary.replace(/[[\]|]/g, " ") || path}]]`;
@@ -478,8 +487,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
       if (owned.has(n.path)) continue;
       const note = noteOf(os, rid, n.path);
       if (note && (owned.has(note.path) || pastOccurrence(os, rid, note))) continue;
+      // Fehlt die Notiz, hat die Person sie gelöscht: an einem vergangenen Termin ist dann nichts mehr zu tun und nichts zu melden.
       if (note) push(planArchive(i.profile, note), hp);
-      else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
     }
   }
   const snapshot = { ...i.delta.snapshot, etags: { ...i.delta.snapshot.etags } };
@@ -487,6 +496,11 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     const prevEtag = i.state.snapshot.etags[hp];
     if (prevEtag !== undefined) snapshot.etags[hp] = prevEtag;
     else delete snapshot.etags[hp];
+  }
+  for (const hp of ahead) {
+    // Ohne etag im Lauf nennt die Liste ihn nicht: ein Stern hieße „fehlt in der Liste“, und sie gälte in jedem Lauf als unvollständig.
+    if (state.objects[hp] === undefined || i.delta.snapshot.etags[hp] === undefined) delete snapshot.etags[hp];
+    else snapshot.etags[hp] = "*";
   }
   state = withSnapshot(state, snapshot);
   return { plans, origin, movedFrom, state, errors, counts, retry };
