@@ -5,11 +5,11 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 ### Changed
 
-- A collection that is skipped because no password applies on this device is reported as skipped with the reason, in the settings and on the command line. A sync you start yourself names the account.
+- A collection that is skipped because no password applies on this device no longer counts as a successful run: the settings show the reason, the command line says “with errors”. A sync you start yourself names the account.
 
 ### Fixed
 
-- One broken entry no longer stops a whole calendar or address book. Some servers answer the request for up to 50 entries with an error (500) when they cannot read one of them. The sync then ended, no other change or deletion of that collection arrived, and the notice came only once. The sync now divides the request until it finds the entry, brings in the rest and names the entry. It asks for that entry on its own in every sync, so it arrives as soon as the server can deliver it. If the server answers nothing at all, the sync still ends with the error and changes nothing. If it fails in the middle, what has arrived stays, and the entries it was not asked about do not count as broken.
+- One broken entry no longer stops a whole calendar or address book. Some servers answer the request for up to 50 entries with an error (500) when they cannot read one of them. The sync then ended, no other change or deletion of that collection arrived, and the notice came only once. The sync now divides the request until it finds the entry, brings in the rest and names the entry. It asks for such an entry on its own in later syncs (up to five per sync, in turn), so it arrives once the server can deliver it. If the server answers nothing at all, the sync still ends with the error and changes nothing. If it starts answering with errors in the middle, what has arrived stays, and the entries it was not asked about do not count as broken.
 - An entry the server refused for a while now also arrives if, in the very sync that finally gets it, the pseudonymizer waits for your review or the note cannot be written. Before, no later sync asked for it again.
 - If a contact, event or task is still on an old version because an earlier version of the app missed its change, “Rebuild from the server…” brings the current one. The sync alone cannot see this gap.
 - If the server stops answering in the middle of a sync, the sync ends after the first request that runs into the time limit. Before, it could wait for the full limit up to 50 times, 25 minutes with the default setting.

@@ -155,10 +155,10 @@ Known limits with pseudonymized events and contacts:
 - In the text of an event or contact, names inside code (single backticks or a code block), a tag (`#Kim`), a formula, a comment or a link address stay readable, in the note too. A line that starts with three backticks or `~~~` and has no closing line turns the rest of a description into a code block.
 - **Only the full name is recognized.** A title that names just the last name of a participant (`Call with Sample`) keeps it, in the note too. So does a full name that an underscore joins to a word or a number (`Callback_Kim Sample`, `Kim Sample_2`).
 - In the note, a name stays readable that is itself a category, or that stands between two lines of `---` at the start of a text.
-- In the plugin's stored copy of an event, two kinds of names can stay readable although the note shows a placeholder: names after a code block at the very start of a description, which the tools for a model and the command line then show as well, and names in the formatted copy of a description that Thunderbird adds, which neither of them shows.
+- In the plugin's stored copy of an event, names after a code block at the very start of a description can stay readable although the note shows a placeholder; the tools for a model and the command line then show them as well.
 - While the form for adding or removing an attendee is open, the real address stands in its text field. Obsidian keeps an unencrypted copy of the visible window outside the vault, and the address can end up in it.
 - While the pseudonymizer is locked, an event or contact whose text contains a code that looks like a placeholder, such as a link with `mail_5f3a9c2b1d8e`, cannot be changed. Unlock it and try again.
-- The note of a past event outside the sync range that already carries a clear name keeps it, also after a rebuild; only the stored copy is replaced. To replace the note as well, raise **Days back** so that the range covers the event, and sync by hand after something has changed in that calendar.
+- The note of a past event outside the sync range that already carries a clear name keeps it, also after a rebuild; only the stored copy is replaced. To replace the note as well, raise **Days back** so that the range covers the event, and sync by hand.
 - A past event outside the sync range with a name you were never asked about stays out of the command line and the tools of other plugins until you start a sync yourself and answer. The sync says how many entries wait.
 
 ### Folders for new notes
