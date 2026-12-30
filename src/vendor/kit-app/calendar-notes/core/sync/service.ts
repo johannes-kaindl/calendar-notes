@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type ServerDelta, type SyncSnapshot } from "../dav/sync";
@@ -18,6 +18,7 @@ import { countEventComposition } from "../state/composition";
 import { removeObject, withRun, type CollectionState, type ObjectState, type RunInfo } from "../state/collection-state";
 import type { CollectionRunResult, RunResult, SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
+import { redactUrlCredentials } from "../../../../code-kit/redact";
 import { decodePercent } from "../../../../kit/link-target";
 
 /** 1: Abfragen in Backticks und Codeblöcken. 2: das Zeichen in jedem Feldwert, der es braucht (`quietValue` seit 0.171.2). 3: der Block durch dieselbe Regel wie beim Schreiben (`serverZone`). Kommt eine Form dazu, wird die Zahl erhöht: dann sieht der nächste Abgleich die Notizen noch einmal durch. */
@@ -29,7 +30,8 @@ function zeroCounts(): RunInfo["counts"] {
 
 function errorStringOf(applyErrors: { href: string; message: string }[], execErrors: { path: string; message: string }[]): string | undefined {
   const parts = [...applyErrors.map((e) => `${e.href}: ${e.message}`), ...execErrors.map((e) => `${e.path}: ${e.message}`)];
-  return parts.length ? parts.join("; ") : undefined;
+  // Die Adresse vor der Meldung kann Benutzer und Passwort tragen; der Text steht im Hinweis und im Status.
+  return parts.length ? redactUrlCredentials(parts.join("; "), { mode: "strip" }) : undefined;
 }
 
 /** Die ersten Einträge einer Meldung beim Namen: an ihm findet man den kaputten Eintrag am Server. */

@@ -1,6 +1,6 @@
-// vendored from code-kit@0.149.2, src/ts/pure/text-clip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/text-clip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Cut a text to a budget and say so with a marker: {@link capText} (marker on top of the budget), {@link clipWithin} and {@link truncateMiddle}
- *  (marker inside it). Pure: no I/O.
+ *  (marker inside it); without a marker {@link wholePrefix}. {@link wellFormedDeep} removes half surrogate pairs before a text is sent. Pure: no I/O.
  *
  *  Origin: transmute `core/llm/prompt.ts` `sampleForPrompt` (obsidian-kit `src/apps/transmute`, Welle 42; the reviewer of the
  *  Bibliothek-Gate refused the app-local copy: the same three lines stood in a dozen places).
@@ -10,13 +10,50 @@
 
 /** `text` unchanged when it has at most `maxChars` UTF-16 code units, else its first `maxChars` units followed by `marker`.
  *  The marker comes ON TOP of the budget: the result may be `maxChars + marker.length` long. A budget below zero counts as zero.
- *  The cut is at code units and can split a surrogate pair. A budget of `NaN` is no budget: the text comes back.
+ *  The cut never falls inside a surrogate pair (the kept part is then one unit shorter, see {@link wholePrefix}). A budget of `NaN` is no budget:
+ *  the text comes back.
  *  @example capText("abcdef", 3)          // → "abc…"
  *  @example capText("abcdef", 3, "\n…")   // → "abc\n…" */
 export function capText(text: string, maxChars: number, marker = "…"): string {
   // Written this way round so that `NaN`, which compares false with everything, cuts nothing.
   if (!(text.length > maxChars)) return text;
-  return `${text.slice(0, Math.max(0, maxChars))}${marker}`;
+  return `${wholePrefix(text, maxChars)}${marker}`;
+}
+
+/** The first `maxUnits` UTF-16 code units of `text`, one less where that many would end in the middle of a surrogate pair: half an emoji is no
+ *  text, and strict servers reject a request that holds one (HTTP 400, „lone leading surrogate“). Below zero counts as zero; `NaN` is no limit.
+ *  Use it instead of `text.slice(0, maxUnits)` wherever the result is sent or written.
+ *  @example wholePrefix("a😀b", 2) // → "a" */
+export function wholePrefix(text: string, maxUnits: number): string {
+  if (!(text.length > maxUnits)) return text;
+  let end = Math.max(0, Math.floor(maxUnits));
+  const last = text.charCodeAt(end - 1);
+  const next = text.charCodeAt(end);
+  if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--;
+  return text.slice(0, end);
+}
+
+/** `value` with every lone surrogate in its strings replaced by U+FFFD, through arrays and plain objects (keys too); the safety net before a
+ *  body goes to a server. What holds none comes back as it is (the same reference). Other objects (class instances) are not looked into. */
+export function wellFormedDeep<T>(value: T): T {
+  if (typeof value === "string") return value.replace(/\p{Surrogate}/gu, "\ufffd") as T;
+  if (Array.isArray(value)) {
+    const items = value as readonly unknown[];
+    const out = items.map((v) => wellFormedDeep(v));
+    return (out.every((v, i) => v === items[i]) ? value : out) as T;
+  }
+  if (value === null || typeof value !== "object") return value;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  // A plain object of another realm has its own `Object.prototype`, whose prototype is null.
+  if (proto !== null && Object.getPrototypeOf(proto) !== null) return value;
+  let changed = false;
+  const entries = Object.entries(value).map(([k, v]): [string, unknown] => {
+    const key = wellFormedDeep(k);
+    const next = wellFormedDeep(v as unknown);
+    if (key !== k || next !== v) changed = true;
+    return [key, next];
+  });
+  return (changed ? Object.fromEntries(entries) : value) as T;
 }
 
 /** The first `count` code points of `text`. */

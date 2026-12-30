@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/sync/filter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/sync/filter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Import-Filter einer Sammlung: Serientermine auslassen, Titelmuster überspringen. Er entscheidet nur über NEUE Notizen:
 // hat ein Objekt schon eine Notiz, läuft es unverändert durch den Abgleich (nie löschen oder archivieren, weil ein Filter es jetzt träfe).
 import type { PseudonymizeMode } from "../../../../kit/pseudonymize-mode";

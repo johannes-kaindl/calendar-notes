@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/placeholder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/placeholder.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: new in code-kit (Welle 36, kp2, order 2 of the pseudonymizer design, spec section 8.1, released by Johannes 2026-11-18 22:44). Sibling of
 // `createRedactionSession` in `redact.ts`, not part of it: that session numbers placeholders per session and cannot be serialized; these placeholders
 // carry a random ID that outlives the session and stands in the notes.
@@ -17,7 +17,8 @@
 // character that is no letter and no digit (any script: `\p{L}`, `\p{Nd}`, `\p{Nl}`; a raised digit is none), or at the edge of the text: `Person_k3x9m2ab7q_Mailbox`,
 // `Person_k3x9`, `xPerson_k3x9m2ab7q`, `Person_k3x9m2ab7q_1` and `Person_k3x9m2ab7q_100` are none. Underscores at the edge are read past: a run of them
 // belongs to a word only when a letter or digit stands behind it, so `_Person_k3x9m2ab7q_` (emphasis in Markdown) holds one and `a_Person_k3x9m2ab7q` none
-// (up to 0.145.0 an underscore always ruled it out, and the way back left emphasised placeholders in the text).
+// (up to 0.145.0 an underscore always ruled it out, and the way back left emphasised placeholders in the text). A written line break or tab (`\n`, `\r`, `\t`
+// behind an odd number of backslashes, JSON inside a text) is no letter either: `\nPerson_k3x9m2ab7q` holds one.
 //
 // Linear time, no lookbehind (iOS Safari before 16.4 does not parse it): one global regular expression finds the CANDIDATES, the boundary is read from
 // the neighbouring code point by plain code (so it is the Unicode letter, not an ASCII guess). The expression has no `u` flag on purpose: with `i`
@@ -78,13 +79,25 @@ const UNDERSCORE = 95;
 
 const isCombiningAccent = (code: number): boolean => code >= 0x300 && code <= 0x36f;
 
+const BACKSLASH = 92;
+
+/** True when `end` stands behind a written line break or tab: `n`, `r` or `t` behind an odd number of backslashes, as in JSON inside a text. With an even number the backslashes are
+ *  themselves meant, and the letter belongs to the word. */
+function behindWrittenBreak(text: string, end: number): boolean {
+  const letter = text.charAt(end - 1);
+  if (letter !== "n" && letter !== "r" && letter !== "t") return false;
+  let at = end - 2;
+  while (at >= 0 && text.charCodeAt(at) === BACKSLASH) at -= 1;
+  return (end - 2 - at) % 2 === 1;
+}
+
 /** True when a word runs up to `index`: the code point in front is a letter or digit of any script, also with underscores between them (`a_|`, not `_|`). In front of
- *  underscores the accents of a decomposed letter are read past, so `Größe_|` counts the same in both spellings. */
+ *  underscores the accents of a decomposed letter are read past, so `Größe_|` counts the same in both spellings. A written `\n`, `\r` or `\t` parts like the character it stands for. */
 export function wordRunsBefore(text: string, index: number): boolean {
   let end = index;
   while (end > 0 && text.charCodeAt(end - 1) === UNDERSCORE) end -= 1;
   if (end < index) while (end > 0 && isCombiningAccent(text.charCodeAt(end - 1))) end -= 1;
-  if (end <= 0) return false;
+  if (end <= 0 || behindWrittenBreak(text, end)) return false;
   let from = end - 1;
   const low = text.charCodeAt(from);
   if (low >= 0xdc00 && low <= 0xdfff && from > 0) {

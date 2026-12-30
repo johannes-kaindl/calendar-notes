@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/obsidian/secret-setting.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/secret-setting.ts
 //
 // Die Geheimnis-Zeile (Welle 42, Einstellungs-Angleichung K3): maskiertes Feld mit Zeigen-Knopf, Ablage im Schlüsselbund. Eigenes Modul neben `secrets`, damit der Schlüsselbund-Zugang ohne
@@ -24,6 +24,7 @@ import { Setting, type SettingDefinitionRender } from "obsidian";
 import { errorMessage } from "../code-kit/error-message";
 import { persistSecretValue } from "../code-kit/secret-value";
 import type { SecretStore } from "../code-kit/secrets";
+import type { DeviceSecretStore } from "./device-secrets";
 import { fillText, kitTexts, settingStatusBlock } from "./setting-status";
 
 export interface SecretSettingTexts {
@@ -41,6 +42,12 @@ export interface SecretSettingTexts {
   applyFailed: string;
   /** `{message}`; `onClearFailed` scheiterte, die Kopie des Trägers liegt noch. */
   clearCopyFailed: string;
+  /** Unter dem leeren Feld, wenn die Einstellungen einen Wert erwarten, dieses Gerät aber keinen hat (`DeviceSecretStore.awaited`). */
+  missing: string;
+  /** Ebenso, wenn ein anderes Gerät Server oder Benutzername geändert hat. */
+  targetChanged: string;
+  /** Unter dem gerade geleerten Feld. */
+  removed: string;
 }
 
 export const SECRET_SETTING_TEXTS_EN: SecretSettingTexts = {
@@ -52,6 +59,9 @@ export const SECRET_SETTING_TEXTS_EN: SecretSettingTexts = {
   deleteFailed: "The keychain entry could not be removed: {message}",
   applyFailed: "Stored in the keychain, but applying it failed: {message}",
   clearCopyFailed: "The value could not be removed from the settings file either: {message}",
+  missing: "Nothing is stored on this device yet. Enter the value here.",
+  targetChanged: "Another device changed the server or the user name. The value stored on this device is not used for it. Enter the one that belongs to it.",
+  removed: "Removed from this device. Other devices keep theirs. To make the value invalid everywhere, change or revoke it with the provider.",
 };
 
 export const SECRET_SETTING_TEXTS_DE: SecretSettingTexts = {
@@ -63,6 +73,9 @@ export const SECRET_SETTING_TEXTS_DE: SecretSettingTexts = {
   deleteFailed: "Der Eintrag im Schlüsselbund ließ sich nicht löschen: {message}",
   applyFailed: "Im Schlüsselbund gespeichert, aber das Übernehmen scheiterte: {message}",
   clearCopyFailed: "Auch aus der Einstellungsdatei ließ sich der Wert nicht entfernen: {message}",
+  missing: "Auf diesem Gerät ist noch nichts gespeichert. Gib den Wert hier ein.",
+  targetChanged: "Ein anderes Gerät hat den Server oder den Benutzernamen geändert. Der hier gespeicherte Wert wird dafür nicht benutzt. Gib den passenden ein.",
+  removed: "Auf diesem Gerät entfernt. Andere Geräte behalten ihren Wert. Damit er überall ungültig wird, ändere oder widerrufe ihn beim Anbieter.",
 };
 
 /** Die Texte von `lang` (Vorgabe Englisch), die angegebenen Felder ersetzt. */
@@ -75,8 +88,8 @@ export interface SecretSettingOptions {
   desc?: string;
   /** Zusätzliche Suchbegriffe; „token“, „password“, „api key“, „secret“ und die deutschen Wörter stehen immer dabei. */
   aliases?: string[];
-  /** Der Schlüsselbund (`obsidianSecretStore(app)`); `null`, wenn es keinen gibt. */
-  store: SecretStore | null;
+  /** Der Schlüsselbund (`obsidianSecretStore(app)`); `null`, wenn es keinen gibt. Mit `DeviceSecrets.store` sagt die Zeile unter dem leeren Feld auch, warum hier nichts gilt. */
+  store: SecretStore | DeviceSecretStore | null;
   /** Schlüsselbund-Id, fest je Feld (`secretIdFor`). */
   id: string;
   /** Der Wert im Speicher des Plugins; Vorgabe: aus dem Schlüsselbund gelesen. */
@@ -98,6 +111,9 @@ const SEARCH_WORDS = ["token", "password", "api key", "apikey", "secret", "passw
 /** Nicht gespeicherte Eingaben je Id, nur im Speicher, damit sie ein Neuaufbau der Zeile nicht verwirft. */
 const unsaved = new Map<string, { text: string; message: string; base: string }>();
 
+/** In dieser Sitzung geleerte Felder: Der Hinweis überlebt einen Neuaufbau der Zeile. */
+const removed = new Set<string>();
+
 /** Zeichnet die Geheimnis-Zeile in eine vorhandene `Setting`-Zeile (Name, Beschreibung, Feld, Zeigen-Knopf) und gibt den Abbau zurück. */
 export function applySecretSetting(setting: Setting, o: SecretSettingOptions): () => void {
   const texts = resolveSecretSettingTexts({ ...o.texts, lang: o.lang });
@@ -106,6 +122,17 @@ export function applySecretSetting(setting: Setting, o: SecretSettingOptions): (
   const status = settingStatusBlock(setting);
   let dead = false;
   const report = (message: string): void => { if (!dead) status(message === "" ? [] : [{ phase: "error", text: message }]); };
+
+  /** Warum das Feld leer ist; ohne Grund verschwindet die Zeile. */
+  const hint = (): void => {
+    if (dead) return;
+    const why = o.store !== null && "awaited" in o.store ? o.store.awaited(o.id) : null;
+    if (why !== null) status([why === "target" ? { phase: "warning", text: texts.targetChanged } : { phase: "idle", text: texts.missing }]);
+    else status(removed.has(o.id) ? [{ phase: "idle", text: texts.removed }] : []);
+  };
+
+  /** Mit `DeviceSecrets.store` gehört das Feld zu dem Server, der jetzt dasteht. */
+  const field = o.store !== null && "field" in o.store ? o.store.field(o.id) : null;
 
   let shownValue = "";
   let problem = "";
@@ -129,7 +156,16 @@ export function applySecretSetting(setting: Setting, o: SecretSettingOptions): (
     const current = (): string => { try { return o.value !== undefined ? o.value() : o.store?.get(o.id) ?? ""; } catch { return ""; } };
     const keep = (message: string): void => { dirty = true; unsaved.set(o.id, { text, message, base: current() }); report(message); };
     dirty = false;
-    const result = persistSecretValue(text, o.store, o.id);
+    if (field?.moved() === true) {
+      // Ein anderes Gerät hat inzwischen den Server geändert: Das Getippte gilt für den bisherigen, der Speicher der App und die Hinweise gehören schon zum neuen.
+      unsaved.delete(o.id);
+      const { error } = persistSecretValue(text, field, o.id);
+      if (error !== undefined) report(fillText(text === "" ? texts.deleteFailed : texts.saveFailed, { message: error }));
+      else hint();
+      return;
+    }
+    const had = current() !== "";
+    const result = persistSecretValue(text, field ?? o.store, o.id);
     if (result.state === "kept") { keep(fillText(texts.saveFailed, { message: result.error ?? "" })); return; }
     if (result.error !== undefined) {
       const message = fillText(texts.deleteFailed, { message: result.error });
@@ -141,7 +177,9 @@ export function applySecretSetting(setting: Setting, o: SecretSettingOptions): (
       return;
     }
     unsaved.delete(o.id);
-    report("");
+    if (result.value !== "") removed.delete(o.id);
+    else if (had) removed.add(o.id);
+    hint();
     const failed = (e: unknown): void => { keep(fillText(texts.applyFailed, { message: errorMessage(e) })); };
     // Synchron gerufen: der Aufrufer hat den Wert im Speicher, bevor ein Neuaufbau ihn liest.
     try { void Promise.resolve(o.onChange?.(result.value)).catch(failed); } catch (e) { failed(e); }
@@ -170,7 +208,8 @@ export function applySecretSetting(setting: Setting, o: SecretSettingOptions): (
       b.onClick(() => { paint(tx.inputEl.type === "password"); });
     });
   });
-  report(problem);
+  if (problem === "" && shownValue === "") hint();
+  else report(problem);
   return () => { commit(); dead = true; };
 }
 
@@ -188,7 +227,7 @@ export interface SecretDraft {
 
 /** Der Entwurf zur Geheimnis-Zeile eines Dialogs mit „OK“ und „Abbrechen“ (mailstone). Ohne ihn schreibt die Zeile schon beim Verlassen des Felds: Nach einem Abbruch gälte das neue Passwort für den alten Server, und das alte wäre weg.
  *  Beim Abbrechen den Entwurf verwerfen. Beim Bestätigen erst die Zeile abbauen (sie übernimmt eine offene Eingabe), dann `commit`, dann die übrigen Felder speichern. `stored` liest den gespeicherten Wert. */
-export function createSecretDraft(o: { store: SecretStore; stored: () => string; lang?: "en" | "de"; texts?: Partial<SecretSettingTexts> }): SecretDraft {
+export function createSecretDraft(o: { store: SecretStore | DeviceSecretStore; stored: () => string; lang?: "en" | "de"; texts?: Partial<SecretSettingTexts> }): SecretDraft {
   let typed: string | undefined;
   const value = (): string => typed ?? o.stored();
   return {
@@ -197,7 +236,8 @@ export function createSecretDraft(o: { store: SecretStore; stored: () => string;
     changed: () => typed !== undefined,
     commit: (id) => {
       if (typed === undefined) return "";
-      const { error } = persistSecretValue(typed, o.store, id);
+      // Der Dialog trägt Server und Geheimnis zusammen: Es gilt für den Server, der jetzt gespeichert wird, nicht für den beim Öffnen.
+      const { error } = persistSecretValue(typed, "field" in o.store ? o.store.field(id) : o.store, id);
       if (error === undefined) return "";
       const texts = resolveSecretSettingTexts({ ...o.texts, lang: o.lang });
       return fillText(typed === "" ? texts.deleteFailed : texts.saveFailed, { message: error });

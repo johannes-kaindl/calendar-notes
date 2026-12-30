@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { CommandPlan } from "../commands/types";
 import { deleteObject, getObject, headEtag, putObject } from "../dav/client";
 import { DavError } from "../dav/types";
@@ -16,7 +16,7 @@ import { errorMessage } from "../../../../code-kit/error-message";
 import type { CollectionState } from "../state/collection-state";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
 import type { CollectionConfig } from "../settings";
-import { bytesDamaged, foldLines, mapRawValues, openBreaks, PLACEHOLDER_ANYWHERE, PLACEHOLDER_FIELD_WORD, PLACEHOLDER_ID, rewrittenRaw, unfoldLines, unshapeAdr } from "../../../../kit/vcard-raw-shape";
+import { bytesDamaged, foldLines, mapRawValues, openBreaks, PLACEHOLDER_ANYWHERE, PLACEHOLDER_FIELD_WORD, PLACEHOLDER_ID, rewrittenRaw, strandedAdr, unfoldLines, unshapeAdr } from "../../../../kit/vcard-raw-shape";
 
 /** Neutrale Fehlercodes statt deutschsprachiger Strings (`src/core/**` bleibt i18n-frei) —
  *  die Obsidian-Schicht uebersetzt ueber `execute.error.<code>` (s. `obsidian/execute-i18n.ts`). */
@@ -32,15 +32,21 @@ interface Resolved {
   transport: ReturnType<SyncDeps["transportFor"]>;
 }
 
+function accountNow(deps: SyncDeps, account: PluginSettings["accounts"][number]): PluginSettings["accounts"][number] {
+  return deps.settings().accounts.find((a) => a.id === account.id) ?? account;
+}
+
 function resolve(deps: SyncDeps, settings: PluginSettings, plan: CommandPlan): Resolved | { error: ExecuteErrorCode } {
   const col = settings.collections.find((c) => sourceOf(c) === plan.target.source);
   if (!col) return { error: "collection-not-found" };
   const account = settings.accounts.find((a) => a.id === col.accountId);
   if (!account) return { error: "account-not-found" };
   if (!effectiveProfile(settings, col)) return { error: "profile-not-found" };
-  const secret = deps.secrets.get(account.secretId);
+  // Passwort und Server immer aus demselben, jetzigen Stand: `settings` ist der Stand vom Beginn des Stapels, inzwischen kann ein Passwort für einen anderen Server eingegeben sein.
+  const current = accountNow(deps, account);
+  const secret = deps.secrets.get(current.secretId);
   if (secret === null || secret === "") return { error: "no-secret" };
-  const transport = deps.transportFor(account, secret);
+  const transport = deps.transportFor(current, secret);
   return { collectionId: col.id, transport };
 }
 
@@ -98,9 +104,10 @@ export async function resyncObject(
   const profile = effectiveProfile(settings, col);
   if (!account) return { plans: [], error: "account-not-found" };
   if (!profile) return { plans: [], error: "profile-not-found" };
-  const secret = deps.secrets.get(account.secretId);
+  const current = accountNow(deps, account);
+  const secret = deps.secrets.get(current.secretId);
   if (secret === null || secret === "") return { plans: [], error: "no-secret" };
-  const transport = deps.transportFor(account, secret);
+  const transport = deps.transportFor(current, secret);
   const source = sourceOf(col);
   const state = await deps.stateStore.load(source);
   const lookup = await deps.lookupFor(profile, claim ? [claim.path] : undefined);
@@ -294,6 +301,7 @@ export function revealRaw(deps: SyncDeps, col: CollectionConfig | undefined, raw
   const lines = mapRawValues(flat, (value, mask) => { const r = revealText(deps, col, value, mask); return r.ok ? r.text : undefined; }, unfoldLines(stored));
   if (lines === undefined) return { ok: false };
   const text = unshapeAdr(lines);
+  if (strandedAdr(text)) return { ok: false };
   return { ok: true, text: text === flat ? raw : foldLines(text) };
 }
 

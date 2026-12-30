@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { asReadNow } from "../../../../kit/vcard-raw-shape";
 import { scalarToString as str } from "../../../../code-kit/string-list";
 import { fmKeyFor, type FmVal } from "../mirror/profile";

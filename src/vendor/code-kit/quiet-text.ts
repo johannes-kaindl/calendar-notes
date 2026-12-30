@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/quiet-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/quiet-text.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins `obsidian-kit/src/pure/quiet-marks.ts` and `quiet-code.ts` (`quietMarks`, `quietNewMarks`, `unquietMarks`), code unchanged.
 // The name differs on purpose: many plugins vendor both libraries into one folder, and obsidian-kit keeps a `quiet-marks` of its own.
 /** Foreign text stays text in a note. An invisible U+2060 goes in at rare places, {@link unquietMarks} takes it out again. Apply it to the finished

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/obsidian/vault-notes.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { TFile, getFrontMatterInfo, parseYaml, stringifyYaml, type App } from "obsidian";
 import type { ExistingNote, NotePlan } from "../core/mirror/plan";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -11,6 +11,9 @@ import { ensureVaultFolder } from "../../../kit-obsidian/vault-folder";
 import { locateFrontmatter } from "../../../kit/frontmatter";
 import { quietHead, quietValue, unquietValue } from "../../../kit/quiet-marks";
 import { createExclusive } from "../../../kit-obsidian/path-reservation";
+import { editFrontmatter, withProperties } from "../../../kit-obsidian/edit-frontmatter";
+import { editNote } from "../../../kit-obsidian/edit-note";
+import { flushNote } from "../../../kit-obsidian/note-flush";
 
 export type { PlanExecutor };
 
@@ -156,16 +159,6 @@ function asNote(app: App, file: TFile, path: string, raw: string): ExistingNote 
   return { path, frontmatter: noteFields(app, file) ?? {}, body: stripFrontmatter(raw, cache?.frontmatterPosition?.end.offset), raw };
 }
 
-/** Obsidian speichert einen offenen Editor erst nach rund zwei Sekunden: ohne dies laese der Vergleich vor dem Papierkorb den alten Text. */
-async function saveOpenViews(app: App, file: TFile): Promise<void> {
-  const views: { save?: () => Promise<void> }[] = [];
-  app.workspace?.iterateAllLeaves((leaf) => {
-    const view = leaf.view as unknown as { file?: TFile | null; save?: () => Promise<void> };
-    if (view.file === file) views.push(view);
-  });
-  for (const view of views) await view.save?.();
-}
-
 /** Die Felder, wie sie in der Datei stehen. Ein Block, den Obsidian nicht liest (offenes Anfuehrungszeichen), sieht im Cache wie „keine Felder“ aus und wirft hier. */
 function fieldsOf(raw: string, path: string): unknown {
   const info = getFrontMatterInfo(raw);
@@ -175,12 +168,6 @@ function fieldsOf(raw: string, path: string): unknown {
   } catch {
     throw new Error(`Note has unreadable frontmatter, left alone: ${path}`);
   }
-}
-
-/** `vault.read` und der Cache lassen ein BOM weg, `processFrontMatter` liest die Datei roh, findet den Block dann nicht und jeder Lauf scheitert mit „changed“. */
-async function dropBom(app: App, file: TFile): Promise<void> {
-  const raw = await app.vault.adapter?.read?.(file.path);
-  if (raw?.charCodeAt(0) === 0xfeff) await app.vault.process(file, (data) => (data.charCodeAt(0) === 0xfeff ? data.slice(1) : data));
 }
 
 function fileAt(app: App, path: string): TFile {
@@ -194,21 +181,23 @@ function changedSinceRead(path: string): Error {
   return new Error(`Note changed during the sync, nothing written: ${path}`);
 }
 
-/** Vor dem ersten Schreiben in `processFrontMatter`: ein Wurf dort laesst die Datei unberuehrt. */
+/** Vor dem ersten geänderten Feld: Ein Wurf hier schreibt nichts. */
 function assertUnchanged(fm: Record<string, unknown>, seen: Record<string, unknown> | undefined, path: string): void {
   for (const [k, v] of Object.entries(seen ?? {})) if (JSON.stringify(unquietValue(fm[k])) !== JSON.stringify(v)) throw changedSinceRead(path);
 }
 
-/** Felder einer Notiz schreiben. Werte vom Server gehen schon in der geschützten Schreibweise hinein (`quietValue`). Obsidian schreibt dabei den ganzen Kopf neu, `quietHead` geht deshalb danach noch einmal darüber. */
+/** `fn` und danach die Felder vom Server in die geschützte Schreibweise (`quietValue`). `foreign` bekommt ihre Namen; der Kopf-Schreiber liest sie erst danach und geht mit `quietHead` darüber. */
+function applyFields(profile: MappingProfile, fm: Record<string, unknown>, fn: (fm: Record<string, unknown>) => void, foreign: string[]): void {
+  fn(fm);
+  foreign.length = 0;
+  foreign.push(...serverKeys(profile, fm));
+  for (const k of foreign) if (Object.hasOwn(fm, k)) fm[k] = quietValue(fm[k]);
+}
+
+/** Felder einer Notiz schreiben, über `editFrontmatter`: im offenen Editor, sonst an der Datei, und Rückkehr heißt, die Änderung steht auf der Platte. */
 export async function writeFields(app: App, file: TFile, profile: MappingProfile, fn: (fm: Record<string, unknown>) => void): Promise<void> {
-  let foreign: string[] = [], again = false;
-  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-    fn(fm);
-    foreign = serverKeys(profile, fm);
-    for (const k of foreign) if (Object.hasOwn(fm, k)) fm[k] = quietValue(fm[k]);
-    again = JSON.stringify(fm).includes("<%");
-  });
-  if (again) await app.vault.process(file, (data) => quietHead(data, foreign, parseYaml));
+  const foreign: string[] = [];
+  await editFrontmatter(app, file, (fm) => { applyFields(profile, fm, fn, foreign); }, foreign);
 }
 
 /** Stellt fremden Text in vorhandenen Notizen ruhig, in den Zonen und in den Feldern vom Server: alle, die die Kennungsfelder des Profils tragen (gleich aus welcher Sammlung, auch Kopien), und die Pfade aus dem Stand. Geschrieben wird nur, was sich ändert,
@@ -234,7 +223,7 @@ export async function quietNotes(app: App, profile: MappingProfile, statePaths: 
     try {
       const data = await app.vault.cachedRead(file);
       const foreign = foreignIn(file, data);
-      if (quieted(data, foreign) !== data) await app.vault.process(file, (text) => quieted(text, foreign));
+      if (quieted(data, foreign) !== data) await editNote(app, file, (text) => quieted(text, foreign));
     } catch (e) {
       console.warn(`[calendar-notes] note could not be updated: ${path}`, e);
       done = false;
@@ -244,7 +233,7 @@ export async function quietNotes(app: App, profile: MappingProfile, statePaths: 
 }
 
 /** Fuehrt einen `NotePlan` gegen den Vault aus. `create` legt die fertige Notiz an, `update`/`archive`/`delete:mark`
- *  gehen ueber `writeFields`, `delete:trash` ueber `fileManager.trashFile`. `skip` tut nichts. */
+ *  gehen über `editNote`: im offenen Editor, sonst an der Datei. Steht die Änderung nicht auf der Platte, wirft der Plan, und der gespeicherte Stand übernimmt den neuen Wert nicht. `delete:trash` geht über `fileManager.trashFile`. `skip` tut nichts. */
 export function vaultPlanExecutor(app: App): PlanExecutor {
   return {
     async execute(plan: NotePlan, profile: MappingProfile): Promise<void> {
@@ -258,33 +247,23 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
           return;
         }
         case "update": {
-          const file = fileAt(app, plan.path);
           const zone = plan.zone;
-          // Vorab, damit eine inzwischen beschaedigte Zone auch keine Felder schreibt (`mergeBody` wirft).
-          if (zone !== undefined) {
-            const data = await app.vault.read(file);
-            mergeBody(data.slice(getFrontMatterInfo(data).contentStart), zone, "block");
-          }
-          await dropBom(app, file);
-          await writeFields(app, file, profile, (fm) => {
-            assertUnchanged(fm, plan.seen, plan.path);
-            for (const [k, v] of Object.entries(plan.set)) fm[k] = v;
-            for (const k of plan.unset) delete fm[k];
+          const foreign: string[] = [];
+          // Felder und Zone in einem Zug, gemischt in den Text von jetzt: Der beim Einlesen gelesene ist veraltet. Eine inzwischen beschädigte Zone wirft (`BrokenZoneError`), dann ist auch kein Feld geschrieben.
+          await editNote(app, fileAt(app, plan.path), (text) => {
+            const next = withProperties(plan.path, text, (fm) => applyFields(profile, fm, (fields) => {
+              assertUnchanged(fields, plan.seen, plan.path);
+              for (const [k, v] of Object.entries(plan.set)) fields[k] = v;
+              for (const k of plan.unset) delete fields[k];
+            }, foreign), foreign);
+            if (zone === undefined) return next;
+            const from = getFrontMatterInfo(next).contentStart;
+            return next.slice(0, from) + mergeBody(next.slice(from), zone, "block");
           });
-          if (zone !== undefined) {
-            // Nur die Zone, gemischt in den Text von jetzt: der beim Einlesen gelesene Text ist veraltet. Die YAML-Zeilen davor bleiben
-            // stehen. Eine inzwischen beschaedigte Zone wirft (`BrokenZoneError`), dann bleibt der Text unberuehrt.
-            await app.vault.process(file, (data) => {
-              const from = getFrontMatterInfo(data).contentStart;
-              return data.slice(0, from) + mergeBody(data.slice(from), zone, "block");
-            });
-          }
           return;
         }
         case "archive": {
-          const file = fileAt(app, plan.path);
-          await dropBom(app, file);
-          await writeFields(app, file, profile, (fm) => {
+          await writeFields(app, fileAt(app, plan.path), profile, (fm) => {
             for (const [k, v] of Object.entries(plan.set)) fm[k] = v;
           });
           return;
@@ -294,7 +273,8 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
           if (plan.mode === "trash") {
             const read = plan.read;
             if (read) {
-              await saveOpenViews(app, file);
+              // Obsidian sichert Getipptes erst nach rund zwei Sekunden: ohne dies läse der Vergleich den alten Text.
+              await flushNote(app, plan.path);
               const raw = await app.vault.read(file);
               // Rohtext gegen Rohtext: der `metadataCache` haengt hinter der Datei her.
               if (raw !== read.raw) throw changedSinceRead(plan.path);
@@ -304,7 +284,6 @@ export function vaultPlanExecutor(app: App): PlanExecutor {
             await app.fileManager.trashFile(file);
             return;
           }
-          await dropBom(app, file);
           await writeFields(app, file, profile, (fm) => {
             for (const [k, v] of Object.entries(plan.set ?? {})) fm[k] = v;
           });

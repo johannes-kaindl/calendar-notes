@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/redact.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus ghostline/src/core/context.ts (redactText) und settings-assistant/src/core/secrets.ts (redactFields), 2026-10-09; vault-crews/src/core/redact.ts und llm-lab/src/core/redact_secrets.ts + redact_pii.ts (redactKeys, redactKeysInValue, createPiiRedactor), 2026-10-10
 import { escapeRegExp } from "./regexp-escape";
 /** Redaction of secrets, in two entry points (plus a reversible session for text): over free
@@ -97,7 +97,8 @@ const GOOGLE_KEY_RULE: readonly [RegExp, string] = [/(^|\\(?:[ntrbf]|u00(?:[0-2]
 //  - Behind `password`, `passwd`, `passwort`, `kennwort`, `pwd` with `:` or `=`: a value of 6+ characters without white space that holds a digit, or a
 //    symbol that is not its last character. Prose ("Password: please choose…"), types, paths, `${VAR}`, `<…>`, `****`, `process.env…` and calls stay.
 // Limits (a field of JSON or YAML: {@link WIDE_REDACT_RULES}): a password of letters only stays behind a label, and so does one with a space, one starting with `$ { [ < * / . ~` and one behind another
-// label (`pass:`, `secret:`); trailing `, ; . )` are read as punctuation of the sentence.
+// label (`pass:`, `secret:`); trailing `, ; . )` are read as punctuation of the sentence. A `/`, `?` or `#` ends the address: a password in an
+// address that holds one unencoded stays in part or as a whole.
 const URL_PASSWORD_RULE: readonly [RegExp, string] = [/(\/\/[^\s/?#:@"'<>`]*:)((?!\[redacted)[^\s/?#"<>`]+)(?=@(?!sha(?:1|256|384|512):[0-9a-fA-F]))/g, "[redacted-password]"];
 const URL_MAIL_NAME_RULE: readonly [RegExp, string] = [
   /(\/\/[^\s/?#:@"'<>`]*@[^\s/?#:"'<>`]*:)((?!\[redacted|\d{1,5}[,;|&)\]}'\\])(?:[^\s/?#"<>`\\]|\\(?![nrt]))+)(?=@(?!sha(?:1|256|384|512):[0-9a-fA-F]))/g,
@@ -118,7 +119,7 @@ const NAMED_PASSWORD_RULE: readonly [RegExp, string] = [
 //  - `curl … -u name:word` (`-uname:word`, `-sSu`, `-U` and `--proxy-user` too), `--password word` (digit or symbol).
 //  - `<password>word</password>`, with attributes, a namespace prefix, `CDATA` and on a line of its own too; a value with white space only when it holds a digit and does not start with a quote (`"<password>"` in a sentence or a list names the element). There the
 //    closing tag has to be complete: `login <user> <password> --port 8080` only names the element. Directly behind `<password>` any `</` ends the value.
-//  - A JSON `"password": "two words 2"`: read to the closing quote when the value holds a space or an escaped quote and a digit.
+//  - A JSON `"password": "two words 2"`: read to the closing quote when the value holds a space, an apostrophe, a backtick or an escaped quote, and a digit.
 // Limits, decided: `pass:`/`PW:`, "the password is …", table rows and further key prefixes (no measured length) stay; so does a key behind
 // `Authorization:` that is neither hexadecimal nor behind `Basic`, `token` or `Bearer`.
 const AUTH_HEADER_RULE: readonly [RegExp, string] = [
@@ -138,7 +139,7 @@ const API_FIELD_RULE: readonly [RegExp, string] = [
 // name of a command that has a `-u` of its own ("not curl but rsync -avu nas:photos"). PowerShell's `-Uri:`, `-UserAgent:` are no user. It goes on over the end of a line behind `\`, `^` (cmd) and a blank
 // with a backtick (PowerShell; a backtick directly behind a word closes a code span), as they are and written in JSON, and `curl` may stand directly behind a written `\n`. `curlUser` does neither: it would
 // take text 0.145.0 kept.
-// Limits, decided: any other command in the same line with none of these in between is read as part of it. `curlUser` reads on into another command: behind one only a pair of numbers
+// Limits, decided: a login in the next line without a line continuation stays (the shell would read it as a command of its own). Any other command in the same line with none of these in between is read as part of it. `curlUser` reads on into another command: behind one only a pair of numbers
 // (`docker run -u 1000:1000`) and a date format (`date -u +%H:%M:%S`) stay ({@link noLogin}), `sudo --user www:data1` does not. A quoted value of more than 256 characters hides the login behind it.
 /** Commands with a `-u` of their own. */
 const OTHER_TOOLS = "(?:date|docker|git|podman|rsync|sudo)";
@@ -148,7 +149,7 @@ const CURL_PLAIN = String.raw`(?:(?!curl\b)[^\s"'\`;|&\\()]|[ \t](?!${OTHER_TOOL
 const CURL_QUOTED = String.raw`(?:[ \t=]|-[A-Za-z0-9#]{1,9})(?:\\{0,8}"(?!\s{0,8}[,:]\s{0,8}\\{0,8}")[^"\\\n]{0,256}\\{0,8}"|'[^'\n]{0,256}')(?=\s|$)`;
 const CURL_WAY = String.raw`${CURL_PLAIN}{0,300}?(?:${CURL_QUOTED}${CURL_PLAIN}{0,120}?){0,6}?(?:[ \t]|${CURL_LINE})`;
 const CURL_BUNDLE = String.raw`-[0-6aBfgGiIjJklLMnNOpqRsSvZ#]{1,8}[uU]`;
-const CURL_SWITCH = String.raw`(?:(?:-[uU]|--user|--proxy-user)[ \t=]{1,8}|-[uU](?!(?:[rR][iIlL]|[sS]er[aA]gent|[sS]e(?:Basic|Default)[A-Za-z]{1,30})[:=])|${CURL_BUNDLE}(?![ \t]{0,8}(?:\\{0,8}["'])?[^\s:"'\\]{1,64}:\/)[ \t]{0,8})`;
+const CURL_SWITCH = String.raw`(?:(?:-[uU]|--user|--proxy-user)(?:[ \t=]{0,8}${CURL_LINE}[ \t]{0,16}|[ \t=]{1,8})|-[uU](?!(?:[rR][iIlL]|[sS]er[aA]gent|[sS]e(?:Basic|Default)[A-Za-z]{1,30})[:=])|${CURL_BUNDLE}(?![ \t]{0,8}(?:\\{0,8}["'])?[^\s:"'\\]{1,64}:\/)[ \t]{0,8})`;
 const CURL_NAME = String.raw`[^\s:"'\\]{1,64}(?:(?:\\(?![nrtu])|\\\\)[^\s:"'\\]{1,64})?:`;
 /** A value without quotes. A `;`, `|` or `&` at its end belongs to the command line: taken along, the next command would count as part of this one.
  *  Limit: with no blank behind it (`word;tool -u 1000:1000`) it is a character of the password, as in 0.145.0. */
@@ -214,7 +215,7 @@ function joined(places: Places): Places {
 
 /** Every password of every `curl` command, as places in `text`. Each search starts where the last hit ended, so nothing is read twice. Both patterns read the same text and the
  *  places are joined: replaced one after the other, the placeholder of the first would stand in the way of a hit the second had in 0.145.0. */
-function curlPasswords(text: string, user: RegExp | null): Places {
+function curlPasswords(text: string, user: RegExp | null, lost: boolean): Places {
   const found: Places = [];
   const first = new RegExp(CURL_RULE[0].source, "g");
   const next = new RegExp(CURL_NEXT, "y");
@@ -226,7 +227,7 @@ function curlPasswords(text: string, user: RegExp | null): Places {
   if (user !== null) {
     for (const m of text.matchAll(user)) {
       const [hit, front = "", value = ""] = m;
-      if (!noLogin(front, value)) found.push([m.index + front.length, m.index + hit.length]);
+      if (lost || !noLogin(front, value)) found.push([m.index + front.length, m.index + hit.length]);
     }
   }
   return joined(found);
@@ -235,8 +236,9 @@ function curlPasswords(text: string, user: RegExp | null): Places {
 /** Replaces them, and again until none is left: a character in one password can stand in the way of the next. The rounds read the text with a blank of their own in it, and only the
  *  last step puts in what the caller wants: a replacement like `secret removed` would be read as a password again, without end. Each round closes a `name:` that has a password
  *  behind it and the blank opens none, so the rounds end; two as a rule. The rule of 0.145.0 reads in the first one only: the blanks are shorter than the passwords, and it would get to
- *  other commands than it did then. `again`: the text held a placeholder before the first rule ran. */
-function redactCurl(text: string, again: boolean, sub: (hit: string) => string): string {
+ *  other commands than it did then. `again`: the text held a placeholder before the first rule ran. `lost`: a rule in front took a `curl` away with a value (a quote that was never
+ *  closed), so the `curl` in front of a login is not known to be its command and every login of numbers counts, as in 0.145.0. */
+function redactCurl(text: string, again: boolean, lost: boolean, sub: (hit: string) => string): string {
   let hits: Places = [];
   const put = (instead: (hit: string) => string): string => {
     let out = "";
@@ -248,7 +250,7 @@ function redactCurl(text: string, again: boolean, sub: (hit: string) => string):
     return out + text.slice(at);
   };
   for (let user: RegExp | null = again ? CURL_USER_AGAIN : CURL_USER_FIRST; ; user = null) {
-    const found = curlPasswords(put(() => CURL_BLANK), user);
+    const found = curlPasswords(put(() => CURL_BLANK), user, lost);
     if (found.length === 0) return put(sub);
     // Back to places in `text`: behind each blank everything stands as much further on as the hit is longer.
     let k = 0;
@@ -272,13 +274,13 @@ const PASSWORD_ELEMENT_RULE: readonly [RegExp, string] = [
 /** The rule of 0.145.0: a value without white space directly in front of any `</` (`<password>word</pas`, an excerpt that was cut off). */
 const CUT_PASSWORD_ELEMENT_RULE: readonly [RegExp, string] = [/(<(?:password|passwort|kennwort|pwd)>)((?![$<{*[])[^<\s]{4,256})(?=<\/)/gi, "[redacted-password]"];
 const JSON_PASSWORD_RULE: readonly [RegExp, string] = [
-  /("(?:password|passwd|passwort|kennwort|pwd)"[ \t]{0,8}:[ \t]{0,8}")((?=(?:[^"\\\n]|\\[^"\n]){0,255}(?:[ \t]|\\"))(?=(?:[^"\\\n]|\\.){0,255}?[0-9])(?:[^"\\\n]|\\.){6,256})(?=")/gi,
+  /("(?:password|passwd|passwort|kennwort|pwd)"[ \t]{0,8}:[ \t]{0,8}")((?=(?:[^"\\\n]|\\[^"\n]){0,255}(?:[ \t'`]|\\"))(?=(?:[^"\\\n]|\\.){0,255}?[0-9])(?:[^"\\\n]|\\.){6,256})(?=")/gi,
   "[redacted-password]",
 ];
 
 // The same field in JSON that stands as a string in JSON, one or two levels down (`\"password\": \"two words 2\"`, `\\\"password\\\"…`): the quotes carry `k` backslashes. A
 // backslash at the end of the value is written as `2k + 2` more, so the value ends at the first quote behind `k` of them plus a multiple of that; any other number is a quote
-// inside the value. A run of backslashes is read whole (`(?!\\)`), otherwise a long one could be cut in 2^n ways. A value without a blank or a quote in it is left to the label rule.
+// inside the value. A run of backslashes is read whole (`(?!\\)`), otherwise a long one could be cut in 2^n ways. A value without a blank, a quote or an apostrophe in it is left to the label rule.
 const nestedJsonPassword = (k: number): readonly [RegExp, string] => {
   const quote = `\\\\{${k}}"`;
   const own = `(?:\\\\{${2 * k + 2}}){0,3}`;
@@ -286,7 +288,7 @@ const nestedJsonPassword = (k: number): readonly [RegExp, string] => {
   const run = `(?!${own}${quote})${outer}\\\\{1,31}(?!\\\\)`;
   const any = `(?:[^"\\\\\\n]|${run}"?)`;
   return [
-    new RegExp(`(${quote}(?:password|passwd|passwort|kennwort|pwd)${quote}[ \\t]{0,8}:[ \\t]{0,8}${quote})((?!\\[redacted-)(?=${any}{0,255}?(?:[ \\t]|${run}"))(?=${any}{0,255}?[0-9])${any}{6,256}${own})(?=${quote}(?:[\\s,}\\]\\\\]|$))`, "gi"),
+    new RegExp(`(${quote}(?:password|passwd|passwort|kennwort|pwd)${quote}[ \\t]{0,8}:[ \\t]{0,8}${quote})((?!\\[redacted-)(?=${any}{0,255}?(?:[ \\t'\`]|${run}"))(?=${any}{0,255}?[0-9])${any}{6,256}${own})(?=${quote}(?:[\\s,}\\]\\\\]|$))`, "gi"),
     "[redacted-password]",
   ];
 };
@@ -384,6 +386,7 @@ function stringEnd(text: string, from: number, quote: string, depth: number, str
   return [end, end];
 }
 const UNCLOSED_END = new RegExp(String.raw`,\s{0,64}\\{0,15}["']|(?:\\{0,15}["']|[${TYPED_QUOTES}])\s{0,64}(?:[,:}\]]|$)`);
+// Limit: a typed quote that belongs to the password and stands in front of a bracket or a separator ends it (`password=“ab”}9`: `}9` stays).
 const TYPED_CLOSER = new RegExp(String.raw`["${TYPED_QUOTES}](?=\s{0,64}(?:[,;:}\])]|\\{0,15}["'\x60]|\\[nr]|$))`);
 /** The same for a value behind a typed quote: up to a quote in front of a separator, else up to the next typed one, else one word. Reads 4096 characters of the line. */
 function typedEnd(text: string, from: number): [end: number, next: number] {
@@ -490,6 +493,13 @@ function redactFieldValues(text: string, rule: RegExp, label: RegExp, own: strin
 // BEGIN line glued to it stays for the key rules. It stands before the key rules: a `pk_…` inside a signature would otherwise cut the token and leave the rest in clear text.
 const JWT_RULE: readonly [RegExp, string] = [/e(?:yJ|(?:yA|w[0ko])[giJKN])[A-Za-z0-9_-]{13,}(\.[A-Za-z0-9_-]{2,}\.(?:(?!-----)[A-Za-z0-9_-]){16,})?/g, "[redacted-token]"];
 
+/** A text that ends directly behind a password, inside the element or at the `<` of its closing tag (a completion that sends what stands in front of the cursor). Only a value without white
+ *  space, not one that starts like a placeholder or a quote (`{"tag":"<password>","n":1}`). */
+const END_PASSWORD_ELEMENT_RULE: readonly [RegExp, string] = [
+  /(<(?:[A-Za-z][A-Za-z0-9_.-]{0,32}:)?(?:password|passwort|kennwort|pwd)(?:\s(?:[^<>]{0,255}[^<>/])?)?>(?:<!\[CDATA\[)?)((?![$<{*["'`\\\]])[^<\s]{4,256})(?=<?\s{0,64}$)/gi,
+  "[redacted-password]",
+];
+
 /** Keys, tokens (JWT included), Bearer headers, PEM private-key blocks and passwords (in an address or behind a password label). */
 export const SECRET_REDACT_RULES: RedactRules = [
   // The body may not contain another BEGIN: without that, every BEGIN lacking an END scans to the
@@ -507,6 +517,7 @@ export const SECRET_REDACT_RULES: RedactRules = [
   API_FIELD_RULE,
   PASSWORD_ELEMENT_RULE,
   CUT_PASSWORD_ELEMENT_RULE,
+  END_PASSWORD_ELEMENT_RULE,
   JSON_PASSWORD_RULE,
   ...NESTED_JSON_PASSWORD_RULES,
   URL_PASSWORD_RULE,
@@ -545,11 +556,16 @@ const WRITTEN_LETTER = `\\\\{1,8}${ESCAPED_LETTER}`;
 const MAIL_LOCAL = `${LATIN}${NOT_LATIN.join("")}${ACCENT}0-9._%+`;
 const mailDomain = (letters: string, ending: string): string =>
   `(?:[${letters}${ACCENT}0-9.-]|${WRITTEN_LETTER})+\\.(?:[${ending}${ACCENT}]|${WRITTEN_LETTER}){2,}`;
-const MAIL_DOMAIN = [...[LATIN, ...NOT_LATIN].map((letters) => mailDomain(letters, letters)), mailDomain(NOT_LATIN.join(""), LATIN)].join("|");
+// Labels of another script in front of a Latin domain of two labels or more (`пример.example.org`). A label with a Latin letter in it belongs to the second part, one without to
+// the first: the two never compete for a label.
+const NOT_LATIN_LABELS = `(?:(?:[${NOT_LATIN.join("")}${ACCENT}0-9-]|${WRITTEN_LETTER})+\\.)+`;
+const LATIN_LABELS = `(?:[0-9-]*${LATIN}(?:[${LATIN}${ACCENT}0-9-]|${WRITTEN_LETTER})*\\.)+`;
+const MIXED_DOMAIN = `${NOT_LATIN_LABELS}${LATIN_LABELS}(?:[${LATIN}${ACCENT}]|${WRITTEN_LETTER}){2,}`;
+const MAIL_DOMAIN = [MIXED_DOMAIN, ...[LATIN, ...NOT_LATIN].map((letters) => mailDomain(letters, letters)), mailDomain(NOT_LATIN.join(""), LATIN)].join("|");
 const MAIL_ADDRESS = `(?:[${MAIL_LOCAL}-]|${WRITTEN_LETTER})+@(?:${MAIL_DOMAIN})`;
 /** Group 1 the character in front (kept), group 2 the address. One shape for {@link EMAIL_REDACT_RULE} and {@link PII_PATTERNS}; flags `gu`. A second address directly behind
  *  the first (`max@example.org%2Cerika@example.org`, `…org_erika@…`, or where the script changes) has no character in front that ends the first one: it belongs to the hit. */
-const MAIL_SRC = `(^|\\\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F])|u202[89])|[^\\\\${MAIL_LOCAL}-]|\\\\(?!\\\\{0,7}${ESCAPED_LETTER}))((?:${MAIL_ADDRESS})+)`;
+const MAIL_SRC = `(^|\\\\(?:[ntrbf]|u00(?:[0-2][0-9a-fA-F]|3[a-fA-F]|40|5[b-fB-F]|60|7[b-fB-F]|[abAB][0-9a-fA-F])|u20[0-6][0-9a-fA-F]|u3000|u[fF][eE][fF][fF])|[^\\\\${MAIL_LOCAL}-]|\\\\(?!\\\\{0,7}${ESCAPED_LETTER}))((?:${MAIL_ADDRESS})+)`;
 
 /** E-mail addresses. Not part of the default: whether an address is a secret depends on the
  *  consumer. Apply it as `[...SECRET_REDACT_RULES, EMAIL_REDACT_RULE]`. */
@@ -560,7 +576,7 @@ export const EMAIL_REDACT_RULE: readonly [RegExp, string] = [new RegExp(MAIL_SRC
 // `regex-lookbehind` guards against). The lead is kept, only the hit is replaced. Without it every start inside a long
 // run of local-part characters would scan to the end of the run, quadratic; with it only the start of a run is tried.
 const LEAD_RULES = new WeakSet<RegExp>([EMAIL_REDACT_RULE[0], BEARER_RULE[0], KEY_RULE[0], AKIA_RULE[0], GOOGLE_KEY_RULE[0], URL_PASSWORD_RULE[0], URL_MAIL_NAME_RULE[0], BARE_PASSWORD_RULE[0], NAMED_PASSWORD_RULE[0],
-  AUTH_HEADER_RULE[0], API_FIELD_RULE[0], PASSWORD_FLAG_RULE[0], PASSWORD_ELEMENT_RULE[0], JSON_PASSWORD_RULE[0], HEX_AUTH_RULE[0], CUT_PASSWORD_ELEMENT_RULE[0],
+  AUTH_HEADER_RULE[0], API_FIELD_RULE[0], PASSWORD_FLAG_RULE[0], PASSWORD_ELEMENT_RULE[0], JSON_PASSWORD_RULE[0], HEX_AUTH_RULE[0], CUT_PASSWORD_ELEMENT_RULE[0], END_PASSWORD_ELEMENT_RULE[0],
   ...NESTED_JSON_PASSWORD_RULES.map(([re]) => re)]);
 
 /** The rules of ours whose match counts only when group 1 took part: without it the text stays. */
@@ -596,11 +612,18 @@ function withoutLeading(value: string, loose: string): string {
   return value.slice(start);
 }
 
+/** An image digest, a written line break and behind it what another rule left: that is the next line, no password in an address. Without this a second run reads on where a `#`
+ *  stopped the first one. Only behind a digest: elsewhere the run may hold a password in front of the placeholder. */
+function digestAndNextLine(hit: string): boolean {
+  return /^[^@\\]{0,256}@sha(?:1|256|384|512):[0-9a-fA-F]{1,128}\\{1,8}[nr]/.test(hit) && hit.includes("[redacted-");
+}
+
 /** Applies `rules`, then the built-in orphan rules, replacing every match through `sub`
  *  (`sub(match, replacement)` returns what goes in its place). One implementation for the one-way
  *  and the reversible entry point, so both find exactly the same places. */
 function scan(text: string, rules: RedactRules, sub: (match: string, replacement: string) => string): string {
   let out = text;
+  const commands = (t: string): number => t.match(/curl\b/g)?.length ?? 0;
   for (const [re, rep] of rules) {
     const label = FIELD_RULES.get(re);
     if (label !== undefined) out = redactFieldValues(out, re, label, rep, (hit) => sub(hit, rep));
@@ -608,7 +631,8 @@ function scan(text: string, rules: RedactRules, sub: (match: string, replacement
       const [from, to] = passwordIn(lead, hit, all.slice(at + m.length, at + m.length + 16));
       return lead + hit.slice(0, from) + sub(hit.slice(from, to), rep) + hit.slice(to);
     });
-    else if (re === CURL_RULE[0]) out = redactCurl(out, text.includes("[redacted-password"), (hit) => sub(hit, rep));
+    else if (re === CURL_RULE[0]) out = redactCurl(out, text.includes("[redacted-password"), commands(out) < commands(text), (hit) => sub(hit, rep));
+    else if (re === URL_PASSWORD_RULE[0]) out = out.replace(re, (m: string, lead: string, hit: string) => (digestAndNextLine(hit) ? m : lead + sub(hit, rep)));
     else if (LEAD_RULES.has(re)) out = out.replace(re, (_m, lead: string, hit: string) => lead + sub(hit, rep));
     else if (TAIL_RULES.has(re)) out = out.replace(re, (m, tail: string | undefined) => (tail === undefined ? m : sub(m, rep)));
     else out = out.replace(re, (m) => sub(m, rep));
@@ -679,6 +703,11 @@ const PLACEHOLDER_START = /^\[(?:r(?:e(?:d(?:a(?:c(?:t(?:e(?:d(?:-[a-z0-9-]*)?)?
 const MIN_HOLD = 96;
 
 export function createRedactionSession(rules: RedactRules = DEFAULT_REDACT_RULES): RedactionSession {
+  return sessionKeyedBy(rules, (value) => value);
+}
+
+/** A session in which two spellings with the same `keyOf` share one placeholder. `restore` puts back the spelling seen first. */
+function sessionKeyedBy(rules: RedactRules, keyOf: (value: string) => string): RedactionSession {
   const kindOf = (rep: string): string => /\[redacted-([a-z0-9-]+)\]/.exec(rep)?.[1] ?? "secret";
   // A longer run than this cannot be a placeholder this session issues: longest kind plus
   // `[redacted-`, `-<number>` and `]`.
@@ -717,13 +746,14 @@ export function createRedactionSession(rules: RedactRules = DEFAULT_REDACT_RULES
         // An orphan span can contain placeholders issued earlier in this very call: store the
         // plaintext, otherwise restore() would hand back a placeholder literal.
         const original = restore(match);
-        const known = byOriginal.get(original);
+        const key = keyOf(original);
+        const known = byOriginal.get(key);
         if (known) return known;
         const kind = kindOf(rep);
         let ph: string;
         do ph = `[redacted-${kind}-${++counter}]`;
         while (reserved.has(ph));
-        byOriginal.set(original, ph);
+        byOriginal.set(key, ph);
         byPlaceholder.set(ph, original);
         return ph;
       });
@@ -736,12 +766,24 @@ export function createRedactionSession(rules: RedactRules = DEFAULT_REDACT_RULES
   };
 }
 
+/** The value of a JSON string as a reader reads it: a raw control character and its escape are the same, and so are `\/` and `/`. What is no string body stays as it is. */
+function readAsJson(value: string): string {
+  // A backslash in front of a raw control character has no reading; keep it as written.
+  if (/\\\p{Cc}/u.test(value)) return value;
+  try {
+    return JSON.parse(`"${value.replace(/\p{Cc}/gu, (c) => JSON.stringify(c).slice(1, -1))}"`) as string;
+  } catch {
+    return value;
+  }
+}
+
 /** How many secrets of `sent` are missing from `answer`, or replaced by a placeholder. For an app that writes an answer of the model over the text it sent (a repair, a rewrite): the session puts the
  *  originals back, but only where the model returned the placeholder as it stood. One it left out or rewrote would take the place of the value in the file. 0: every value is there as often as before.
- *  A value whose escapes changed counts as missing, and so does one without quotes that holds a blank. Not seen: two secrets that changed places, and a character lost at the end of a value that was never closed. `answer` is the restored one, `rules` are those the text was sent with. */
-export function lostSecrets(sent: string, answer: string, rules: RedactRules = DEFAULT_REDACT_RULES): number {
+ *  A value whose escapes changed counts as missing, and so does one without quotes that holds a blank. With `json`, both texts are JSON (also broken JSON on the way to being repaired) and values are compared as a reader reads them: a line break inside
+ *  a string and `\n` are then the same value. Not seen: two secrets that changed places, a character lost at the end of a value that was never closed, and a blank lost at the end of one that was. `answer` is the restored one, `rules` are those the text was sent with. */
+export function lostSecrets(sent: string, answer: string, rules: RedactRules = DEFAULT_REDACT_RULES, { json = false }: { json?: boolean } = {}): number {
   // One session for both: the same value has the same placeholder.
-  const session = createRedactionSession(rules);
+  const session = json ? sessionKeyedBy(rules, readAsJson) : createRedactionSession(rules);
   const count = (text: string): Map<string, number> => {
     const found = new Map<string, number>();
     for (const [ph] of text.matchAll(/\[redacted-[a-z0-9-]+\]/g)) found.set(ph, (found.get(ph) ?? 0) + 1);
@@ -998,7 +1040,9 @@ const URL_CRED_RE = new RegExp(
 export const PII_PATTERNS: readonly (readonly [Exclude<PiiLabel, "CUSTOM">, RegExp])[] = [
   ["EMAIL", new RegExp(MAIL_SRC, "gu")],
   ["IBAN", /(^|[^A-Z0-9])([A-Z]{2}\d{2}(?:[ ]?[A-Za-z0-9]{4}){2,7}(?:[ ]?[A-Za-z0-9]{1,4})?\b)/g],
-  ["PHONE", /(?:\+\d{1,3}[ /-]?)?(?:\(?\d{2,5}\)?[ /-]?)\d{3,}(?:[ -]?\d{2,})+/g],
+  // PHONE: an area code of up to six digits (`033056/75226`); the second form is a number in groups of two (`030 12 34 56`), only with an area code of `0` and two digits or more, or `+`, in front, three to
+  // seven groups, and only where no further digit follows, so that a hit of the first form is never cut. The bound keeps the scan linear.
+  ["PHONE", /(?:\+\d{1,3}[ /-]?)?(?:\(?\d{2,6}\)?[ /-]?)\d{3,}(?:[ -]?\d{2,})+|(?:\+\d{1,3}[ /-]?\(?\d{1,5}\)?|\(?\b0\d{2,5}\)?)[ /-]\d{2}(?:[ -]\d{2}){2,6}(?![ /)-]?\d)/g],
   ["URLCRED", /\/\/[^\s/?#"<>`]+@/g],
 ];
 

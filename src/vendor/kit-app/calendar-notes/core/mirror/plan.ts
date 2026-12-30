@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/mirror/plan.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { asReadNow } from "../../../../kit/vcard-raw-shape";
 import type { FmVal, MappingProfile } from "./profile";
 import { toFrontmatter, type ManagedValues } from "./fields";

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -36,7 +36,7 @@ import { getLang } from "../../../code-kit/i18n";
 import { renderSettingDefinitions, settingBodyHost } from "../../../kit-obsidian/settings_walker";
 import { promptText } from "../../../kit-obsidian/prompt-text";
 import { profileFromTaskNotes, readTaskNotes } from "./tasknotes";
-import type { SecretStore } from "../../../code-kit/secrets";
+import type { DeviceSecretStore } from "../../../kit-obsidian/device-secrets";
 import { describeError } from "./error-i18n";
 import { buildSegmentedControl } from "../../../kit-obsidian/segmented-control";
 import type { PseudonymizeMode } from "../../../kit/pseudonymize-mode";
@@ -45,9 +45,11 @@ import type { PseudonymizeMode } from "../../../kit/pseudonymize-mode";
 export interface SettingsHost {
   settings: PluginSettings;
   saveSettings(): Promise<void>;
-  secrets: SecretStore;
+  secrets: DeviceSecretStore;
   /** Baut einen Transport mit dem hinterlegten Passwort, ruft core discover(). */
   discover(account: Account): Promise<DiscoveryResult>;
+  /** Die Server, die auf diesem Gerät das Passwort neben dem der Kontoadresse bekommen. */
+  allowedHosts(account: Account): string[];
   syncNow(collectionId?: string): void;
   preview(): void;
   status(collectionId: string): { lastRun?: RunInfo; running: boolean };
@@ -166,7 +168,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
         void this.testAccount(account);
       }));
 
-    const servers = [...new Set([...addressHosts({}, [{ href: account.baseUrl }]), ...(account.hosts ?? [])])];
+    const servers = [...new Set([...addressHosts({}, [{ href: account.baseUrl }]), ...this.host.allowedHosts(account)])];
     if (servers.length > 0) new Setting(host).setName(t("settings.accounts.hosts")).setDesc(t("settings.accounts.hostsDesc", servers.join(", ")));
 
     this.renderCollectionPicker(host, account);
@@ -183,9 +185,9 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     const ownId = accountSecretId(this.host.settings, accountId);
     const linked = (): string => this.host.settings.accounts.find((a) => a.id === accountId)?.secretId ?? "";
     const stored = (): string => (linked() === "" ? "" : this.host.secrets.get(linked()) ?? "");
+    const source = (): string => this.host.secrets.source(linked());
     const notes = [
-      stored() === "" ? t("settings.accounts.noSecret") : "",
-      linked() !== "" && linked() !== ownId ? t("settings.accounts.linkedSecret", linked()) : "",
+      source() !== "" && source() !== ownId ? t("settings.accounts.linkedSecret", source()) : "",
       t("settings.accounts.passwordDesc"),
     ];
     const row = secretSettingDefinition({
@@ -194,6 +196,8 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
       store: this.host.secrets,
       id: ownId,
       value: stored,
+      // Als Platzhalter, nicht in der Beschreibung: dort bliebe der Satz nach dem Eintippen stehen.
+      placeholder: t("settings.accounts.noSecret"),
       lang: getLang() === "de" ? "de" : "en",
       // `previousSecretId` muss beim Tippen weg: sonst holte der naechste Start nach einem geleerten Feld den alten Wert zurueck.
       onChange: () => { this.updateAccount(accountId, { secretId: ownId, previousSecretId: "" }); },
@@ -273,9 +277,9 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
     this.host.settings = { ...s, accounts: s.accounts.filter((a) => a.id !== id), collections: s.collections.filter((c) => c.accountId !== id) };
     void this.host.saveSettings();
     for (const c of removedCollections) this.host.removeState(sourceOf(c));
-    // Geloescht wird nur der eigene Eintrag des Kontos. Ein frueher verknuepfter fremder Eintrag gehoert dem Nutzer und bleibt.
+    // Geloescht werden nur die eigenen Eintraege des Kontos, fuer jeden Server. Ein frueher verknuepfter fremder Eintrag gehoert dem Nutzer und bleibt.
     try {
-      this.host.secrets.delete(accountSecretId(s, id));
+      this.host.secrets.deleteAll(accountSecretId(s, id));
     } catch (e) {
       new Notice(t("notice.unexpected", t("op.removeSecret"), describeError(e)));
     }

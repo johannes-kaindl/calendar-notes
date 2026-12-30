@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/dav/xml.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/dav/xml.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { redactUrlCredentials } from "../../../../code-kit/redact";
 import { COMMON_HTML, CURRENCY, ENTITY_ACTION, EntityDecoder } from "@nodable/entities";
 import { XMLParser } from "fast-xml-parser";
 import { HTML, XML, isUnsafe } from "is-unsafe";
@@ -98,8 +99,9 @@ export function parseMultistatus(xml: string, quelle?: string): Multistatus {
   // angelegte Adressbuch brach den Abgleich mit einer Protokoll-Fehlermeldung ab.
   // Gemessen 2026-08-29 an mailbox.org (dessen Kalender vor dem Datenumzug leer waren).
   if (roh === undefined) {
-    const wo = quelle === undefined ? "" : ` to ${quelle}`;
-    throw new CoreError("notMultistatus", `Response${wo} is not a DAV:multistatus (${beschreibeKoerper(xml)})`, [quelle ?? "", beschreibeKoerper(xml)]);
+    const von = redactUrlCredentials(quelle ?? "", { mode: "strip" });
+    const wo = quelle === undefined ? "" : ` to ${von}`;
+    throw new CoreError("notMultistatus", `Response${wo} is not a DAV:multistatus (${beschreibeKoerper(xml)})`, [von, beschreibeKoerper(xml)]);
   }
   const ms: Record<string, unknown> = isPlainObject(roh) ? roh : {};
   const responses: MsResponse[] = [];

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/pure/quiet-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/pure/quiet-note.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** `quietMarkdown` für einen Text, der eine Notiz ergibt oder ersetzt, samt ihrem Kopf (Frontmatter).
  *
  *  `quietMarkdown` liest den Text, wie er dasteht. Im Kopf zählt aber der gelesene Wert, und YAML kennt für jedes Zeichen mehrere Schreibweisen. Bringt ein fremder Text einen Kopf mit (die Antwort eines Modells beginnt mit

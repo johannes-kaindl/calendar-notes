@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.171.2, src/pure/vcard-raw-shape.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/pure/vcard-raw-shape.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Rohtext von vCard und iCalendar vor und nach dem Pseudonymisieren (Welle 48, p-cal; Erstverbraucher calendar-notes). Obsidian-frei und ohne Vault-Annahme: Kandidat für code-kit, sobald dort ein Tag ansteht.
 //
 // Gegliederte Anschrift im Rohtext: `ADR:;;Straße;Ort;;PLZ;` trägt Ort und Postleitzahl durch Semikolon getrennt, und die Erkennung des Pseudonymizers findet sie nur zusammen im
 // Fließtext („10115 Berlin“). Vor der Erkennung setzt `shapeAdr` PLZ und Ort zu „PLZ Ort“ im Ortsfeld zusammen und markiert das PLZ-Feld mit `ADR_MARK`; nach dem Zurücksetzen teilt `unshapeAdr` das
-// Ortsfeld am ersten Leerzeichen wieder auf. Beides ist verlustfrei, solange die PLZ kein Leerzeichen trägt und `ADR_MARK` im Text sonst nicht vorkommt; sonst bleibt die Zeile, wie sie ist (Rest bleibt
+// Ortsfeld am ersten Leerraum wieder auf. Beides ist verlustfrei, solange die PLZ keinen Leerraum trägt und `ADR_MARK` im Text sonst nicht vorkommt; sonst bleibt die Zeile, wie sie ist (Rest bleibt
 // stehen, wird nicht still falsch). Escape-bewusst: `\;` trennt nicht. Kein Lookbehind (iOS Safari vor 16.4).
 
 import { findableName } from "./pseudonymizer-source";
@@ -60,13 +60,13 @@ export function shapeAdr(raw: string): string {
   });
 }
 
-/** Gegenstück zu `shapeAdr`, auf dem zurückgesetzten Text. */
+/** Gegenstück zu `shapeAdr`, auf dem zurückgesetzten Text. Getrennt wird am ersten Leerraum jeder Art: der eingesetzte Wert kann ein geschütztes Leerzeichen tragen. */
 export function unshapeAdr(text: string): string {
   if (!text.includes(ADR_MARK)) return text;
   return mapAdrLines(text, (f) => {
     if (f[ZIP] !== ADR_MARK) return null;
     const joined = f[CITY] ?? "";
-    const at = joined.indexOf(" ");
+    const at = joined.search(/\s/);
     if (at <= 0) return null;
     const next = [...f];
     next[ZIP] = joined.slice(0, at);
@@ -74,6 +74,9 @@ export function unshapeAdr(text: string): string {
     return next;
   });
 }
+
+/** Ob eine Anschrift `ADR_MARK` noch als ganzes Feld trägt: `unshapeAdr` konnte sie nicht teilen. So darf der Text nicht hinaus. */
+export const strandedAdr = (text: string): boolean => text.split(/\r?\n/).some((line) => splitFields(ADR_LINE.exec(line)?.[2] ?? "").includes(ADR_MARK));
 
 // ---- Zeilen, deren Wert kein Text ist ------------------------------------------------------------------------------
 
@@ -96,7 +99,7 @@ export function dataLine(line: string): "readable" | "unreadable" | undefined {
 
 // ---- Umbrüche im Wert ----------------------------------------------------------------------------------------------
 //
-// Im Rohtext heißt ein Umbruch im Wert `\n` oder `\N` (Rückstrich und n), in einem Parameter auch `^n` (RFC 6868) oder mit zwei Rückstrichen (Apple, nie im Namen einer Person). Für eine Erkennung klebt das n am Wort danach: „\nAnna Muster“ ist kein Name,
+// Im Rohtext heißt ein Umbruch im Wert `\n` oder `\N` (Rückstrich und n), in einem Parameter auch `^n` (RFC 6868) oder mit ein oder zwei Rückstrichen (Apple). Im Namen einer Person (`CN`) ist ein Rückstrich ein Zeichen des Namens, so liest ihn auch `pure/ical`. Für eine Erkennung klebt das n am Wort danach: „\nAnna Muster“ ist kein Name,
 // „^nPerson_…_Mail“ kein Platzhalter. Beide Richtungen gehen deshalb über echte Umbrüche. Zurück wird jeder Umbruch maskiert, auch einer, den ein eingesetzter Wert mitbringt; ein echter Umbruch mitten im
 // Wert zerstörte die Zeile.
 
@@ -111,7 +114,7 @@ function headEnd(line: string): number {
   return 0;
 }
 
-/** Ein maskiertes Zeichen. Apple schreibt den Umbruch in `X-ADDRESS` mit zwei Rückstrichen; im Wert und im Namen einer Person ist dasselbe ein Rückstrich und ein n. */
+/** Ein maskiertes Zeichen. Apple schreibt den Umbruch in `X-ADDRESS` mit zwei Rückstrichen; im Wert ist dasselbe ein Rückstrich und ein n. */
 const PAIR = /\\\\[nN]|\\[\s\S]|\^[n^']/g;
 const LINE_BREAK = /\r\n?|\n/g;
 const PERSON = /;CN=(?:[^";:]|"[^"]*")*/gi;
@@ -120,7 +123,7 @@ type BreakRule = (pair: string, at: number) => boolean;
 const inValue: BreakRule = (pair) => pair === "\\n" || pair === "\\N";
 function breakRule(line: string, head: number): BreakRule {
   const people = [...line.slice(0, head).matchAll(PERSON)].map((m) => ({ from: m.index, to: m.index + m[0].length }));
-  return (pair, at) => inValue(pair, at) || (at < head && (pair === "^n" || (/^\\\\[nN]$/.test(pair) && !people.some((p) => at >= p.from && at < p.to))));
+  return (pair, at) => (at >= head ? inValue(pair, at) : pair === "^n" || (/^\\{1,2}[nN]$/.test(pair) && !people.some((p) => at >= p.from && at < p.to)));
 }
 
 /** `from`: wo `text` in der Zeile beginnt, für die `rule` gilt. */

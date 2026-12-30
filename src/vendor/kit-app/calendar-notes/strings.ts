@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/strings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // UI-Strings (PROF-OBS-07): Engine aus dem Kit, Wörterbücher lokal. Schlüssel alphabetisch je Bereich.
 import { defineStrings, pickLang, setLang, t } from "../../code-kit/i18n";
 
@@ -130,6 +130,7 @@ export const EN: Record<string, string> = {
   "core.error.unknownHost": "The password was not sent to {0}: this server is not yet part of the account. If it belongs to your provider, use “Test connection and find calendars” in the account’s settings; otherwise turn the collection off.",
   "core.error.invalidIsoDate": "Invalid date: {0}",
   "core.error.noCollectionInResponse": "The server did not list the collection {0}",
+  "core.error.badAddress": "The address of the server cannot be read. Check it in the settings.",
   "core.error.noRaw": "{0}: the stored server data is missing — run a sync first",
   "core.error.noSecret": "No password stored for account “{0}”",
   "core.error.noVevent": "The stored server data holds no event",
@@ -249,6 +250,7 @@ export const EN: Record<string, string> = {
   "notice.tasknotesProfileCreated": "Profile \"{0}\" created from your TaskNotes settings.",
   "notice.tasknotesSpecChanged": "TaskNotes now reports version {1}; your earlier profile was built from {0}. The old profile keeps working with its stored values — check the new one before you switch.",
   "notice.tasknotesUnavailable": "TaskNotes was not found, or it does not allow reading its settings.",
+  "notice.accountTargetChanged": "Account {0}: another device changed the server or the user name ({1}). The password stored on this device is not used for it; enter the one that belongs to it in the settings.",
   "notice.secretConflict": "Account {0}: two different passwords are stored for it. Nothing was overwritten; enter the password again in the settings.",
   "notice.unexpected": "Unexpected error in {0}: {1}",
   "notice.what.adopt": "matching notes",
@@ -328,7 +330,7 @@ export const EN: Record<string, string> = {
   "settings.accounts.collectionsEmpty": "Nothing found yet. Press “Test connection and find calendars” above — every calendar and address book on the account then appears here to tick.",
   "settings.accounts.collectionsHeading": "Found — what should be mirrored?",
   "settings.accounts.deleteConfirm": "Delete",
-  "settings.accounts.deleteMessage": "Removes “{0}” with its {1} calendar and address book setting(s) and their sync state from this plugin. Notes already in your vault and the server stay as they are. The password stored for this account is cleared from the keychain on this device. If the account reads an older keychain entry, that entry stays.",
+  "settings.accounts.deleteMessage": "Removes “{0}” with its {1} calendar and address book setting(s) and their sync state from this plugin, and its password from the keychain on this device. Notes already in your vault and the server stay as they are. If the account reads an older keychain entry, that entry stays. Other devices keep their password; to make it invalid everywhere, change or revoke it with the provider.",
   "settings.accounts.deleteTitle": "Delete account?",
   "settings.accounts.empty": "No account yet. An account is access to a server holding your calendars and address books — e.g. mailbox.org, Nextcloud or iCloud.",
   "settings.help.name": "Help",
@@ -594,6 +596,7 @@ export const DE: Record<string, string> = {
   "core.error.unknownHost": "Das Passwort wurde nicht an {0} geschickt: Dieser Server gehört noch nicht zum Konto. Gehört er zu deinem Anbieter, führe in den Einstellungen beim Konto „Verbindung prüfen und Kalender suchen“ aus, sonst schalte die Sammlung aus.",
   "core.error.invalidIsoDate": "Ungültiges Datum: {0}",
   "core.error.noCollectionInResponse": "Der Server hat die Sammlung {0} nicht aufgeführt",
+  "core.error.badAddress": "Die Adresse des Servers ist nicht lesbar. Prüfe sie in den Einstellungen.",
   "core.error.noRaw": "{0}: Die gespeicherten Serverdaten fehlen — zuerst abgleichen",
   "core.error.noSecret": "Für das Konto „{0}“ ist kein Passwort hinterlegt",
   "core.error.noVevent": "Die gespeicherten Serverdaten enthalten keinen Termin",
@@ -713,6 +716,7 @@ export const DE: Record<string, string> = {
   "notice.tasknotesProfileCreated": "Profil „{0}“ aus deinen TaskNotes-Einstellungen angelegt.",
   "notice.tasknotesSpecChanged": "TaskNotes meldet jetzt Version {1}; dein früheres Profil entstand aus {0}. Das alte läuft mit seinen gespeicherten Werten weiter — sieh dir das neue an, bevor du umstellst.",
   "notice.tasknotesUnavailable": "TaskNotes wurde nicht gefunden oder gibt seine Einstellungen nicht zum Lesen frei.",
+  "notice.accountTargetChanged": "Konto {0}: Ein anderes Gerät hat den Server oder den Benutzernamen geändert ({1}). Das auf diesem Gerät gespeicherte Passwort wird dafür nicht benutzt; gib das passende in den Einstellungen ein.",
   "notice.secretConflict": "Konto {0}: Dafür sind zwei verschiedene Passwörter gespeichert. Nichts wurde überschrieben; gib das Passwort in den Einstellungen neu ein.",
   "notice.unexpected": "Unerwarteter Fehler bei {0}: {1}",
   "notice.what.adopt": "Verknüpfung",
@@ -788,7 +792,7 @@ export const DE: Record<string, string> = {
   "settings.accounts.collectionsEmpty": "Noch nichts gefunden. Drücke oben „Verbindung prüfen und Kalender suchen“ — danach erscheinen hier alle Kalender und Adressbücher des Kontos zum Ankreuzen.",
   "settings.accounts.collectionsHeading": "Gefunden — was soll gespiegelt werden?",
   "settings.accounts.deleteConfirm": "Löschen",
-  "settings.accounts.deleteMessage": "Entfernt „{0}“ samt seinen {1} Kalender- und Adressbuch-Einstellungen und deren Abgleichstand aus diesem Plugin. Notizen, die schon im Vault liegen, und der Server bleiben unverändert. Das für dieses Konto gespeicherte Passwort wird auf diesem Gerät aus dem Schlüsselbund geleert. Liest das Konto einen älteren Eintrag, bleibt der stehen.",
+  "settings.accounts.deleteMessage": "Entfernt „{0}“ samt seinen {1} Kalender- und Adressbuch-Einstellungen und deren Abgleichstand aus diesem Plugin und sein Passwort aus dem Schlüsselbund dieses Geräts. Notizen, die schon im Vault liegen, und der Server bleiben unverändert. Liest das Konto einen älteren Eintrag, bleibt der stehen. Andere Geräte behalten ihr Passwort; damit es überall ungültig wird, ändere oder widerrufe es beim Anbieter.",
   "settings.accounts.deleteTitle": "Konto löschen?",
   "settings.accounts.empty": "Noch kein Konto. Ein Konto ist der Zugang zu einem Server, auf dem deine Kalender und Adressbücher liegen — z. B. mailbox.org, Nextcloud oder iCloud.",
   "settings.help.name": "Hilfe",

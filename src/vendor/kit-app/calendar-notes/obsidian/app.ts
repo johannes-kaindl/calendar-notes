@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItemsRevealed, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { revealText } from "../core/sync/execute";
@@ -30,16 +30,17 @@ import { buildSyncDeps, createMailTransportRegistry, type MailTransportRegistry 
 import { openPreview } from "./preview-modal";
 import { CalendarNotesSettingTab, type SettingsHost } from "./settings-tab";
 import { accountTransport } from "./transport";
+import { deviceHosts, type DeviceHosts } from "./device-hosts";
 import { noteFields, writeFields } from "./vault-notes";
 import { isHttpsOrLoopbackUrl } from "../../../code-kit/loopback";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { settingsFile } from "../../../kit-obsidian/external-settings";
-import { ensureVaultSalt, vaultSaltMemory } from "../../../kit-obsidian/secret-link";
-import { adoptAccountSecrets } from "./account-secrets";
+import { createDeviceSecrets, type DeviceSecrets, type DeviceSecretStore } from "../../../kit-obsidian/device-secrets";
+import { redactUrlCredentials } from "../../../code-kit/redact";
+import { adoptAccountSecrets, secretUses } from "./account-secrets";
 import { pluginDir } from "../../../kit-obsidian/plugin-dir";
 import { registerCliActions } from "../../../kit-obsidian/cli-actions";
 import { obsidianSecretStore } from "../../../kit-obsidian/secrets";
-import type { SecretStore } from "../../../code-kit/secrets";
 import { describeError } from "./error-i18n";
 
 /** "Profil aus Notiz" gibt es fuer Aufgaben bewusst nicht: dort ist der Weg der
@@ -55,7 +56,10 @@ function toRunInfo(finishedAt: string, r: CollectionRunResult): RunInfo {
  *  Plugin-API, GUI-Smoke und Aufnahme-Treiber. */
 export class CalendarNotesApp {
   settings: PluginSettings = normalizeSettings(null);
-  secrets!: SecretStore;
+  /** Der Schluesselbund, wie er auf diesem Geraet gilt; Passwoerter liest die App nur hierueber. */
+  readonly secrets: DeviceSecretStore;
+  private readonly deviceSecrets: DeviceSecrets;
+  private readonly deviceHosts: DeviceHosts;
   service!: SyncService;
   /** Fremd-Plugin-Mail-Transporte (mailstone-Vertrag) — Task 7 exportiert register/unregister
    *  ueber die Plugin-API, `inviteRouter` liest den aktuellen Stand per Closure. */
@@ -72,7 +76,12 @@ export class CalendarNotesApp {
   private armedMinutes: number | undefined;
   private readonly lastRunCache = new Map<string, RunInfo>();
 
-  constructor(readonly plugin: Plugin) {}
+  constructor(readonly plugin: Plugin) {
+    this.deviceSecrets = createDeviceSecrets(plugin.app, plugin.manifest.id, obsidianSecretStore(plugin.app));
+    this.secrets = this.deviceSecrets.store;
+    // Unlesbar gilt als vorhanden: dann wird nichts aus der Datei dazugenommen.
+    this.deviceHosts = deviceHosts(plugin.app, plugin.manifest.id, (account) => { try { return (this.secrets.get(account.secretId) ?? "") !== ""; } catch { return true; } });
+  }
 
   private get app(): App {
     return this.plugin.app;
@@ -82,21 +91,19 @@ export class CalendarNotesApp {
     await this.loadSettings();
     initPluginLanguage({ strings: STRINGS }); // D1: die Sprache folgt Obsidian, keine eigene Wahl mehr
 
-    this.secrets = obsidianSecretStore(this.app);
     // Einmalige Reparatur des 0.1.4-Schadens (ID statt Passwort im Schluesselbund) — muss vor
     // dem ersten Sync laufen, sonst meldet sich das Konto weiter mit dem Namen seines Eintrags an.
     const loaded = this.settings;
     const repaired = repairSecretLinks(loaded, this.secrets);
     // Vault-Salz vor der ersten Kennung, gespeichert BEVOR eine daraus entsteht (sonst waere der Eintrag beim naechsten Start verwaist).
-    const salt = ensureVaultSalt(repaired.vaultSalt, vaultSaltMemory(this.app, this.plugin.manifest.id, settingsFile(this.plugin)));
+    const salt = this.deviceSecrets.vaultSalt(repaired.vaultSalt, settingsFile(this.plugin));
     this.settings = { ...repaired, vaultSalt: salt.salt };
     if (repaired !== loaded || salt.changed) await this.plugin.saveData(this.settings);
-    const adopted = adoptAccountSecrets(this.settings, this.secrets, salt.restored);
-    this.settings = adopted.settings;
-    if (adopted.changed) await this.plugin.saveData(this.settings);
-    for (const account of adopted.conflicts) new Notice(t("notice.secretConflict", account.name), 10000);
-    this.deps = buildSyncDeps(this.app, pluginDir(this.plugin), {
+    if (this.adoptSecrets()) await this.plugin.saveData(this.settings);
+    this.deviceHosts.note(this.settings.accounts);
+    this.deps = buildSyncDeps(this.app, pluginDir(this.plugin), this.secrets, {
       settings: () => this.settings,
+      allowedHosts: (account) => this.deviceHosts.allowed(account),
       saveSettings: async (s) => {
         this.settings = s;
         await this.saveSettings();
@@ -150,17 +157,28 @@ export class CalendarNotesApp {
   /** data.json kam von außen (Sync): derselbe Prüfweg wie beim Start, ohne zu speichern. */
   reloadSettings(data: Record<string, unknown>): void {
     const repaired = repairSecretLinks(normalizeSettings(data), this.secrets);
-    // Eine ältere Datei ohne Salz behält das laufende; ein neues verwaiste die Einträge im Schlüsselbund.
-    const salt = ensureVaultSalt(repaired.vaultSalt || this.settings.vaultSalt, vaultSaltMemory(this.app, this.plugin.manifest.id, settingsFile(this.plugin)));
-    const adopted = adoptAccountSecrets({ ...repaired, vaultSalt: salt.salt }, this.secrets, repaired.vaultSalt === "" || salt.restored);
-    this.settings = adopted.settings;
-    for (const account of adopted.conflicts) new Notice(t("notice.secretConflict", account.name), 10000);
+    // Eine ältere Datei ohne Salz behält das laufende; ein neues entstünde sonst bei jedem Einlesen.
+    const salt = this.deviceSecrets.vaultSalt(repaired.vaultSalt, settingsFile(this.plugin), this.settings.vaultSalt);
+    this.settings = { ...repaired, vaultSalt: salt.salt };
+    this.adoptSecrets();
+    this.deviceHosts.note(this.settings.accounts);
     this.rearmInterval();
     this.settingTab.update();
     void this.hydrateRunCache().then(() => { this.settingTab.update(); });
   }
 
+  /** Stellt fest, welcher Passwort-Eintrag je Konto auf diesem Gerät gilt; `true`, wenn die Konten zu speichern sind. */
+  private adoptSecrets(): boolean {
+    const adopted = adoptAccountSecrets(this.settings, this.deviceSecrets);
+    this.settings = adopted.settings;
+    for (const account of adopted.conflicts) new Notice(t("notice.secretConflict", account.name), 10000);
+    for (const account of adopted.moved) new Notice(t("notice.accountTargetChanged", account.name, redactUrlCredentials(account.baseUrl)), 10000);
+    return adopted.changed;
+  }
+
   async saveSettings(): Promise<void> {
+    this.deviceSecrets.follow(secretUses(this.settings));
+    this.deviceHosts.note(this.settings.accounts);
     await this.plugin.saveData(this.settings);
     this.rearmInterval();
   }
@@ -195,6 +213,7 @@ export class CalendarNotesApp {
       saveSettings: () => this.saveSettings(),
       secrets: this.secrets,
       discover: (account) => this.discoverAccount(account),
+      allowedHosts: (account) => this.deviceHosts.allowed(account),
       syncNow: (collectionId) => {
         if (collectionId) this.fireAndForget(this.service.runCollection(collectionId, { interactive: true }).then((r) => this.recordRun(new Date().toISOString(), [r])), t("notice.what.sync"));
         else this.fireAndForget(this.runAll({ interactive: true }), t("notice.what.sync"));
@@ -222,8 +241,8 @@ export class CalendarNotesApp {
     const password = this.secrets.get(account.secretId);
     if (password === null) throw new Error(t("notice.noSecret"));
     // Nur hier, beim Einrichten, darf ein neuer Server das Passwort bekommen und wird dabei gelernt.
-    const hosts = new Set(account.hosts ?? []);
-    const transport = accountTransport(account, password, { timeoutMs: this.settings.sync.requestTimeoutMs, learnHost: (h) => hosts.add(h) });
+    const hosts = new Set(this.deviceHosts.allowed(account));
+    const transport = accountTransport({ ...account, hosts: [...hosts] }, password, { timeoutMs: this.settings.sync.requestTimeoutMs, learnHost: (h) => hosts.add(h) });
     const result = await discover(transport, account.baseUrl);
     // Scheduling-Discovery (RFC 6638) ist ein optionaler Zusatzschritt — scheitert sie (Server
     // ohne schedule-outbox/-inbox, Rechteproblem, Timeout), bleibt `scheduling` einfach
@@ -240,6 +259,7 @@ export class CalendarNotesApp {
     for (const h of addressHosts({ ...result, ...(scheduling ? { scheduling } : {}) }, result.collections, isHttpsOrLoopbackUrl)) hosts.add(h);
     // Wurde die Adresse inzwischen geändert, gehört das Ergebnis zum alten Server und wird nicht gespeichert.
     if (this.settings.accounts.find((a) => a.id === account.id)?.baseUrl !== account.baseUrl) return result;
+    this.deviceHosts.learned(account, [...hosts]);
     this.settings = { ...this.settings, accounts: this.settings.accounts.map((a) => (a.id === account.id ? { ...a, hosts: [...hosts], ...(scheduling ? { scheduling } : {}) } : a)) };
     await this.saveSettings();
     return result;
@@ -390,7 +410,7 @@ export class CalendarNotesApp {
     return out;
   }
 
-  /** Verknuepft sequentiell (nicht parallel) — ein `processFrontMatter`-Fehlschlag bei
+  /** Verknuepft sequentiell (nicht parallel) — ein Fehlschlag beim Schreiben bei
    *  Notiz N darf die uebrigen Notizen nicht verhindern, und `stateAfterAdoption` bekommt
    *  danach IMMER nur die tatsaechlich erfolgreichen Links, sonst behauptet der State-Eintrag
    *  eine Verknuepfung, die im Frontmatter gar nicht steht. */

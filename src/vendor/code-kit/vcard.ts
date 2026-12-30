@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/vcard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/vcard.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Reading, changing and creating vCards (3.0 and 4.0).
  *
  *  `createVcard(ICAL)` returns the functions; the library is injected (see `ical-lib`). A mutation keeps what it does not touch, down to
@@ -142,9 +142,15 @@ function piecesOf(value: string, by: string): string[] {
 }
 const unmasked = (piece: string): string => piece.replace(/\\([\\;,nN])/g, (_pair, c: string) => (c === "n" || c === "N" ? "\n" : c));
 
+/** The lines whose value `ical.js` takes for a date. In vCard 3.0 it does so even with `VALUE=text`, and what is no date (`BDAY:around 1980`) throws when it is read: the whole contact was unreadable for it. */
+const DATE_LINE = /^(?:[a-z0-9-]+\.)?(BDAY|REV)[;:]/i;
+function readsAsDate(property: ReturnType<IcalComponent["getAllProperties"]>[number]): boolean {
+  try { property.getFirstValue(); return true; } catch { return false; }
+}
+
 /** Three things `ical.js` 2.2.1 gets wrong are read here from the line itself. It takes `\\;` and `\\,` (a masked backslash, then a separator) for a masked separator, so company and department became one, and street and
  *  city. It writes a value with one part (`ORG:Vogel\; Roth`) with its `;` unmasked: two parts from then on. And it makes parts of a list in a value with one part (`N:Muster, Eva`). `text` is what `root` was read from,
- *  unfolded; the lines and the fields of a name stand in the same order. */
+ *  unfolded; the lines and the fields of a name stand in the same order. A date that is none becomes a text ({@link DATE_LINE}). */
 function readParts(root: IcalComponent, text: string): void {
   const older = asText(root.getFirstPropertyValue("version") ?? "") === "3.0";
   const fields = new Map<string, { at: number; list: ReturnType<IcalComponent["getAllProperties"]> }>();
@@ -152,7 +158,8 @@ function readParts(root: IcalComponent, text: string): void {
   for (const line of text.split(/\r?\n/)) {
     if (/^BEGIN:/i.test(line)) depth++;
     else if (/^END:/i.test(line)) depth--;
-    const m = depth === 1 ? PARTED_LINE.exec(line) : null;
+    const date = depth === 1 ? DATE_LINE.exec(line) : null;
+    const m = depth === 1 ? date ?? PARTED_LINE.exec(line) : null;
     if (m === null || (older && m[3] !== undefined)) continue;
     const name = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? "").toLowerCase();
     const field = fields.get(name) ?? { at: 0, list: root.getAllProperties(name) };
@@ -160,7 +167,9 @@ function readParts(root: IcalComponent, text: string): void {
     const property = field.list[field.at++];
     const value = line.slice(valueStart(line));
     if (property === undefined) continue;
-    if (m[4] !== undefined) {
+    if (date !== null) {
+      if (!readsAsDate(property)) { property.resetType("text"); property.setValue(unmasked(value)); }
+    } else if (m[4] !== undefined) {
       if (value.includes("\\\\,")) property.setValues(piecesOf(value, ",").map(unmasked));
     } else if (/\\;|\\\\,/.test(value) || (m[1] !== undefined && value.includes(",") && !value.includes(";"))) {
       property.setValue(piecesOf(value, ";").map((part) => {

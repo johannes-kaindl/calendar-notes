@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/ical-lib.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/ical-lib.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** The part of `ical.js` that `ical`, `ical-write` and `vcard` use, written down as types, plus the error those modules throw.
  *
  *  **The library is injected** (the kit has no npm dependency): the host passes its `ical.js` default export (`ICAL`) to the
@@ -31,6 +31,7 @@ export interface IcalProperty {
   removeParameter(name: string): void;
   setValue(value: unknown): void;
   setValues(values: unknown[]): void;
+  resetType(type: string): void;
   toICALString(): string;
 }
 
@@ -116,59 +117,133 @@ const MAX_INPUT_CHARS = 10 * 1024 * 1024;
  *  the line anew for every parameter, so its time grows with the square of this part (6 MiB: 34 s). */
 const MAX_PARAMETER_CHARS = 4096;
 
-/** Where the value of a line longer than the limit starts, following the walk of `ical.js` 2.2.1 (`parse._parseParameters`):
- *  a quote opens only right behind the `=` of a parameter, and a `;` in front of the `:` starts the next one. `false`: not within
- *  the limit. `multi` are the parameters whose quoted values continue with `,"`. */
-function parametersWithinLimit(line: string, multi: readonly string[]): boolean {
+/** The `:` that starts the value of a line, following the walk of `ical.js` 2.2.1 (`parse._parseParameters`): a quote opens only
+ *  right behind the `=` of a parameter, and a `;` in front of the `:` starts the next one. -1: none within the first
+ *  {@link MAX_PARAMETER_CHARS}. `multi` are the parameters whose quoted values continue with `,"`, `seen` is told where the value
+ *  of every parameter stands. */
+function valueColon(line: string, multi: readonly string[], seen?: (name: string, from: number, to: number) => void): number {
   const colon = line.indexOf(":");
   const semi = line.indexOf(";");
-  if (semi === -1 || (colon !== -1 && colon < semi)) return true; // no parameters
-  if (semi > MAX_PARAMETER_CHARS) return false;
+  if (semi === -1 || (colon !== -1 && colon < semi)) return colon; // no parameters
+  if (semi > MAX_PARAMETER_CHARS) return -1;
   const head = line.slice(0, MAX_PARAMETER_CHARS + 1);
   let start = semi;
   let pos = semi;
   for (;;) {
     const eq = head.indexOf("=", pos + 1);
-    if (eq === -1) return false;
+    if (eq === -1) return -1;
+    const name = head.slice(start + 1, eq).toLowerCase();
     let from = eq + 1;
     const quoted = head.charAt(from) === '"';
     if (quoted) {
       from = head.indexOf('"', eq + 2);
-      if (multi.includes(head.slice(start + 1, eq).toLowerCase())) {
+      if (multi.includes(name)) {
         while (from !== -1 && head.charAt(from + 1) === "," && head.charAt(from + 2) === '"') from = head.indexOf('"', from + 3);
       }
-      if (from === -1) return false;
+      if (from === -1) return -1;
     }
     const next = head.indexOf(";", from);
     const value = head.indexOf(":", from);
-    if (value !== -1 && (next === -1 || next > value)) return true;
-    if (next === -1) return false;
+    if (value !== -1 && (next === -1 || next > value)) {
+      seen?.(name, eq + 1, quoted ? from + 1 : value);
+      return value;
+    }
+    if (next === -1) return -1;
+    seen?.(name, eq + 1, quoted ? from + 1 : next);
     start = next;
     pos = quoted ? from : next;
   }
 }
 
-/** Unfolds like `ical.js` and measures the parameter part of every line. */
-function linesWithinLimit(text: string): boolean {
-  let multi: readonly string[] | undefined;
+/** A logical line: its text and the pieces it was folded into, each with the place where it starts in the input. */
+interface Line {
+  text: string;
+  pieces: readonly { at: number; length: number }[];
+  vcard: boolean;
+}
+
+/** Unfolds like `ical.js` and hands every logical line to `use`, until it says `false`. */
+function eachLine(text: string, use: (line: Line) => boolean): boolean {
+  let vcard: boolean | undefined;
   let parts: string[] = [];
-  const fits = (): boolean => {
+  let pieces: { at: number; length: number }[] = [];
+  const done = (): boolean => {
     const line = parts.join("");
-    if (multi === undefined && /^\s*BEGIN:/i.test(line)) {
-      multi = /:vcard\s*$/i.test(line) ? ["type"] : ["member", "delegated-to", "delegated-from"];
-    }
-    return line.length <= MAX_PARAMETER_CHARS || parametersWithinLimit(line, multi ?? []);
+    if (vcard === undefined && /^\s*BEGIN:/i.test(line)) vcard = /:vcard\s*$/i.test(line);
+    return use({ text: line, pieces, vcard: vcard === true });
   };
+  let at = 0;
   for (const raw of text.split("\n")) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
     if (line.startsWith(" ") || line.startsWith("\t")) {
       parts.push(line.slice(1));
-      continue;
+      pieces.push({ at: at + 1, length: line.length - 1 });
+    } else {
+      if (!done()) return false;
+      parts = [line];
+      pieces = [{ at, length: line.length }];
     }
-    if (!fits()) return false;
-    parts = [line];
+    at += raw.length + 1;
   }
-  return fits();
+  return done();
+}
+
+const multiValued = (vcard: boolean): readonly string[] => (vcard ? ["type"] : ["member", "delegated-to", "delegated-from"]);
+
+/** The parameter part of every line is short enough. */
+const linesWithinLimit = (text: string): boolean =>
+  eachLine(text, ({ text: line, vcard }) => line.length <= MAX_PARAMETER_CHARS || valueColon(line, multiValued(vcard)) !== -1);
+
+/** `ical.js` reads `\n` in a parameter value as a line break and `\\` as one backslash, but RFC 5545 and 6868 know no escape with a
+ *  backslash there: `CN="DOMAIN\nutzer"` would come back as `DOMAIN^nutzer`. So every backslash of a parameter value is read as a
+ *  character the text does not hold (`mark`) and put back into the parsed object. `LABEL` of a vCard stays as it is: there `\n` is
+ *  how a line break is commonly written. */
+function hideBackslashes(text: string): { text: string; mark: string } {
+  const none = { text, mark: "" };
+  if (!text.includes("\\")) return none;
+  const places: number[] = [];
+  eachLine(text, ({ text: line, pieces, vcard }) => {
+    if (!line.includes("\\")) return true;
+    const ranges: [number, number][] = [];
+    if (valueColon(line, multiValued(vcard), (name, from, to) => {
+      if (!(vcard && name === "label")) ranges.push([from, to]);
+    }) === -1) return true;
+    let piece = 0;
+    let before = 0; // characters of the line in front of the piece
+    for (const [from, to] of ranges) {
+      for (let i = line.indexOf("\\", from); i !== -1 && i < to; i = line.indexOf("\\", i + 1)) {
+        for (let p = pieces[piece]; p !== undefined && i >= before + p.length; p = pieces[++piece]) before += p.length;
+        const p = pieces[piece];
+        if (p !== undefined) places.push(p.at + i - before);
+      }
+    }
+    return true;
+  });
+  if (places.length === 0) return none;
+  const taken = new Set(text.match(/[\ue000-\uf8ff]/g));
+  let code = 0xe000;
+  while (code <= 0xf8ff && taken.has(String.fromCharCode(code))) code++;
+  if (code > 0xf8ff) return none;
+  const mark = String.fromCharCode(code);
+  let out = "";
+  let done = 0;
+  for (const at of places) {
+    out += text.slice(done, at) + mark;
+    done = at + 1;
+  }
+  return { text: out + text.slice(done), mark };
+}
+
+/** Puts the backslashes back into the parameter values of a jCal component and those in it. */
+function restoreBackslashes(component: unknown, mark: string): void {
+  // A text with several objects at the top level is a list of components.
+  const open: unknown[] = typeof (component as unknown[])[0] === "string" ? [component] : [...(component as unknown[])];
+  const back = (value: unknown): unknown => (typeof value === "string" ? value.split(mark).join("\\") : Array.isArray(value) ? value.map(back) : value);
+  while (open.length > 0) {
+    const [, properties, components] = open.pop() as [string, [string, Record<string, unknown>][], unknown[]];
+    for (const [, params] of properties) for (const name of Object.keys(params)) params[name] = back(params[name]);
+    for (const c of components) open.push(c);
+  }
 }
 
 /** Runs `run` over foreign data: what `ical.js` throws on it (a property named `__proto__`, a date that is none) is no library
@@ -182,18 +257,20 @@ export function readable<T>(code: "notVcalendar" | "notVcard", run: () => T): T 
   }
 }
 
-/** Parses `text` into its root component. `ical.js` errors quote the broken line, so they are replaced. Refuses more than 10 Mi characters
- *  and a line whose parameters are longer than 4 KiB. */
+/** Parses `text` into its root component. `ical.js` errors quote the broken line, so they are replaced. A backslash in a parameter value stays a backslash. Refuses
+ *  more than 10 Mi characters and a line whose parameters are longer than 4 KiB. */
 export function parseRoot(lib: IcalLib, text: string, code: "notVcalendar" | "notVcard"): IcalComponent {
   const fail = (): IcalError => new IcalError(code, code === "notVcard" ? "Not a VCARD" : "Not a VCALENDAR");
   if (text.length > MAX_INPUT_CHARS || !linesWithinLimit(text)) throw fail();
+  const hidden = hideBackslashes(text);
   let jcal: unknown;
   try {
-    jcal = lib.parse(text);
+    jcal = lib.parse(hidden.text);
   } catch {
     throw fail();
   }
   if (!Array.isArray(jcal)) throw fail();
+  if (hidden.mark !== "") restoreBackslashes(jcal, hidden.mark);
   return newComponent(lib, jcal);
 }
 

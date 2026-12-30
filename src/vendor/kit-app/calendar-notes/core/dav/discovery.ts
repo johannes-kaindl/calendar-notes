@@ -1,4 +1,5 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/core/dav/discovery.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/core/dav/discovery.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+import { CoreError } from "../errors";
 import { DavError, type DavCollection, type Transport } from "./types";
 import { parseMultistatus, hrefsOf, hasChild, textOf, type MsResponse } from "./xml";
 import { propfindBody } from "./requests";
@@ -93,6 +94,8 @@ export async function listCollections(t: Transport, homeUrl: string, kind: "cale
 }
 
 export async function discover(t: Transport, baseUrl: string): Promise<DiscoveryResult> {
+  // Einmal hier lesen: `new URL` nennt in manchen Laufzeiten die Adresse samt Passwort in seinem Fehler.
+  if (!URL.canParse(baseUrl)) throw new CoreError("badAddress", "the address of the server cannot be read");
   const base = ensureTrailingSlash(baseUrl);
   const warnings: string[] = [];
   const start = (await wellKnown(t, base, "caldav")) ?? (await wellKnown(t, base, "carddav")) ?? base;

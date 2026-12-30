@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.171.2, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.172.0, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import type { Transport } from "../core/dav/types";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -16,7 +16,7 @@ export { isMailTransport };
 import { adapterStateStore } from "./state-store";
 import { pseudonymizeFor, restoreFor } from "../../../kit-obsidian/pseudonymizer-call";
 import { accountTransport } from "./transport";
-import { obsidianSecretStore } from "../../../kit-obsidian/secrets";
+import type { SecretStore } from "../../../code-kit/secrets";
 import { noteFields, quietNotes, vaultPlanExecutor, VaultNoteLookup } from "./vault-notes";
 
 /** Registry fuer Fremd-Plugin-Mail-Transporte (mailstone-Vertrag, s. `invite.ts`).
@@ -115,8 +115,7 @@ async function statePathsFor(app: App, source: string, pluginDir: string): Promi
 /** Baut die konkreten `SyncDeps` fuer den `SyncService` aus `App` + Plugin-Zustand.
  *  `settings`/`saveSettings` sind Closures ueber den Plugin-Host, damit der Service immer
  *  den aktuellen Stand sieht (kein veraltetes Capture beim Konstruktor-Aufruf). */
-export function buildSyncDeps(app: App, pluginDir: string, host: { settings(): PluginSettings; saveSettings(s: PluginSettings): Promise<void> }): SyncDeps {
-  const secrets = obsidianSecretStore(app);
+export function buildSyncDeps(app: App, pluginDir: string, secrets: SecretStore, host: { settings(): PluginSettings; saveSettings(s: PluginSettings): Promise<void>; allowedHosts(account: Account): string[] }): SyncDeps {
   const stateStore = adapterStateStore(app.vault.adapter, pluginDir);
   const executor = vaultPlanExecutor(app);
   const notify = noticeNotifier();
@@ -128,7 +127,7 @@ export function buildSyncDeps(app: App, pluginDir: string, host: { settings(): P
     stateStore,
     busy: createBusyGuard(),
     transportFor(account: Account, password: string): Transport {
-      return accountTransport(account, password, { timeoutMs: host.settings().sync.requestTimeoutMs });
+      return accountTransport({ ...account, hosts: host.allowedHosts(account) }, password, { timeoutMs: host.settings().sync.requestTimeoutMs });
     },
     async lookupFor(profile, extraPaths): Promise<NoteLookup> {
       const lookup = new VaultNoteLookup(app, profile);

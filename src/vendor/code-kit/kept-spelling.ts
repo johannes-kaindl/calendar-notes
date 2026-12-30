@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/kept-spelling.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/kept-spelling.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Puts the lines of an iCalendar object or a vCard that a change did not touch back into the server's spelling.
 //
 // `ical.js` writes every line anew. Most lines only change their looks (`TYPE=WORK;TYPE=PREF` becomes `TYPE=WORK,PREF`, `BDAY:1980-02-03` becomes

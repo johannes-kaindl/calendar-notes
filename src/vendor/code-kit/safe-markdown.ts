@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/safe-markdown.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // uebernommen aus settings-assistant/src/core/chat-markdown.ts, 2026-10-09
 /** Neutralises Markdown from an untrusted source (a model answer) BEFORE it is handed to a
  *  Markdown renderer. Pure, no dependencies.
@@ -1020,7 +1020,7 @@ function pictureLoadsUnbroken(source: string): boolean {
 
 /** What counts wherever it stands and in either mode. */
 function carriesResource(text: string): boolean {
-  return MERMAID_RISKY.test(text) || hasLoadingTag(text) || pictureLoads(text);
+  return hasLoadingTag(text) || pictureLoads(text);
 }
 
 /** True for a field `img` whose value is not surely local. */
@@ -1038,6 +1038,22 @@ export interface MermaidLoadsOptions {
    *  the name of something that takes one (`getUrl()`, `image()`) does not count without an address. For a consumer that draws the diagrams of a
    *  note and wants to keep the harmless ones. Default `false`: an address counts, and so does such a name. */
   links?: boolean;
+  /** For a caller who draws the diagram under a guard of its own on MathJax: the backslash of a TeX command inside `$$…$$` does not count.
+   *  Addresses, tags and pictures count as before. A source with front matter, a directive or shape metadata is read as without the option,
+   *  and so is every style line. Default `false`. */
+  guardedMath?: boolean;
+}
+
+/** A formula in a label, on one line. Never across a quote: two quoted `$$` would make a formula of everything between them. */
+const MERMAID_MATH = /\$\$(?:[^$\n"]|\$(?![$"]))*\$\$/g;
+/** A backslash in front of what TeX reads as a command. In front of a digit it stays: that is how CSS and YAML spell another character. */
+const MERMAID_MATH_COMMAND = /\\(?=[A-Za-z,;:!{}|\\ ])/g;
+
+/** `source` without the backslashes of the TeX commands in its formulas ({@link MermaidLoadsOptions.guardedMath}). Only the backslash check
+ *  reads this; everything that looks for an address reads the source as written. */
+function withoutMathCommands(source: string): string {
+  if (/^\s*---/.test(source) || source.includes("%%{") || source.includes("@{")) return source;
+  return source.split("\n").map((line) => (MERMAID_STYLE_LINE.test(line) ? line : line.replace(MERMAID_MATH, (span) => span.replace(MERMAID_MATH_COMMAND, "")))).join("\n");
 }
 
 /** True when a Mermaid source may load something from outside. It is the other way round than a list of dangerous forms: `false` only for a source
@@ -1053,9 +1069,12 @@ export function mermaidLoadsRemote(source: string, opts: MermaidLoadsOptions = {
   const all = mermaidReadings(text, cut);
   const settings = mermaidReadings(mermaidSettings(text, cut));
   if (all === null || settings === null || all.some(carriesResource) || oneHolds(settings, MERMAID_COMMENT) || pictureLoadsUnbroken(source)) return true;
+  const written = opts.guardedMath === true ? mermaidReadings(mermaidText(withoutMathCommands(source), /\r\n?|\\n/g)) : all;
+  if (written === null || oneHolds(written, MERMAID_RISKY)) return true;
   // The readings are judged together: the address may show in one of them and what takes it in another. Behind a slash `\n` can be a second slash.
   const address = oneHolds(all, MERMAID_ADDRESS) || /[/\\]\\n/.test(source);
-  const takes = oneHolds(all, MERMAID_TAKES_ADDRESS);
+  // What takes an address is looked for without the backslashes of formulas too: CSS reads `u\rl(` as `url(`.
+  const takes = oneHolds(all, MERMAID_TAKES_ADDRESS) || oneHolds(written, MERMAID_TAKES_ADDRESS);
   if (opts.links !== true) return address || takes;
   return (address && (takes || oneHolds(all, MERMAID_PICTURE_KEY) || oneHolds(settings, MERMAID_ADDRESS))) || (takes && oneHolds(all, MERMAID_DATA));
 }
@@ -1195,23 +1214,141 @@ function disarmMermaidFences(md: string): string {
  *  a documented residual risk, not an automatic leak. (2) Fences are parsed only to find Mermaid diagrams, and strictly:
  *  a line closes a Mermaid fence only where every CommonMark reading closes it (same `>` depth, at most three spaces, no
  *  tab, the same character at least as often, nothing after it); a renderer that closes later than CommonMark would draw
- *  lines the predicate never read. All other rules also apply inside code fences, which only changes example text; a
- *  Mermaid example inside a longer fence is judged too. (3) Inline `$=` Dataview expressions and other plugin syntaxes
+ *  lines the predicate never read. All other rules also apply inside code fences, which only changes example text (with
+ *  {@link RemoteTextOptions.keepCode} not in a block that every reader sees alike); a Mermaid example inside a longer fence is judged too. (3) Inline `$=` Dataview expressions and other plugin syntaxes
  *  are not handled. (4) A renderer quirk this list does not know (a new URL-loading attribute) is not
  *  covered; the list is deliberately about what a browser loads on its own. (5) It reads text, and each renderer builds its own tree from it. For
  *  anything that is rendered here, use `neutralizeRemoteResourcesInTree` from `web/remote-resources` on the parsed, inert tree as well. */
-export function neutralizeRemoteResources(markdown: string): string {
-  let s = markdown;
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const next = remoteResourcesPass(s);
-    if (next === s) return s;
-    s = next;
-  }
+export function neutralizeRemoteResources(markdown: string, opts: RemoteTextOptions = {}): string {
+  const { text, settled } = settle(markdown);
+  if (settled && text === markdown) return markdown;
+  const kept = opts.keepCode === true ? withCodeKept(markdown) : null;
   // Still changing: nested deeper than anything a person writes. Fail closed with the removal strategy.
-  return neutralizeModelMarkdown(s);
+  return kept ?? (settled ? text : neutralizeModelMarkdown(text));
+}
+
+export interface RemoteTextOptions {
+  /** Code blocks whose reading is beyond doubt come out character by character ({@link sureCodeBlocks}, {@link SHOWN_LANGUAGE}); every other one is read
+   *  like the rest. Only for a whole text that begins outside of every block, behind a blank line or at the start of the note: a piece of a text cannot
+   *  tell what it stands in. Default `false`. */
+  keepCode?: boolean;
 }
 
 const MAX_PASSES = 8;
+
+/** The rules until a whole pass changes nothing; `settled` is false for a text that is still changing after {@link MAX_PASSES} passes. */
+function settle(markdown: string): { text: string; settled: boolean } {
+  let text = markdown;
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const next = remoteResourcesPass(text);
+    if (next === text) return { text, settled: true };
+    text = next;
+  }
+  return { text, settled: false };
+}
+
+/** Languages whose block shows its text and nothing else. A list of what is known, because any plugin may draw a language of its own. */
+const SHOWN_LANGUAGE = new RegExp(`^(?:${[
+  "text|txt|plain|plaintext|console|output|log|diff|patch|md|markdown|html|htm|xhtml|xml|css|scss|sass|less|js|javascript|mjs|cjs|jsx|ts|typescript|tsx|vue|svelte|astro",
+  "py|python|rb|ruby|php|perl|lua|r|java|kotlin|scala|groovy|swift|dart|go|rust|rs|c|h|cpp|c\\+\\+|cs|csharp|c#|fsharp|vb|elixir|erlang|haskell|clojure|sql|graphql",
+  "bash|sh|shell|zsh|fish|powershell|ps1|bat|cmd|yaml|yml|toml|ini|conf|nginx|apache|dockerfile|docker|makefile|handlebars|hbs|ejs|jinja|jinja2|twig|liquid|erb|pug",
+].join("|")})$`, "i");
+/** A code fence at the margin with nothing but the name of a language behind it. */
+const MARGIN_FENCE = /^(`{3,}|~{3,})([a-z][\w+#.-]*)?[ \t]*$/i;
+/** What may open something that runs over several lines, or make two readers disagree on where a block ends. */
+const DOUBT_OUTSIDE = /`{3}|~{3}|<[a-z/!?]|\$\$|%%/i;
+const DOUBT_IN_CODE = /`{3}|~{3}|\$\$|%%/;
+/** Lines that hold such a mark and are closed in themselves: a comment on one line, an empty page break. */
+const CLOSED_LINE = /^(?:%%[^%`~<$]*%%|<div style="[\w:; -]*"><\/div>)$/;
+/** A line that belongs to a container or may open one: indent, quote, list item, footnote, definition. */
+const IN_CONTAINER = /^(?:[ \t]|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|\[)/;
+/** A line that may begin a definition (`[name]: address "title"`): Obsidian reads one on over empty lines, into a code block too. A label that is
+ *  closed on its line and has no colon behind it is none. */
+const OPEN_LABEL = /^(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*\[(?!(?:[^[\]\\]|\[[^[\]\\]*\])*\](?!:))/;
+/** A line that cuts a note into slides for some readers, wherever it stands. */
+const SLIDE_BREAK = /^[ \t]*(?:-[ \t]*){2,}$/m;
+/** Characters that end a line, or vanish, for some readers only. */
+const ODD_CHARACTER = /[^\P{Cc}\t\n\r]|[\p{Zl}\p{Zp}\ufeff]|\r(?!\n)/u;
+/** A first line that a plugin may take for an expression to work out. */
+const EXPRESSION = /^\s*\$?=/;
+
+interface CodeBlock {
+  /** The lines between the fences, without the last line ending. */
+  from: number;
+  to: number;
+  /** Whether they may stay as they are. */
+  shown: boolean;
+}
+
+/** The code blocks that every reader sees alike, from the start of the text up to the first line that leaves a doubt. Strict on purpose, a block too few only
+ *  changes example text, one too many would load: fence at the margin, an empty line in front and behind, in front of that no container, no HTML, no formula and
+ *  no comment, closed by the very same fence. */
+function sureCodeBlocks(md: string): CodeBlock[] {
+  const out: CodeBlock[] = [];
+  if (ODD_CHARACTER.test(md) || /^\s*---/.test(md)) return out;
+  let fresh = true; // an empty line (or the start of the text) stands in front
+  let plain = true; // no line of the paragraph in front belongs to a container
+  for (let pos = 0; pos < md.length;) {
+    const [eol, next] = lineAt(md, pos);
+    const line = md.slice(pos, eol);
+    pos = next;
+    if (line === "") { fresh = true; continue; }
+    const open = fresh && plain ? MARGIN_FENCE.exec(line) : null;
+    if (!open) {
+      if (OPEN_LABEL.test(line)) return out;
+      if (DOUBT_OUTSIDE.test(line) && !(fresh && CLOSED_LINE.test(line) && emptyAt(md, pos))) return out;
+      plain = (fresh || plain) && !IN_CONTAINER.test(line);
+      fresh = false;
+      continue;
+    }
+    const fence = open[1] ?? "";
+    const from = pos;
+    let to = pos;
+    for (;;) {
+      if (pos >= md.length) return out;
+      const [end, after] = lineAt(md, pos);
+      const inner = md.slice(pos, end);
+      pos = after;
+      if (inner.startsWith(fence) && /^[ \t]*$/.test(inner.slice(fence.length))) break;
+      if (DOUBT_IN_CODE.test(inner)) return out;
+      to = end;
+    }
+    if (!emptyAt(md, pos)) return out;
+    const body = md.slice(from, to);
+    const quiet = !SLIDE_BREAK.test(body) && !EXPRESSION.test(body) && remoteReferences(withoutQuotes(body)).size === 0;
+    out.push({ from, to, shown: body !== "" && SHOWN_LANGUAGE.test(open[2] ?? "text") && quiet });
+  }
+  return out;
+}
+
+/** Whether an empty line follows (or nothing). One with a blank in it does not count: in Obsidian an HTML block goes on behind it. */
+const emptyAt = (md: string, from: number): boolean => lineAt(md, from)[0] === from;
+
+/** Stands for the lines of a kept block while the rules read the rest. */
+const KEPT = "code";
+
+/** The rules for everything but the blocks that may stay. The result counts only if the same blocks stand in it, read anew: a rule may change what stands in
+ *  front of one. `null` where none stays or the reading has changed. */
+function withCodeKept(markdown: string): string | null {
+  const blocks = sureCodeBlocks(markdown);
+  let masked = "";
+  let at = 0;
+  for (const b of blocks) if (b.shown) { masked += markdown.slice(at, b.from) + KEPT; at = b.to; }
+  if (at === 0) return null;
+  const { text: safe, settled } = settle(masked + markdown.slice(at));
+  if (!settled) return null;
+  const again = sureCodeBlocks(safe);
+  let out = "";
+  at = 0;
+  for (const [i, b] of blocks.entries()) {
+    if (!b.shown) continue;
+    const a = again[i];
+    if (a === undefined || !a.shown || safe.slice(a.from, a.to) !== KEPT) return null;
+    out += safe.slice(at, a.from) + markdown.slice(b.from, b.to);
+    at = a.to;
+  }
+  return out + safe.slice(at);
+}
 
 /** Every rule once. **A rule can build what an earlier one removes**, so only a text that a whole pass leaves unchanged is
  *  finished (until 0.121.0 only the image rule was repeated): `![dataviewjs](https://…)` after three backticks became a

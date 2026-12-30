@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/marker-zone.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/marker-zone.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Finds, wraps and defends a **managed zone** in a note: a block between two marker lines that a sync or an importer owns and
  *  replaces, with text before and after it that belongs to the user.
  *
@@ -99,7 +99,9 @@ export function wrapZone(block: string, markers: ZoneMarkers, eol: "\n" | "\r\n"
 
 /** Replaces both markers in text that is about to go INTO a zone (a mail body, an event description): such text cannot close the
  *  zone early. Exact matches only; the replacement must not be empty or hold a marker. Idempotent, and the result holds no marker
- *  (it repeats until none is left; a replacement that keeps rebuilding a marker with its neighbours is a `RangeError` after twice the text length in passes — never seen with random replacements, 570 000 cases). */
+ *  (it repeats until none is left). Every call ends: a replacement that keeps rebuilding a marker with its neighbours is refused with a `RangeError`, after twice the text length in
+ *  passes or as soon as the text is longer than replacing alone explains, so the memory stays bounded. The limit can also refuse a long text whose passes would have come to an end. A replacement whose first and last character occur in neither marker, like the
+ *  default, cannot rebuild one, whatever the text says: choose one of that kind. */
 export function neutralizeMarkers(text: string, markers: ZoneMarkers, replacement = "(marker removed)"): string {
   checkMarkers(markers);
   if (replacement === "" || replacement.includes(markers.begin) || replacement.includes(markers.end)) {
@@ -108,8 +110,9 @@ export function neutralizeMarkers(text: string, markers: ZoneMarkers, replacemen
   let out = text;
   // One pass is enough for any replacement that cannot join with its neighbours into a marker; the cap is for one that can.
   const cap = text.length * 2 + 64;
+  const longest = (text.length + 1024) * replacement.length;
   for (let pass = 0; out.includes(markers.begin) || out.includes(markers.end); pass++) {
-    if (pass >= cap) throw new RangeError("the replacement rebuilds a marker with its neighbours");
+    if (pass >= cap || (pass > 0 && out.length > longest)) throw new RangeError("the replacement rebuilds a marker with its neighbours");
     out = out.split(markers.begin).join(replacement).split(markers.end).join(replacement);
   }
   return out;

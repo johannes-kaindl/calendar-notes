@@ -1,4 +1,4 @@
-// vendored from code-kit@0.149.2, src/ts/pure/ical.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.152.0, src/ts/pure/ical.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Reading iCalendar data: events (VEVENT), tasks (VTODO) and the question whether an event occurs in a time range.
  *
  *  `createIcalReader(ICAL)` returns the readers; the library is injected (see `ical-lib`). Times come back as text:
@@ -58,7 +58,7 @@ export function primaryEvent(events: EventData[]): EventData | undefined {
   return events.find((e) => !e.recurrenceId) ?? events[0];
 }
 
-/** The task of a resource: several VTODOs are instances of one series, so the first of them is the series itself. */
+/** The task of a resource: several VTODOs are instances of one series, and `parseTodos` puts the series itself first. */
 export function primaryTodo(todos: TodoData[]): TodoData | undefined {
   return todos[0];
 }
@@ -258,7 +258,11 @@ export function createIcalReader(lib: IcalLib) {
   return {
     timeToIso,
     parseEvents: (ics: string): EventData[] => readable("notVcalendar", () => components(ics, "vevent").map(eventFromComponent)),
-    parseTodos: (ics: string): TodoData[] => readable("notVcalendar", () => components(ics, "vtodo").map(todoFromComponent)),
+    // The series before its exceptions, whatever order the server sends: `TodoData` does not say which is which, and the writer looks for the series, too.
+    parseTodos: (ics: string): TodoData[] => readable("notVcalendar", () => {
+      const all = components(ics, "vtodo"), exception = (c: IcalComponent): boolean => c.getFirstProperty("recurrence-id") !== null;
+      return [...all.filter((c) => !exception(c)), ...all.filter(exception)].map(todoFromComponent);
+    }),
     eventOccursWithin: (ics: string, rangeStart: Date, rangeEnd: Date, opts: OccursOptions = {}): boolean => {
       const root = parseRoot(lib, ics, "notVcalendar");
       const events = root.name === "vevent" ? [root] : root.getAllSubcomponents("vevent");
