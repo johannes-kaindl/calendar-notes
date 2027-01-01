@@ -440,7 +440,7 @@ async function checkP1(cdp: Cdp): Promise<void> {
     // seit M6b dazu `todo-sync` = 11. Die Zahl steht hier bewusst hart: sie ist der einzige
     // Punkt, an dem ein VERSEHENTLICH weggefallenes Kommando auffiele. Wer eines hinzufuegt,
     // zieht sie mit — der Baseline-Lauf vor der Erweiterung meldet das von selbst.
-    const ok = cmds.length === 12 && headingsOk; // 12 seit Welle 48 (rebuild-collection)
+    const ok = cmds.length === 13 && headingsOk; // 13 seit Welle 51 (decide)
     record("P1", ok, `${cmds.length} Kommandos, benannte Settings-Gruppen: ${JSON.stringify(named)} (erwartet DE ${JSON.stringify(SETTING_HEADINGS_DE)} oder EN ${JSON.stringify(SETTING_HEADINGS_EN)})`);
   } catch (e) {
     unmeasured("P1", e instanceof Error ? e.message : String(e));
