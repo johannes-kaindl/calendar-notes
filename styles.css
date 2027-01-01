@@ -33,6 +33,56 @@
   font-size: var(--font-ui-smaller);
 }
 
+/* Offene Entscheidungen: vier Spalten, darum feste Anteile statt der 40 Prozent der Diff-Tabelle. */
+.calendar-notes-decide .okit-diff-table {
+  table-layout: fixed;
+}
+
+.calendar-notes-decide .okit-diff-table th:first-child {
+  width: 18%;
+}
+
+.calendar-notes-decide .okit-diff-table th:not(:first-child) {
+  width: auto;
+}
+
+.calendar-notes-decide .okit-diff-table select {
+  max-width: 100%;
+}
+
+.calendar-notes-decide-value {
+  max-height: calc(var(--line-height-normal) * 8em);
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+/* Am Telefon tragen vier Spalten nicht: jede Zeile wird ein Block, der Spaltenname steht vor dem Wert. */
+.is-phone .calendar-notes-decide .okit-diff-table thead {
+  display: none;
+}
+
+.is-phone .calendar-notes-decide .okit-diff-table tr {
+  display: block;
+  padding-block: var(--size-4-2);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.is-phone .calendar-notes-decide .okit-diff-table td {
+  display: block;
+  border-bottom: none;
+}
+
+.is-phone .calendar-notes-decide .okit-diff-table td::before {
+  content: attr(data-label);
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.is-phone .calendar-notes-decide .okit-diff-table select {
+  width: 100%;
+}
+
 /* ── SETTING_BODY_HOST_CSS (src/vendor/kit-obsidian/setting-body-host.ts) ── */
 /* Der Wirt steht in der Kartengruppe wie eine Zeile: seitlicher Abstand und Trennlinie wie bei den Nachbarn. flow-root hält die Abstände der Kinder im Wirt. */
 .setting-group .okit-setting-body:not(.setting-item) { display: flow-root; position: relative; padding-inline: var(--setting-items-padding-x); }
@@ -203,3 +253,11 @@ textarea.okit-prompt-field { resize: vertical; min-height: calc(var(--size-4-12)
 /* ── MODAL_TITLE_CSS (src/vendor/kit-obsidian/confirm.ts) ── */
 body:not(.is-phone) .okit-titled-modal .modal-title { padding-inline-end: var(--size-4-8); }
 body.is-phone .okit-titled-modal .modal-title { padding-inline: var(--size-4-16); white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+
+/* ── ACTION_NOTICE_CSS (src/vendor/kit-obsidian/action-notice.ts) ── */
+.okit-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+}

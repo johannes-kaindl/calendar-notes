@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/dav/xml.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/dav/xml.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { redactUrlCredentials } from "../../../../code-kit/redact";
 import { COMMON_HTML, CURRENCY, ENTITY_ACTION, EntityDecoder } from "@nodable/entities";
 import { XMLParser } from "fast-xml-parser";

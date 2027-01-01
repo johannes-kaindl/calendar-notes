@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/obsidian/external-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/obsidian/external-settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /**
  * `data.json` von außen und von innen (Welle 47, erweitert Welle 50): neu einlesen, wenn die Datei von außen geschrieben wurde (Obsidian Sync vom anderen Gerät), nichts überschreiben, was sich
  * nicht lesen ließ, und sagen, wenn ein Speichern verloren ging.

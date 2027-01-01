@@ -107,6 +107,7 @@ Die mittlere Spalte ist, was in der Befehlspalette getippt wird.
 | Rückgängig | `Letzte Änderung rückgängig machen` | Nimmt die letzte protokollierte Änderung des Ziels zurück |
 | Aufgaben abgleichen | `Aufgaben mit dem Server abgleichen` | Listet jede Aufgabe, die zwischen Notiz und Server abweicht, mit den geänderten Feldnamen und fragt je Zeile, welche Seite gewinnt |
 | Handänderungen übertragen | `Handänderungen auf den Server übertragen` | Vergleicht manuelle Frontmatter-Änderungen mit dem Server und bietet an, sie zu schreiben |
+| Handänderungen entscheiden | `Auf beiden Seiten geänderte Werte entscheiden` | Zeigt die Felder, die von Hand und auf dem Server geändert wurden, und lässt je Feld wählen: Notiz behalten, Server übernehmen oder später |
 | Sammlung neu aufbauen | `Sammlung neu aus dem Server aufbauen…` | Zeigt eine Vorschau und baut dann jede Notiz einer Sammlung neu aus dem Server auf, damit bestehende Notizen ihrer Einstellung **Pseudonymisieren** folgen |
 
 ### Konfiguration
@@ -126,6 +127,7 @@ Die mittlere Spalte ist, was in der Befehlspalette getippt wird.
 | Kalender & Adressbücher → Pseudonymisieren | Aus, Wenn verfügbar oder Verlangt (Termine und Kontakte, keine Aufgaben), siehe [Pseudonymisieren](#pseudonymisieren) | Aus |
 | Abstand zwischen zwei Läufen (Desktop, Minuten) | Minuten zwischen automatischen Syncs; 0 schaltet sie ab, auch den Sync beim Start | 15 |
 | Abstand zwischen zwei Läufen (Mobil, Minuten) | Minuten zwischen automatischen Syncs auf Mobilgeräten; 0 schaltet sie dort ab, auch den Sync beim Start | 60 |
+| Von Hand geänderte Werte | Was geschieht, wenn der Server ein Feld ändert, das du von Hand geändert hast. **Nachfragen:** Dein Wert bleibt, und du entscheidest, wann es dir passt. **Notiz bleibt:** Dein Wert bleibt, bis der Server dieses Feld ändert; dann ersetzt der Serverwert ihn, und du bekommst eine Meldung. **Server gewinnt:** Sobald sich am Eintrag auf dem Server etwas ändert, gelten wieder die Serverwerte, und du bekommst eine Meldung. In allen drei Stellungen wird ein geleertes Feld wieder gefüllt und Text im Kalenderblock ersetzt | Nachfragen |
 | Tage zurück | Wie weit rückwirkend Termine gespiegelt werden (ältere werden archiviert, nicht gelöscht) | 90 |
 | Tage voraus | Wie weit vorausschauend Termine gespiegelt werden | 365 |
 | Wartezeit nach dem Start (Sekunden) | Sekunden nach dem Laden von Obsidian bis zum ersten Sync (nur wenn der Abstand zwischen zwei Läufen der Plattform über 0 liegt) | 10 |
@@ -139,7 +141,7 @@ Mit dem Plugin pseudonymizer kann ein Kalender oder Adressbuch mit Platzhaltern 
 - **Wenn verfügbar:** Objekte werden pseudonymisiert, solange pseudonymizer bereit ist. Fehlt er, ist er nicht eingerichtet oder gesperrt, werden sie als Klartext geschrieben; kann er seine eigenen Einstellungen nicht lesen, warten sie auf dem Server. Das Letzte gilt ab pseudonymizer 0.8.0. Frühere Fassungen starten stattdessen mit Vorgaben: Objekte werden dann meist trotzdem pseudonymisiert, aber ohne deine eigenen Muster, auch bei **Verlangt**. Ist das Plugin in diesem Zustand nicht bereit, schreibt **Wenn verfügbar** Klartext, bei **Verlangt** warten die Objekte.
 - **Verlangt:** Ohne bereites pseudonymizer (fehlt, nicht eingerichtet oder gesperrt) **entsteht keine Notiz**. Das Objekt wartet auf dem Server, ein späterer Abgleich holt es nach.
 
-Die Einstellung gilt für Objekte, die ab dann eintreffen. Bestehende Notizen ziehst du mit **Sammlung neu aus dem Server aufbauen…** nach (auch als Knopf unter der Einstellung): Du siehst vorher eine Vorschau, von Hand geänderte Notizen bleiben, wie sie sind, und werden genannt, und der Rückgängig-Verlauf der Sammlung entfällt, weil er den früheren Klartext enthielt. **Aus** plus Neuaufbau bringt den Klartext zurück.
+Die Einstellung gilt für Objekte, die ab dann eintreffen. Bestehende Notizen ziehst du mit **Sammlung neu aus dem Server aufbauen…** nach (auch als Knopf unter der Einstellung): Du siehst vorher eine Vorschau, von Hand geänderte Werte folgen der Einstellung **Von Hand geänderte Werte** und werden genannt (ein behaltenes Feld bleibt, wie du es geschrieben hast, auch wenn darin ein Name steht), und der Rückgängig-Verlauf der Sammlung entfällt, weil er den früheren Klartext enthielt. **Aus** plus Neuaufbau bringt den Klartext zurück.
 
 - Was zum Server geht, bekommt seine Platzhalter vorher zurück; lässt sich einer nicht auflösen, wird nichts gesendet.
 - Die Vorschau eines Befehls zeigt den Klartext, soweit das Plugin ihn auflöst. Die Plugin-API liefert Klartext oder einen Fehler; die Werkzeuge für ein Modell und die Befehle der Kommandozeile zeigen die Platzhalter, lassen Einträge aus, die auf den Pseudonymizer warten, und nennen deren Zahl. Bevor ein Werkzeug einen Eintrag ändert, bekommt das aufrufende Plugin für seine Rückfrage die Pfade der Notizen, auch einen Dateinamen, der noch den Klarnamen trägt.

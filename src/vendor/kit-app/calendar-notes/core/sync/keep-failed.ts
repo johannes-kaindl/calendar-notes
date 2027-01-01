@@ -1,7 +1,7 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/sync/keep-failed.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncSnapshot } from "../dav/sync";
 import type { NotePlan } from "../mirror/plan";
-import type { CollectionState } from "../state/collection-state";
+import { HISTORY_MAX, type CollectionState } from "../state/collection-state";
 
 /** `next` mit ctag und syncToken von `prev`. */
 export function keepCollectionMark(next: CollectionState, prev: CollectionState): CollectionState {
@@ -66,7 +66,9 @@ export function keepFailed(
         else delete notes[rid];
       }
     }
-    if (base && (before || Object.keys(notes).length > 0)) objects[hp] = { ...base, notes };
+    // Gelungene Geschwister-Notizen tragen schon den neuen Stand: er steht hinten im Verlauf (vorn liest „Rückgängig“), sonst wüsste der nächste Lauf nicht, was der Server seither geändert hat.
+    const newer = before && current && current.etag !== before.etag ? [{ etag: current.etag, raw: current.raw, at: next.lastRun?.at ?? "" }] : [];
+    if (base && (before || Object.keys(notes).length > 0)) objects[hp] = { ...base, notes, history: [...base.history.slice(0, HISTORY_MAX - newer.length), ...newer] };
     else delete objects[hp];
     const etag = prevEtags[hp];
     if (etag !== undefined) etags[hp] = etag;

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/dav/sync.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/dav/sync.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { DavError, type DavCollection, type DavObject, type Transport } from "./types";
 import { parseMultistatus, textOf, hasChild, type MsResponse } from "./xml";
 import { syncCollectionBody, calendarMultigetBody, addressbookMultigetBody, propfindBody, calendarQueryBody } from "./requests";
@@ -68,10 +68,10 @@ const MAX_FAILED = 40;
 interface Pack { at: number; paths: string[] }
 
 /** Holt die Daten in Paketen. Scheitert der Server an einem Paket, wird es geteilt, bis der Eintrag gefunden ist, an dem es liegt: sonst hielte er alle übrigen für immer auf.
- *  Pfade sind dekodiert. `refused`: der Server verweigert den Eintrag im Paket selbst mit 403; `breaks`: er scheitert an ihm allein. `proven`: ein Eintrag, den er schon einmal lieferte (sonst dient einer aus
- *  diesem Abruf). Kommt der, während viele Anfragen hintereinander scheitern, ist nicht der Server gestört, sondern alles Verlangte kaputt. Kommt er nicht, endet der Abruf (`down`); `unasked`: wonach er bis dahin nur
- *  zusammen mit anderen oder gar nicht fragte. */
-async function multigetAnswers(t: Transport, col: DavCollection, hrefs: string[], batchSize = 50, proven?: string): Promise<{ objects: DavObject[]; refused: Set<string>; breaks: Set<string>; unasked: Set<string>; down: boolean }> {
+ *  Pfade sind dekodiert. `refused`: der Server verweigert den Eintrag im Paket selbst mit 403; `breaks`: er scheitert an ihm allein. Scheitern viele Anfragen hintereinander, fragt eine Gegenprobe nach etwas schon
+ *  Geliefertem: einem Eintrag aus diesem Abruf, sonst bis zu drei aus `proven` (früher geliefert; einer allein kann inzwischen selbst kaputt sein). Kommt einer, ist nicht der Server gestört, sondern alles Verlangte
+ *  kaputt. Kommt keiner, endet der Abruf (`down`); `unasked`: wonach er bis dahin nur zusammen mit anderen oder gar nicht fragte. */
+async function multigetAnswers(t: Transport, col: DavCollection, hrefs: string[], batchSize = 50, proven: readonly string[] = []): Promise<{ objects: DavObject[]; refused: Set<string>; breaks: Set<string>; unasked: Set<string>; down: boolean }> {
   const answers: { at: number; responses: MsResponse[] }[] = [];
   const breaks = new Set<string>();
   let failed = 0;
@@ -97,6 +97,21 @@ async function multigetAnswers(t: Transport, col: DavCollection, hrefs: string[]
       return e instanceof Error ? e : new Error(String(e));
     }
   };
+  /** Blieb die Antwort aus? */
+  const silent = (said: Error, asked: number): boolean => (said instanceof DavError && isUnansweredStatus(said.status)) || Date.now() - asked > SLOW_MS;
+  /** Liefert der Server noch, was er schon geliefert hat? */
+  const alive = async (): Promise<boolean> => {
+    const here = answers.flatMap((a) => a.responses).find((r) => dataOf(r) !== undefined)?.href;
+    // Anfang, Mitte und Ende: Kaputtes liegt oft beieinander.
+    for (const href of new Set(here !== undefined ? [here] : [proven[0], proven[proven.length >> 1], proven.at(-1)])) {
+      if (href === undefined) continue;
+      const asked = Date.now();
+      const said = await read([hrefPath(resolveHref(col.href, href))]).catch(() => undefined);
+      if (Array.isArray(said)) return true;
+      if (said === undefined || silent(said, asked)) return false;
+    }
+    return false;
+  };
   /** Fragt nach einem Paket. Ergibt, was davon noch zu teilen ist. */
   const ask = async ({ at, paths }: Pack): Promise<Pack[]> => {
     const asked = Date.now();
@@ -107,13 +122,12 @@ async function multigetAnswers(t: Transport, col: DavCollection, hrefs: string[]
       doubtful = [];
       return [];
     }
-    const weight = (said instanceof DavError && isUnansweredStatus(said.status)) || Date.now() - asked > SLOW_MS ? SILENT_WEIGHT : 1;
+    const weight = silent(said, asked) ? SILENT_WEIGHT : 1;
     failed += weight;
     row += weight;
     if (row >= SERVER_DOWN) {
       row = 0;
-      const came = proven ?? answers.flatMap((a) => a.responses).find((r) => dataOf(r) !== undefined)?.href;
-      down = came === undefined || !(await read([hrefPath(resolveHref(col.href, came))]).then(Array.isArray, () => false));
+      down = !(await alive());
       if (down && answers.length === 0) throw said;
       if (down) {
         // Woran er zuletzt einzeln scheiterte, lag nicht am Eintrag.
@@ -214,7 +228,7 @@ export interface Wanted { path: string; etag: string; breaks?: true }
  *  Einzeln Geholtes trägt den etag der Liste: der aus der Antwort kann fehlen oder schwach sein, und mit ihm scheiterte jedes Senden. `open`: ohne Daten und ohne klare Antwort; `refused`: verneint, verweigert oder
  *  eine Datei, die weder Termin noch Kontakt ist. `misses`: so viele einzelne Anfragen dürfen vergeblich sein; solange der Server liefert, geht es weiter. `unasked`: offen, aber in diesem Lauf nie für sich gefragt.
  *  `proven` wie in `multigetAnswers`. */
-export async function fetchWanted(t: Transport, col: DavCollection, wanted: ReadonlyMap<string, Wanted>, batchSize = 50, singly = (left: string[]): string[] => left.slice(0, batchSize), proven?: string, misses = Infinity): Promise<{ changed: DavObject[]; open: string[]; refused: string[]; breaks: string[]; unasked: string[] }> {
+export async function fetchWanted(t: Transport, col: DavCollection, wanted: ReadonlyMap<string, Wanted>, batchSize = 50, singly = (left: string[]): string[] => left.slice(0, batchSize), proven?: readonly string[], misses = Infinity): Promise<{ changed: DavObject[]; open: string[]; refused: string[]; breaks: string[]; unasked: string[] }> {
   if (wanted.size === 0) return { changed: [], open: [], refused: [], breaks: [], unasked: [] };
   const keyOf = new Map([...wanted].map(([key, w]) => [decodePercent(w.path), key]));
   const left = new Map(wanted);
@@ -227,6 +241,8 @@ export async function fetchWanted(t: Transport, col: DavCollection, wanted: Read
     changed.push(key === undefined ? o : { ...o, href: resolveHref(col.href, key) });
   }
   const refuse = (key: string): void => { left.delete(key); refused.push(key); };
+  // Was schon einzeln scheiterte, steht in keinem Paket: nach ihm ist erst gefragt, wenn es unten an der Reihe war.
+  const unasked = new Set([...said.unasked, ...[...wanted.values()].filter((w) => w.breaks === true).map((w) => decodePercent(w.path))]);
   for (const path of said.refused) {
     const key = keyOf.get(path);
     if (key !== undefined && left.has(key)) refuse(key);
@@ -236,7 +252,7 @@ export async function fetchWanted(t: Transport, col: DavCollection, wanted: Read
     if (w === undefined) continue;
     if (misses <= 0) break;
     misses--;
-    said.unasked.delete(decodePercent(w.path));
+    unasked.delete(decodePercent(w.path));
     try {
       const o = await getObject(t, resolveHref(col.href, w.path));
       if (!/BEGIN:V(?:CALENDAR|CARD)/i.test(o.data)) { refuse(key); continue; }
@@ -250,7 +266,7 @@ export async function fetchWanted(t: Transport, col: DavCollection, wanted: Read
       if (isRefusal(e.status)) refuse(key);
     }
   }
-  return { changed, open: [...left.keys()], refused, breaks: [...wanted].filter(([, w]) => w.breaks === true || said.breaks.has(decodePercent(w.path))).map(([key]) => key), unasked: [...left].filter(([, w]) => said.unasked.has(decodePercent(w.path))).map(([key]) => key) };
+  return { changed, open: [...left.keys()], refused, breaks: [...wanted].filter(([, w]) => w.breaks === true || said.breaks.has(decodePercent(w.path))).map(([key]) => key), unasked: [...left].filter(([, w]) => unasked.has(decodePercent(w.path))).map(([key]) => key) };
 }
 
 /** Einträge, die schon aufgegeben sind, bekommen je Lauf höchstens so viele einzelne Anfragen, reihum. */
@@ -273,7 +289,7 @@ async function deliver(t: Transport, col: DavCollection, wanted: ReadonlyMap<str
   };
   for (const [key, w] of wanted) ask(key, w);
   for (const [key, o] of Object.entries(known)) if (!wanted.has(key) && waiting(key) && !back(key)) ask(key, { path: key, etag: o.etag });
-  const proven = Object.keys(etags).find((key) => before[key] === etags[key] && etags[key] !== UNKNOWN_ETAG && !fresh.has(key) && !(key in known));
+  const proven = Object.keys(etags).filter((key) => before[key] === etags[key] && etags[key] !== UNKNOWN_ETAG && !fresh.has(key) && !(key in known));
   const got = await fetchWanted(t, col, fresh, opts.batchSize, undefined, proven);
   // Eine eigene Anfrage: was aufgegeben ist, darf den Rest des Laufs nicht mitreißen.
   const again = await fetchWanted(t, col, late, opts.batchSize, (left) => {

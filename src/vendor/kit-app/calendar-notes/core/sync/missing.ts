@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/missing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/sync/missing.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Was ein Server in seiner Liste nicht nennt, ist nicht deshalb gelöscht: eine leere oder abgeschnittene Antwort (507) und ein Eintrag mit 403 oder 503 sehen genauso aus. Bis Kit 0.168 kamen die Notizen
 // dazu in den Papierkorb. Weg ist nur, was der Server auf Nachfrage für genau diesen Eintrag mit 404 oder 410 beantwortet.
 import { bytesDamaged, restoreBytes } from "../../../../kit/vcard-raw-shape";

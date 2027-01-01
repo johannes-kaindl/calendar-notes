@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/obsidian/command-flow.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, TFile, type App } from "obsidian";
 import { commandsFor, findCommand } from "../core/commands/registry";
 import { targetFromFrontmatter } from "../core/commands/target";
@@ -6,6 +6,7 @@ import type { CommandContext, CommandDescriptor, CommandPlan, CommandTarget } fr
 import { planPushHandEdits } from "../core/commands/push-hand-edits";
 import { hrefPath, resolveHref } from "../core/dav/url";
 import { listEtags } from "../core/dav/sync";
+import type { HandValueMode } from "../core/mirror/hand-value";
 import { effectiveProfile, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { ObjectState } from "../core/state/collection-state";
 import { executeCommandPlan, executeCommandPlans, releaseInvite, resyncObject, revealText, type ExecuteResult } from "../core/sync/execute";
@@ -183,17 +184,22 @@ export class CommandFlow {
   private async runPushHandEdits(fresh: boolean): Promise<void> {
     const file = this.activeFileOrNotice();
     if (!file) return;
-    const resolved = fresh ? await this.resolveTargetFresh(file) : await this.resolveTarget(file);
+    // Wer seine Werte gerade sendet, will sie behalten: der frische Stand darf sie vorher in keiner Stellung ersetzen.
+    const resolved = fresh ? await this.resolveTargetFresh(file, "ask") : await this.resolveTarget(file);
     if (!resolved) return;
     const frontmatter = noteFields(this.app, file) ?? {};
-    const prevWritten = resolved.obj.notes[resolved.rid]?.written ?? {};
-    const { plan, skipped } = planPushHandEdits(resolved.ctx, frontmatter, prevWritten);
+    const entry = resolved.obj.notes[resolved.rid];
+    const { plan, skipped } = planPushHandEdits(resolved.ctx, frontmatter, entry?.written ?? {}, entry);
+    const named = (why?: "undecided" | "allDay"): string => skipped.filter((s) => s.why === why).map((s) => s.key).join(", ");
+    // Auch neben einem Plan wird genannt, was nicht mitgeht: es steht nur in der Notiz, und eine Änderung am Server ersetzt es.
+    if (named("undecided")) new Notice(t("notice.handEditsUndecided", named("undecided"), t("cmd.decide")));
+    if (named("allDay")) new Notice(t("notice.handEditsAllDay", named("allDay")));
+    const onlyUnsupported = !plan && skipped.every((s) => s.why === undefined);
+    if (named()) new Notice(t(onlyUnsupported ? "notice.handEditsSkipped" : "notice.handEditsPartly", named()));
     if (!plan) {
-      new Notice(skipped.length > 0 ? t("notice.handEditsSkipped", skipped.map((s) => s.key).join(", ")) : t("notice.handEditsNone"));
+      if (skipped.length === 0) new Notice(t("notice.handEditsNone"));
       return;
     }
-    // Auch neben einem Plan wird genannt, was nicht mitgeht: der nächste Abgleich überschreibt es sonst ohne ein Wort.
-    if (skipped.length > 0) new Notice(t("notice.handEditsPartly", skipped.map((s) => s.key).join(", ")));
     await this.openPreview(plan, resolved, () => this.fireAndForget(this.runPushHandEdits(true), t("op.pushHandEdits")));
   }
 
@@ -237,10 +243,12 @@ export class CommandFlow {
     // asynchron ist — `planlisteAus` bleibt bewusst synchron und pur, sonst waere die
     // Zuordnungsregel (insbesondere "Server gewinnt" → kein Plan) nicht ohne DOM testbar.
     const vorbereitet = new Map<string, CommandPlan | null>();
+    let veraltet = 0;
     for (const a of auswahl) {
       if (a.entscheidung !== "vault") continue;
       const plan = a.note.group === "new" ? this.bauTodoCreate(a, settings) : await this.bauTodoHandEdit(a, settings);
-      vorbereitet.set(a.note.note.path, plan);
+      if (plan === "stale") veraltet++;
+      vorbereitet.set(a.note.note.path, plan === "stale" ? null : plan);
     }
     const nachschlagen = (a: TodoSyncAuswahl): CommandPlan | null => vorbereitet.get(a.note.note.path) ?? null;
     const { plaene, resync } = planlisteAus(auswahl, nachschlagen, nachschlagen);
@@ -251,7 +259,9 @@ export class CommandFlow {
     const konflikte = ergebnisse.filter((e) => !e.result.ok && e.result.conflict).length;
     if (ergebnisse.length > 0) new Notice(t("todoSync.result", ok, ergebnisse.length - ok));
     if (konflikte > 0) new Notice(t("todoSync.resultConflict", konflikte));
+    if (veraltet > 0) new Notice(t("todoSync.resultStale", veraltet));
     if (nachgezogen > 0) new Notice(t("todoSync.resultResync", nachgezogen));
+    if (nachgezogen < resync.length) new Notice(t("todoSync.resultResyncFailed", resync.length - nachgezogen));
   }
 
   /**
@@ -270,8 +280,10 @@ export class CommandFlow {
     let ok = 0;
     try {
       for (const r of resync) {
+        const col = settings.collections.find((c) => c.id === r.collectionId);
         try {
-          const res = await resyncObject(this.deps, settings, r.collectionId, r.href);
+          // Der Stand kennt nur den Pfad, die Abfrage braucht die ganze Adresse.
+          const res = await resyncObject(this.deps, settings, r.collectionId, col ? resolveHref(col.href, r.href) : r.href, { handValues: "server" });
           if (!res.error) ok += 1;
         } catch {
           // Ein werfender Resync (Transportfehler) darf den Lauf nicht abbrechen: die PUTs
@@ -317,6 +329,8 @@ export class CommandFlow {
             href: hrefPath(resolveHref(col.href, hp)),
             etag: obj.etag,
             collectionId: col.id,
+            ...(note.open ? { open: note.open } : {}),
+            ...(note.unsure ? { unsure: note.unsure } : {}),
           });
         }
       }
@@ -390,13 +404,16 @@ export class CommandFlow {
     });
   }
 
-  private async bauTodoHandEdit(a: TodoSyncAuswahl, settings: PluginSettings): Promise<CommandPlan | null> {
+  /** „stale“: Seit das Fenster offen ist, kam ein neuer Serverstand, oder ein gezeigter Wert steht nicht mehr so in der Notiz. Gesendet würde, was die Person nicht mehr sieht, und es überschriebe den neueren Wert. */
+  private async bauTodoHandEdit(a: TodoSyncAuswahl, settings: PluginSettings): Promise<CommandPlan | null | "stale"> {
     const n = a.note.note;
     if (!n.collectionId || !n.href) return null;
     const col = settings.collections.find((c) => c.id === n.collectionId);
     if (!col) return null;
     const obj = (await this.deps.stateStore.load(sourceOf(col))).objects[n.href];
     if (!obj) return null;
+    const heute = this.frontmatterVon(n.path);
+    if (obj.etag !== n.etag || a.note.changedKeys.some((k) => JSON.stringify(heute[k]) !== JSON.stringify(n.frontmatter[k]))) return "stale";
     const ctx = this.ctxFuer(a, settings, obj.raw, obj.etag);
     if (!ctx) return null;
     const { plan, skipped } = planPushHandEdits(ctx, n.frontmatter, n.prevWritten);
@@ -481,7 +498,7 @@ export class CommandFlow {
    *  schreiben (der Busy-Guard ist bidirektional zwischen SyncService/`executeCommandPlan`
    *  geteilt, s. `vendor/code-kit/busy-guard.ts` — dieser Aufruf hier war die eine Luecke). Busy → Notice
    *  statt eines racenden Resyncs. */
-  private async resolveTargetFresh(file: TFile): Promise<ResolvedTarget | undefined> {
+  private async resolveTargetFresh(file: TFile, handValues?: HandValueMode): Promise<ResolvedTarget | undefined> {
     const first = await this.resolveTarget(file);
     if (!first) return undefined;
     const href = "href" in first.ctx.target ? first.ctx.target.href : undefined;
@@ -491,7 +508,7 @@ export class CommandFlow {
       return undefined;
     }
     try {
-      await resyncObject(this.deps, this.deps.settings(), first.collection.id, href);
+      await resyncObject(this.deps, this.deps.settings(), first.collection.id, href, handValues ? { handValues } : {});
     } catch (e) {
       new Notice(t("notice.unexpected", t("op.command"), describeError(e)));
       return undefined;
@@ -559,7 +576,7 @@ export class CommandFlow {
         // I1a (Review-Runde 3): ein erfolgreicher Server-Schreibvorgang OHNE erfolgreichen
         // Resync (`resynced: false`) ist KEIN reiner Erfolg — die lokale Notiz spiegelt den
         // neuen Server-Stand (noch) nicht. Eine stille "Erledigt"-Notice waere irrefuehrend.
-        if (!result.resynced) new Notice(t("notice.commandDoneNoResync", result.resyncError ?? ""));
+        if (!result.resynced) new Notice(t("notice.commandDoneNoResync", result.resyncError === "pseudonymizer-waiting" ? describeExecuteError(result.resyncError) : result.resyncError ?? ""));
         else new Notice(t("notice.commandDone", trPlan(plan)));
         if (plan.invite) {
           // Die Einladung geht hinaus: Platzhalter aus dem Pseudonymisieren werden vorher zurückgesetzt, sonst steht „Person_…“ in der Mail. Bleibt einer unauflösbar, geht nichts raus.

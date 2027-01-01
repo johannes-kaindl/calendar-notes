@@ -1,9 +1,10 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/settings.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { isPseudonymizeMode, type PseudonymizeMode } from "../../../kit/pseudonymize-mode";
 import { defaultContactProfile, defaultEventProfile, defaultTodoProfile, validateProfile, type MappingProfile, type ProfileKind } from "./mirror/profile";
+import { HAND_VALUE_MODES, type HandValueMode } from "./mirror/hand-value";
 import type { SchedulingInfo } from "./dav/scheduling";
 import type { SecretStore } from "./sync/types";
-import { clampFloatField, isPlainObject, validateSettings } from "../../../code-kit/settings_schema";
+import { clampFloatField, isPlainObject, oneOf, validateSettings } from "../../../code-kit/settings_schema";
 
 export interface Account {
   id: string;
@@ -79,6 +80,8 @@ export interface SyncSettings {
   startupDelaySeconds: number;
   requestTimeoutMs: number;
   batchSize: number;
+  /** Was mit von Hand geänderten Werten geschieht, wenn der Abgleich sie überschreiben würde. Bestehende Einstellungen ohne den Schlüssel bekommen „ask“. */
+  handValues: HandValueMode;
 }
 
 export interface PluginSettings {
@@ -99,6 +102,7 @@ export const DEFAULT_SYNC: SyncSettings = {
   startupDelaySeconds: 10,
   requestTimeoutMs: 30000,
   batchSize: 50,
+  handValues: "ask",
 };
 
 /** Ob beim Start ein Lauf eingeplant wird: mindestens eine Sammlung an UND der Abstand der laufenden
@@ -131,6 +135,7 @@ function normalizeSync(raw: unknown): SyncSettings {
     startupDelaySeconds: atLeast(0),
     requestTimeoutMs: atLeast(1000),
     batchSize: atLeast(1),
+    handValues: oneOf(HAND_VALUE_MODES),
   });
 }
 

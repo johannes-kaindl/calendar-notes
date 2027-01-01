@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/obsidian/device-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/obsidian/device-secrets.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // obsidian-kit/src/obsidian/device-secrets.ts
 //
 // Welcher Schlüsselbund-Eintrag auf DIESEM Gerät für ein Konto gilt (Welle 50, SK-04). `data.json` wandert mit dem Vault, der Schlüsselbund nicht:
@@ -14,6 +14,10 @@
 // 3. Das Gerät kennt das Konto nicht (erster Start mit dieser Fassung, neues Gerät): `adoptLinkedSecret` wie bisher.
 // Ändert die Person Server oder Benutzername HIER, zieht das Geheimnis mit (`follow`, bei jedem Speichern). Kennt das Gerät für den neuen Server schon eines, gilt dieses, außer die Person hat gerade eines getippt: Das gehört zur Änderung.
 // Für den bisherigen Server gilt es weiter, falls dessen Stand von einem anderen Gerät zurückkommt. Ausgenommen sind Zwischenstände beim Tippen einer Adresse (es bleibt der Server vom Anfang) und ein eben ersetztes Passwort: Das gehört nur zum neuen.
+//
+// **Die Marke.** Je Eintrag merkt sich das Verzeichnis zwei Zeichen einer Prüfsumme über den Wert. Taucht für das Konto ein unbekannter Server auf und liegt unter einem eingetragenen Schlüsselbund-Eintrag inzwischen ein anderer Wert, hat ihn jemand
+// ohne dieses Verzeichnis geschrieben (ältere Fassung, Schlüsselbund von Hand): Der Eintrag gilt dann für seinen bisherigen Server nicht mehr, dort wird neu gefragt. Zwei Zeichen mit Absicht: Sie liegen unverschlüsselt im Gerätespeicher und verraten
+// so wenig wie möglich über das Geheimnis; dafür bleibt in einem von 256 Fällen ein Tausch unbemerkt.
 //
 // **Ein gezeichnetes Feld gehört zu dem Server, der beim Zeichnen dastand** (`store.field`). Kommt danach von außen ein anderer, gilt die Eingabe für den bisherigen.
 //
@@ -113,7 +117,8 @@ export function secretTarget(...parts: string[]): string {
 }
 
 /** Ein Eintrag im Verzeichnis. `told`: fremde Kennungen, deren abweichender Wert schon gemeldet oder durch eine Eingabe überholt ist. `target`: der Fingerabdruck des Ziels ohne Konto, zum Vergleich zwischen Konten. */
-interface Entry { id: string; told: string[]; target?: string }
+interface Entry { id: string; told: string[]; target?: string; mark?: string; stale?: true }
+/** `stale`: unter `id` liegt nicht mehr, was für dieses Ziel dort lag. Der Eintrag bleibt stehen, damit das Konto dem Gerät bekannt bleibt. */
 interface AccountEntries {
   uses: Record<string, Entry>;
   /** Kennungen, die dieses Modul selbst belegt hat. Nur die darf es löschen; `Entry.id` kann auch ein Eintrag sein, den die Person ausgewählt hat. */
@@ -126,6 +131,7 @@ type Directory = Record<string, AccountEntries>;
 const TOLD_MAX = 8;
 const ID_MAX = 64;
 const TARGET_CHARS = 8;
+const MARK_CHARS = 2;
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -138,7 +144,12 @@ function parseDirectory(json: unknown): Directory | undefined {
     const uses: Record<string, Entry> = {};
     for (const [target, entry] of Object.entries(value.uses)) {
       if (!isRecord(entry) || typeof entry.id !== "string" || entry.id === "") continue;
-      uses[target] = { id: entry.id, told: texts(entry.told), ...(typeof entry.target === "string" ? { target: entry.target } : {}) };
+      uses[target] = {
+        id: entry.id, told: texts(entry.told),
+        ...(typeof entry.target === "string" ? { target: entry.target } : {}),
+        ...(typeof entry.mark === "string" ? { mark: entry.mark } : {}),
+        ...(entry.stale === true ? { stale: true as const } : {}),
+      };
     }
     if (Object.keys(uses).length > 0) out[account] = { uses, own: texts(value.own), ...(value.asked === true ? { asked: true as const } : {}) };
   }
@@ -190,11 +201,16 @@ export function createDeviceSecrets(app: DeviceStorageApp, pluginId: string, key
     byAccount.set(r.account, { ...r, typed: here?.typed ?? false, carried: here?.carried ?? false, place });
     accountOf.set(r.fixed, r.account);
   };
-  const entryOf = (directory: Directory, use: Pick<SecretUse, "account" | "target">): Entry | undefined => directory[accountKey(use)]?.uses[targetKey(use)];
+  const markOf = (use: Pick<SecretUse, "account">, value: string): string => hash(`${use.account}\n${value}`).slice(0, MARK_CHARS);
+  /** Der gültige Eintrag für dieses Ziel. */
+  const entryOf = (directory: Directory, use: Pick<SecretUse, "account" | "target">): Entry | undefined => {
+    const entry = directory[accountKey(use)]?.uses[targetKey(use)];
+    return entry?.stale === true ? undefined : entry;
+  };
   const ownOf = (directory: Directory, use: Pick<SecretUse, "account">): string[] => directory[accountKey(use)]?.own ?? [];
   /** Führt dieses Gerät unter `id` das Geheimnis desselben Kontos für ein anderes Ziel? */
   const usedElsewhere = (directory: Directory, use: Pick<SecretUse, "account" | "target">, id: string): boolean =>
-    Object.entries(directory[accountKey(use)]?.uses ?? {}).some(([target, entry]) => target !== targetKey(use) && entry.id === id);
+    Object.entries(directory[accountKey(use)]?.uses ?? {}).some(([target, entry]) => target !== targetKey(use) && entry.stale !== true && entry.id === id);
   /** Eine eigene Kennung für dieses Ziel, wenn unter der festen schon das für ein anderes liegt. */
   const apart = (use: Pick<SecretUse, "fixed" | "target">): string =>
     `${use.fixed.slice(0, ID_MAX - TARGET_CHARS - 1).replace(/-+$/, "")}-${hash(`${use.fixed}\n${use.target}`).slice(0, TARGET_CHARS)}`;
@@ -213,7 +229,11 @@ export function createDeviceSecrets(app: DeviceStorageApp, pluginId: string, key
   const register = (directory: Directory, use: Pick<SecretUse, "account" | "target">, id: string, told: readonly string[], mine: boolean): void => {
     const account = directory[accountKey(use)];
     const uses = { ...account?.uses };
-    uses[targetKey(use)] = { id, told: [...new Set(told)].filter((x) => x !== "" && x !== id).slice(-TOLD_MAX), target: hash(use.target) };
+    const value = peek(id);
+    uses[targetKey(use)] = {
+      id, told: [...new Set(told)].filter((x) => x !== "" && x !== id).slice(-TOLD_MAX), target: hash(use.target),
+      ...(value === undefined ? {} : { mark: markOf(use, value) }),
+    };
     const own = ownOf(directory, use);
     directory[accountKey(use)] = { ...account, uses, own: mine && !own.includes(id) ? [...own, id] : own };
     save(directory);
@@ -258,7 +278,12 @@ export function createDeviceSecrets(app: DeviceStorageApp, pluginId: string, key
     const mine = peek(read) ?? "";
     if (mine === "") return undefined;
     answered(directory, use);
-    const now = entryOf(directory, use) ?? entry;
+    let now = entryOf(directory, use) ?? entry;
+    // Was hier für diesen Server benutzt wird, ist ab jetzt sein Stand, auch wenn es von außen ausgetauscht wurde.
+    if (now.mark !== markOf(use, mine)) {
+      register(directory, use, read, now.told, false);
+      now = entryOf(directory, use) ?? now;
+    }
     for (const id of file.seen) {
       // Eine eigene Kopie von einem Salzwechsel trägt höchstens einen überholten Wert.
       if (id === read || now.told.includes(id) || ownOf(directory, use).includes(id)) continue;
@@ -280,9 +305,22 @@ export function createDeviceSecrets(app: DeviceStorageApp, pluginId: string, key
     save(directory);
   };
 
+  /** Nimmt Einträgen die Gültigkeit, unter denen inzwischen ein anderer Wert liegt (siehe „Die Marke“). Ein gesperrter Schlüsselbund liest leer und zählt nicht. */
+  const outdate = (directory: Directory, use: Pick<SecretUse, "account">): void => {
+    const swapped = Object.values(directory[accountKey(use)]?.uses ?? {}).filter((entry) => {
+      if (entry.stale === true || entry.mark === undefined) return false;
+      const value = peek(entry.id) ?? "";
+      return value !== "" && markOf(use, value) !== entry.mark;
+    });
+    if (swapped.length === 0) return;
+    for (const entry of swapped) entry.stale = true;
+    save(directory);
+  };
+
   /** Regel 2. */
   const refuse = (directory: Directory, use: SecretUse, file: Pick<Route, "named" | "seen">): "target" | undefined => {
     route({ ...use, ...file, read: null });
+    outdate(directory, use);
     const account = directory[accountKey(use)];
     if (account === undefined || use.target === "" || account.asked === true) return undefined;
     // War hier ohnehin nichts gespeichert, gibt es nichts zu fragen.
@@ -514,7 +552,7 @@ export function createDeviceSecrets(app: DeviceStorageApp, pluginId: string, key
     fromFile,
     resolve,
     follow,
-    held: (use) => entryOf(load(), use) !== undefined,
+    held: (use) => load()[accountKey(use)]?.uses[targetKey(use)] !== undefined,
     vaultSalt(current, file, running = "") {
       if (running !== "") reloaded = true;
       const inFile = current !== undefined && isVaultSalt(current);

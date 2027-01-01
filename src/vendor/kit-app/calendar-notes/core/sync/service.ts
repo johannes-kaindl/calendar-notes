@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/sync/service.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { DavCollection, Transport } from "../dav/types";
 import { refreshCollection } from "../dav/refresh";
 import { syncCollection, type ServerDelta, type SyncSnapshot } from "../dav/sync";
@@ -6,19 +6,23 @@ import type { NotePlan } from "../mirror/plan";
 import type { MappingProfile } from "../mirror/profile";
 import { keepCollectionMark, keepFailed, keepOpen } from "./keep-failed";
 import { hrefPath, resolveHref } from "../dav/url";
-import { applyDelta, surelyInWindow } from "../mirror/apply";
+import { applyDelta, noteOfEntry, surelyInWindow } from "../mirror/apply";
+import { markPlain, shieldNotes } from "../mirror/shield-notes";
 import { healBytes, recallLost, settleMissing } from "./missing";
-import { expandKeyOf, filterDelta, filterKeyOf, markReread, reexpandSnapshot, refilterSnapshot, rereadDue, rereadMarked, rewindowSnapshot, stampRead } from "./filter";
+import { expandKeyOf, filterDelta, filterKeyOf, keepMarks, markReread, reexpandSnapshot, refilterSnapshot, rereadDue, rereadMarked, rewindowSnapshot, stampRead } from "./filter";
 import { answers, protectDelta, protectStored } from "../transform/protect-delta";
 import { healDataLines } from "../transform/heal-data-lines";
 import { revealRaw, revealText } from "./execute";
 import { windowFor, toDavTimeRange, type Window } from "../mirror/window";
 import { effectiveProfile, collectionSupports, sourceOf, type CollectionConfig, type PluginSettings } from "../settings";
 import { countEventComposition } from "../state/composition";
-import { removeObject, withRun, type CollectionState, type ObjectState, type RunInfo } from "../state/collection-state";
+import { removeObject, withRun, type CollectionState, type ObjectNoteState, type ObjectState, type RunInfo } from "../state/collection-state";
+import { withoutSettled } from "./hand-decisions";
+import { askedCount, handPlaces, loudPlaces, notifyHandValues, plainPlaces, undecidedIn } from "./hand-report";
 import type { CollectionRunResult, RunResult, SyncDeps } from "./types";
 import { errorMessage } from "../../../../code-kit/error-message";
 import { redactUrlCredentials } from "../../../../code-kit/redact";
+import { findPlaceholders } from "../../../../code-kit/placeholder";
 import { decodePercent } from "../../../../kit/link-target";
 
 /** 1: Abfragen in Backticks und Codeblöcken. 2: das Zeichen in jedem Feldwert, der es braucht (`quietValue` seit 0.171.2). 3: der Block durch dieselbe Regel wie beim Schreiben (`serverZone`). Kommt eine Form dazu, wird die Zahl erhöht: dann sieht der nächste Abgleich die Notizen noch einmal durch. */
@@ -99,10 +103,12 @@ export class SyncService {
     try {
       const startedAt = this.deps.now().toISOString();
       const settings = this.deps.settings();
-      const collections: CollectionRunResult[] = [];
-      for (const col of settings.collections) {
-        collections.push(await this.processCollection(col, dryRun, opts?.interactive ?? false));
+      // Adressbücher zuerst: Der Pseudonymizer kennt einen Namen erst, wenn sein Kontakt da war. Käme der Kalender davor, bliebe der Name in dessen Terminen offen, bis sie sich am Server ändern.
+      const done = new Map<CollectionConfig, CollectionRunResult>();
+      for (const kind of ["addressbook", "calendar"] as const) {
+        for (const col of settings.collections) if (col.kind === kind) done.set(col, await this.processCollection(col, dryRun, opts?.interactive ?? false));
       }
+      const collections = settings.collections.flatMap((col) => done.get(col) ?? []);
       const finishedAt = this.deps.now().toISOString();
       this.notifyHandEdited(collections);
       this.notifyWaiting(collections, opts?.interactive ?? false);
@@ -114,8 +120,8 @@ export class SyncService {
     }
   }
 
-  /** `rebuild`: die Sammlung vollständig neu aus dem Server aufbauen (Zustand des Abgleichs vergessen, jedes Objekt gilt als geändert). Der Weg, einen Bestand auf einen geänderten Schalter „Pseudonymisieren“ nachzuziehen, in beide Richtungen;
-   *  von Hand geänderte Notizen bleiben dabei, wie sie sind, und werden genannt. */
+  /** `rebuild`: die Sammlung vollständig neu aus dem Server aufbauen (jedes Objekt gilt als geändert). Der Weg, einen Bestand auf einen geänderten Schalter „Pseudonymisieren“ nachzuziehen, in beide Richtungen;
+   *  Handwerte behandelt er je Feld wie jeder andere Lauf (`sync.handValues`), das Übrige der Notiz wird neu geschrieben. */
   async runCollection(collectionId: string, opts?: { dryRun?: boolean; interactive?: boolean; rebuild?: boolean }): Promise<CollectionRunResult> {
     const dryRun = opts?.dryRun ?? false;
     if (!this.deps.busy.tryAcquire()) return skipped(collectionId, dryRun, "busy");
@@ -135,8 +141,9 @@ export class SyncService {
   }
 
   private notifyHandEdited(results: CollectionRunResult[]): void {
-    const total = results.reduce((n, r) => n + r.handEdited.length, 0);
-    if (total > 0) this.deps.notify.handEdited(total);
+    const plain = results.flatMap((r) => (r.dryRun ? [] : r.handPlain ?? []));
+    if (plain.length > 0) this.deps.notify.handPlain?.(plain);
+    notifyHandValues(this.deps.notify, results.flatMap((r) => r.handEditedLoud ?? r.handEdited), results.reduce((n, r) => n + (r.dryRun ? 0 : r.asked ?? 0), 0), results.some((r) => !r.dryRun && r.undecided === true));
   }
 
   /** Was wartet, fehlt Werkzeugen und Kommandozeile, und in der Notiz steht noch der alte Stand. Ein Lauf von selbst sagt es nur, wenn neue Einträge dazukamen, denen eine Entscheidung fehlt: sonst käme die Meldung mit jedem Intervall. */
@@ -241,9 +248,11 @@ export class SyncService {
         if (profile.kind === "event" && !listed.cut) {
           const here = new Set([...Object.keys(delta.snapshot.etags), ...Object.keys(delta.snapshot.open ?? {})].map(decodePercent));
           const answered = new Set(settled.gone);
+          // Wessen neue Daten schon da sind, den archiviert `applyDelta` nach ihnen. Als „gewandert“ gälte noch einmal der alte Rohtext, und mit einem Datum im Zeitraum hieße das „gelöscht“.
+          const came = new Set(settled.delta.changed.map((o) => decodePercent(hrefPath(o.href))));
           gone.push(...missing.filter((h) => {
             const os = state.objects[hrefPath(h)];
-            return os !== undefined && !answered.has(h) && !here.has(decodePercent(hrefPath(h))) && hasNote(os);
+            return os !== undefined && !answered.has(h) && !here.has(decodePercent(hrefPath(h))) && !came.has(decodePercent(hrefPath(h))) && hasNote(os);
           }));
         }
         delta = col.kind === "calendar" && profile.kind !== "todo" ? { ...delta, outOfWindow: [...delta.outOfWindow, ...gone] } : { ...delta, deleted: [...delta.deleted, ...gone] };
@@ -274,7 +283,7 @@ export class SyncService {
       const pending = [...[...prot.waiting, ...prot.errors].map((w) => hrefPath(w.href)), ...listed.undelivered, ...listed.givenUp].filter((hp) => state.objects[hp] !== undefined && prot.delta.snapshot.etags[hp] === undefined);
       if (pending.length > 0) prot.delta = { ...prot.delta, snapshot: { ...prot.delta.snapshot, etags: { ...prot.delta.snapshot.etags, ...Object.fromEntries(pending.map((hp) => [hp, "*"])) } } };
       const applyResult = applyDelta({
-        profile, source, delta: prot.delta, state, lookup, now,
+        profile, source, delta: prot.delta, state, lookup, now, handValues: settings.sync.handValues,
         ...(rebuild ? { rebuild: true } : {}),
         ...(timeWindow ? { timeWindow } : {}),
         ...(state.expandKey !== undefined ? { expand: { range: expandWindow, noCreate, windowOnly: new Set(Object.entries(prevSnapshot.etags).filter(([, e]) => e === "").map(([hp]) => hp)) } } : {}),
@@ -282,35 +291,13 @@ export class SyncService {
         ...(resolveAttendee ? { resolveAttendee } : {}),
         ...(prot.protect.size > 0 ? { protect: prot.protect, protectRaw: prot.protectRaw } : {}),
       });
-      // Gemeldet wird beides: Handänderungen und unter Schutz stehen gebliebene Links mit Klarnamen.
-      const handEdited = applyResult.plans.flatMap((p) => {
-        const keys = [...new Set([...(p.op === "update" ? p.handEdited : p.op === "delete" ? p.handEdited ?? [] : []), ...((p.op === "update" || p.op === "skip" ? p.linkKept : undefined) ?? [])])];
-        return keys.length > 0 ? [{ path: p.path, keys }] : [];
-      });
-      // Was ein gescheiterter Neuaufbau liegen ließ, holt dieser Lauf mit derselben Schonregel nach.
+      /** Was die Pläne an Handwerten zu melden haben; unter Schutz nennt ein Neuaufbau jedes Feld, das im Klartext stehen bleibt. */
+      const handReport = (plans: readonly NotePlan[]): Pick<CollectionRunResult, "handEditedLoud" | "handPlain" | "asked" | "undecided"> => {
+        const [handPlain, asked] = [rebuild && mode !== "off" ? plainPlaces(plans) : [], askedCount(plans)];
+        return { handEditedLoud: loudPlaces(plans), ...(handPlain.length > 0 ? { handPlain } : {}), ...(asked > 0 ? { asked } : {}), ...(undecidedIn(plans) ? { undecided: true } : {}) };
+      };
+      // Was ein gescheiterter Neuaufbau liegen ließ, holt dieser Lauf nach.
       const open = new Set(state.rebuildOpen ?? []);
-      if (rebuild || open.size > 0) {
-        // Eine von Hand geänderte Notiz bleibt, wie sie ist (der Abgleich im Alltag überschreibt sie, ein Neuaufbau über den ganzen Bestand tut es nicht); sie steht in `handEdited` und wird gemeldet.
-        applyResult.plans.forEach((pl, k) => {
-          const hp = applyResult.origin.get(pl);
-          const rid = pl.op === "update" ? (pl.recurrenceId ?? "") : "";
-          // Eine mit der Serie verschobene Notiz steht im alten Stand noch unter ihrer alten Kennung.
-          const was = applyResult.movedFrom.get(pl) ?? rid;
-          const before = hp === undefined ? undefined : state.objects[hp]?.notes[was];
-          // Nur mit echtem Vergleichsstand überspringen: ohne ihn (weiteres Gerät, frische Adoption) behält der Plan die Handwerte ohnehin und füllt den Rest.
-          if (!rebuild && (hp === undefined || !open.has(hp))) return;
-          // Nur zum Schützen neu gelesen, und inzwischen hat der Server etwas geändert: dann gilt die Regel des Alltags. Sonst bliebe die Notiz auf dem alten Wert, wenn ein anderes Gerät sie schon ersetzt hat.
-          // Was ein Neuaufbau liegen ließ, bleibt verschont (`stored`: vor dem Vermerk dieses Laufs).
-          if (!rebuild && hp !== undefined && state.objects[hp]?.retry === true && !stored.rebuildOpen?.includes(hp) && state.objects[hp]?.etag !== applyResult.state.objects[hp]?.etag) return;
-          if (pl.op === "update" && pl.handEdited.length > 0 && before !== undefined && before.hash !== "") {
-            applyResult.plans[k] = { op: "skip", path: pl.path, uid: pl.uid, reason: "unchanged" }; applyResult.counts.updated--; applyResult.counts.skipped++;
-            // Die Notiz bleibt alt, also bleibt auch IHR Stand (written, hash) alt: sonst hielte der Zustand den neuen Stand und jedes Feld sähe beim Zurückschreiben wie eine Handänderung aus.
-            // Nur diese Notiz: Rohtext und etag des Objekts und die Geschwister-Notizen einer Serie sind neu. Über `origin`, nicht über den Pfad: eine verschobene Notiz hat im Zustand noch den alten.
-            const current = hp === undefined ? undefined : applyResult.state.objects[hp];
-            if (hp !== undefined && current !== undefined) applyResult.state = { ...applyResult.state, objects: { ...applyResult.state.objects, [hp]: { ...current, notes: { ...Object.fromEntries(Object.entries(current.notes).filter(([k]) => k !== rid)), [was]: before } } } };
-          }
-        });
-      }
       // Solange ein Objekt wartet, rückt der Stand der Sammlung nicht vor: sonst meldete der nächste Lauf „unverändert“ und das Wartende bliebe für immer unsichtbar.
       // Auch ein unlesbares Objekt hält den Stand der Sammlung: sonst käme seine Änderung nach der Reparatur nie mehr an.
       // Ohne gespeichertes Token darf nichts festgehalten werden: jeder Lauf wäre ein Erstabgleich und erführe nie von Gelöschtem.
@@ -345,12 +332,41 @@ export class SyncService {
 
       const asked = new Set([...prot.waiting, ...prot.errors].map((w) => hrefPath(w.href)));
       const reopen = (raw: string): string | undefined => { const r = revealRaw(this.deps, col, raw); return r.ok ? r.text : undefined; };
+      /** Die Klarnamen in den Notizen, die dieser Lauf nicht schreibt (`shieldNotes`): einmal im ganzen Bestand, danach dort, wo der Schutz gerade in den Rohtext kam oder das Ersetzen offen blieb; beim Neuaufbau überall. */
+      const shieldEarlier = (s: CollectionState): { plans: { hp: string; rid: string; plan: NotePlan }[]; objects: Record<string, ObjectState["notes"]> } => {
+        const found: ReturnType<typeof shieldEarlier> = { plans: [], objects: {} };
+        if (mode === "off" || profile.kind !== "event") return found;
+        // Wen dieser Lauf schon mit den Serverwerten verglichen hat; nur archiviert (oder längst archiviert) heißt: am Inhalt nichts getan.
+        const seen = new Set(applyResult.plans.filter((p) => p.op !== "archive" && !(p.op === "skip" && p.reason !== "unchanged")).map((p) => p.path));
+        for (const [hp, object] of Object.entries(s.objects)) {
+          const fresh = s.notesShielded !== true || state.objects[hp]?.raw !== object.raw;
+          const wanted = (_rid: string, n: ObjectNoteState): boolean => (rebuild || fresh || n.plain === true) && !seen.has(n.path);
+          if (object.unprotected === true || findPlaceholders(object.raw).length === 0 || !Object.entries(object.notes).some(([rid, n]) => wanted(rid, n))) continue;
+          const clear = reopen(object.raw);
+          if (clear === undefined) {
+            found.objects[hp] = Object.fromEntries(Object.entries(object.notes).map(([rid, n]) => [rid, wanted(rid, n) ? markPlain(n) : n]));
+            continue;
+          }
+          const r = shieldNotes({ profile, source, object, clear, lookup, now, wanted, all: rebuild, handValues: settings.sync.handValues, ...(resolveAttendee ? { resolveAttendee } : {}) });
+          found.objects[hp] = r.notes;
+          for (const { rid, plan } of r.plans) {
+            found.plans.push({ hp, rid, plan });
+            if (plan.op === "update") applyResult.counts.updated++;
+          }
+          applyResult.errors.push(...r.errors.map((message) => ({ href: resolveHref(col.href, hp), message })));
+          applyResult.counts.errors += r.errors.length;
+        }
+        return found;
+      };
       if (dryRun) {
         // Gezählt wird, was nach dem Lauf noch wartete: Vorgemerktes, das er selbst schützt, wartet nicht.
-        countWaiting(await protectStored(applyResult.state, { kind: profile.kind, mode, port: protectPort, asked, reopen }, prot.protectRaw, rebuild));
+        const after = await protectStored(applyResult.state, { kind: profile.kind, mode, port: protectPort, asked, reopen }, prot.protectRaw, rebuild);
+        countWaiting(after);
+        // Die Vorschau zeigt auch die Notizen, in denen nur Klarnamen ersetzt werden.
+        applyResult.plans.push(...shieldEarlier(after).plans.map(({ plan }) => plan));
         const errorStr = errorStringOf(applyResult.errors, []);
         this.deps.events?.emit("synced", { collectionId: col.id, counts: applyResult.counts });
-        return { collectionId: col.id, ok: true, dryRun: true, plans: applyResult.plans, counts: applyResult.counts, handEdited, strategy: delta.strategy, ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(errorStr ? { error: errorStr } : {}) };
+        return { collectionId: col.id, ok: true, dryRun: true, plans: applyResult.plans, counts: applyResult.counts, handEdited: handPlaces(applyResult.plans), ...handReport(applyResult.plans), strategy: delta.strategy, ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(errorStr ? { error: errorStr } : {}) };
       }
 
       // `emit("changed", …)` laeuft AUSSERHALB des try-Blocks (Fix-Runde 1, Punkt 1) — `emit()`
@@ -386,30 +402,49 @@ export class SyncService {
       const failedObjects = new Set([...failed].map((p) => applyResult.origin.get(p)).filter((h): h is string => h !== undefined));
       applyResult.state = keepOpen(applyResult.state, prevSnapshot, [...failedObjects, ...[...prot.waiting, ...unreadable].map((w) => hrefPath(w.href))]);
       // Wer aus dem Zeitraum fiel und keine Notiz mehr hat, bekommt keinen Plan und ist trotzdem erledigt. Bliebe er offen, hielte ihn „*“ für immer in der Liste, und `protectStored` käme nie an seinen Rohtext.
-      const delivered = new Set([...applyResult.origin.values(), ...prot.delta.outOfWindow.map((h) => hrefPath(h))]);
-      // Beim Neuaufbau zählt auch, was auf den Pseudonymizer wartet, an ihm scheitert oder vom Server nicht kam: sonst schriebe der nächste Lauf es ohne Schonregel.
+      const delivered = new Set([...applyResult.origin.values(), ...applyResult.stateOnly, ...prot.delta.outOfWindow.map((h) => hrefPath(h))]);
+      // Beim Neuaufbau zählt auch, was auf den Pseudonymizer wartet, an ihm scheitert oder vom Server nicht kam: sonst fiele es aus der Liste, die der nächste Lauf nachholt.
       const unwritten = rebuild ? [...[...prot.waiting, ...prot.errors].map((w) => hrefPath(w.href)), ...settled.stay, ...listed.undelivered, ...listed.givenUp].filter((h) => applyResult.state.objects[h] !== undefined) : [];
       const stillOpen = [...new Set([...(rebuild ? [] : [...open].filter((h) => !delivered.has(h) && applyResult.state.objects[h] !== undefined)), ...[...failedObjects].filter((h) => rebuild || open.has(h)), ...unwritten])];
       const { rebuildOpen: _o, ...done } = applyResult.state;
       // Ohne ETag im Stand fiele eine Löschung am Server nicht auf; „*“ gleicht keinem und hält das Objekt bekannt.
       const marked = Object.fromEntries(stillOpen.filter((h) => done.snapshot.etags[h] === undefined).map((h) => [h, "*"]));
       applyResult.state = stillOpen.length > 0 ? { ...done, rebuildOpen: stillOpen, snapshot: { ...done.snapshot, etags: { ...done.snapshot.etags, ...marked } } } : done;
-      const errorStr = errorStringOf(applyResult.errors, execErrors);
-      const runOk = applyResult.errors.length === 0 && execErrors.length === 0;
-      const composition = profile.kind === "event" ? countEventComposition(applyResult.state) : undefined;
-      const runInfo: RunInfo = { at: now.toISOString(), ok: runOk, counts: applyResult.counts, ...(composition ? { composition } : {}), ...(errorStr ? { error: errorStr } : {}) };
       // Neuaufbau unter Schalter: der Verlauf trägt Rohtext aus der Zeit davor, also Klartext; er entfällt (Rückgängig beginnt neu).
       const kept = rebuild && mode !== "off"
         ? { ...applyResult.state, objects: Object.fromEntries(Object.entries(applyResult.state.objects).map(([h, o]) => [h, { ...o, history: [] }])) }
         : applyResult.state;
-      const shielded = await protectStored(kept, { kind: profile.kind, mode, port: protectPort, interactive, asked, reopen }, prot.protectRaw, rebuild);
+      const guarded = await protectStored(kept, { kind: profile.kind, mode, port: protectPort, interactive, asked, reopen }, prot.protectRaw, rebuild);
+      const earlier = shieldEarlier(guarded);
+      const notes = new Map(Object.entries(earlier.objects));
+      // Hält den Stand der Sammlung nicht auf: Der Vermerk an der Notiz (`plain`) holt sie wieder an die Reihe.
+      const undone = new Set<NotePlan>();
+      for (const { hp, rid, plan } of earlier.plans) {
+        try {
+          await this.deps.executor.execute(plan, profile);
+        } catch (e) {
+          execErrors.push({ path: plan.path, message: errorMessage(e) });
+          undone.add(plan);
+          if (plan.op === "update") applyResult.counts.updated--;
+          applyResult.counts.errors++;
+          notes.set(hp, { ...notes.get(hp)!, [rid]: markPlain(guarded.objects[hp]!.notes[rid]!) });
+          continue;
+        }
+        this.deps.events?.emit("changed", { path: plan.path, op: plan.op, uid: plan.uid });
+      }
+      applyResult.plans.push(...earlier.plans.map(({ plan }) => plan));
+      const shielded: CollectionState = { ...guarded, ...(mode === "off" ? {} : { notesShielded: true as const }), objects: { ...guarded.objects, ...Object.fromEntries([...notes].map(([hp, n]) => [hp, { ...guarded.objects[hp]!, notes: n }])) } };
+      const errorStr = errorStringOf(applyResult.errors, execErrors);
+      const runOk = applyResult.errors.length === 0 && execErrors.length === 0;
+      const composition = profile.kind === "event" ? countEventComposition(applyResult.state) : undefined;
+      const runInfo: RunInfo = { at: now.toISOString(), ok: runOk, counts: applyResult.counts, ...(composition ? { composition } : {}), ...(errorStr ? { error: errorStr } : {}) };
       const { all, undecided } = countWaiting(shielded);
       // Bescheid gesagt ist, solange der Eintrag wartet, gleich warum: ist der Pseudonymizer zwischendurch gesperrt, ist die fehlende Entscheidung danach nicht neu.
       const told = new Set((state.announced ?? []).filter((hp) => all.has(hp)));
       const newUndecided = [...undecided].some((hp) => !told.has(hp));
-      const { announced: _a, ...quiet } = shielded;
+      const { announced: _a, ...quiet } = keepMarks(shielded, reread.state, onlyReread);
       const announced = [...told, ...[...undecided].filter((hp) => !told.has(hp))];
-      const newState: CollectionState = withRun(stampRead(announced.length > 0 ? { ...quiet, announced } : quiet, stored, mode), runInfo);
+      const newState: CollectionState = withRun(stampRead(withoutSettled(announced.length > 0 ? { ...quiet, announced } : quiet, (uid, rid, path) => noteOfEntry(lookup, profile, source, uid, rid, path)), stored, mode), runInfo);
       await this.deps.stateStore.save(newState);
 
       // Auf den Stand JETZT aufsetzen: während des Laufs können die Einstellungen neu gekommen sein (Sync, Einstellungs-Tab).
@@ -425,7 +460,7 @@ export class SyncService {
       if (errorStr && errorStr !== state.lastRun?.error) this.deps.notify.warn(`${col.displayName}: ${errorStr}`);
 
       this.deps.events?.emit("synced", { collectionId: col.id, counts: applyResult.counts });
-      return { collectionId: col.id, ok: runOk, dryRun: false, plans: applyResult.plans, counts: applyResult.counts, ...(composition ? { composition } : {}), handEdited, strategy: delta.strategy, ...(newUndecided ? { newUndecided: true as const } : {}), ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(prot.plain > 0 ? { plainCount: prot.plain } : {}), ...(errorStr ? { error: errorStr } : {}) };
+      return { collectionId: col.id, ok: runOk, dryRun: false, plans: applyResult.plans, counts: applyResult.counts, ...(composition ? { composition } : {}), handEdited: handPlaces(applyResult.plans), ...handReport(applyResult.plans.filter((p) => !failed.includes(p) && !undone.has(p))), strategy: delta.strategy, ...(newUndecided ? { newUndecided: true as const } : {}), ...(prot.waiting.length > 0 ? { waiting: prot.waiting.map((w) => ({ href: w.href, reason: w.reason })) } : {}), ...(prot.plain > 0 ? { plainCount: prot.plain } : {}), ...(errorStr ? { error: errorStr } : {}) };
     } catch (e) {
       const message = errorMessage(e);
       const isNew = message !== state.lastRun?.error;

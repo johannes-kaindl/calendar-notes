@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/sync/execute.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { CommandPlan } from "../commands/types";
 import { deleteObject, getObject, headEtag, putObject } from "../dav/client";
 import { DavError } from "../dav/types";
@@ -8,6 +8,8 @@ import { applyDelta } from "../mirror/apply";
 import { protectDelta } from "../transform/protect-delta";
 import type { NotePlan } from "../mirror/plan";
 import { stampRead } from "./filter";
+import type { HandValueMode } from "../mirror/hand-value";
+import { askedCount, loudPlaces, notifyHandValues, undecidedIn } from "./hand-report";
 import { keepFailed } from "./keep-failed";
 import { windowFor } from "../mirror/window";
 import { effectiveProfile, sourceOf, type PluginSettings } from "../settings";
@@ -20,7 +22,7 @@ import { bytesDamaged, foldLines, mapRawValues, openBreaks, PLACEHOLDER_ANYWHERE
 
 /** Neutrale Fehlercodes statt deutschsprachiger Strings (`src/core/**` bleibt i18n-frei) —
  *  die Obsidian-Schicht uebersetzt ueber `execute.error.<code>` (s. `obsidian/execute-i18n.ts`). */
-export type ExecuteErrorCode = "collection-not-found" | "account-not-found" | "profile-not-found" | "no-secret" | "busy" | "transport-error" | "placeholder-unresolved";
+export type ExecuteErrorCode = "collection-not-found" | "account-not-found" | "profile-not-found" | "no-secret" | "busy" | "transport-error" | "placeholder-unresolved" | "pseudonymizer-waiting";
 
 export type ExecuteResult =
   | { ok: true; uid: string; etag: string | null; resynced: boolean; resyncError?: string }
@@ -68,6 +70,18 @@ function keepUnsent(result: ReturnType<typeof applyDelta>, before: CollectionSta
   }
 }
 
+export interface ResyncOptions {
+  /** Die Vault-Notiz, zu der die gerade angelegte UID gehört. */
+  claim?: { path: string; uid: string };
+  /** Nicht gesendete Felder, die der Nachzug nicht überschreibt. */
+  keep?: string[];
+  targetSource?: string;
+  /** `server`: der Nutzer hat für diese Notiz den Serverstand gewählt, er ersetzt jeden Handwert. Sonst gilt die Einstellung. */
+  handValues?: HandValueMode;
+  /** Der Nachzug folgt auf ein Kommando, das dieses Objekt gerade geändert hat. */
+  commanded?: boolean;
+}
+
 /**
  * Fragt genau EIN Objekt frisch vom Server ab und speist es als gezielten
  * (Ein-Objekt-)Delta durch `applyDelta` — statt eines vollen Collection-Sync-Laufs
@@ -90,10 +104,9 @@ export async function resyncObject(
   settings: PluginSettings,
   collectionId: string,
   href: string,
-  claim?: { path: string; uid: string },
-  keep: string[] = [],
-  targetSource?: string,
+  opts: ResyncOptions = {},
 ): Promise<{ plans: NotePlan[]; error?: string }> {
+  const { claim, keep = [], targetSource, handValues = settings.sync.handValues, commanded } = opts;
   const col = settings.collections.find((c) => c.id === collectionId && (targetSource === undefined || sourceOf(c) === targetSource));
   // Fix M7 (Review-Runde 3): fruehere Version gab hier `{ plans: [] }` OHNE `error` zurueck —
   // der Aufrufer (`executeCommandPlanLocked`) liest `!resync.error` als `resynced: true` und
@@ -147,6 +160,8 @@ export async function resyncObject(
     now,
     ...(resolveAttendee ? { resolveAttendee } : {}),
     ...(claim ? { claim } : {}),
+    handValues,
+    ...(commanded ? { commanded } : {}),
     ...(profile.kind === "event" && col.expandSeries && !col.skipRecurring ? { expand: { range: windowFor(now, settings.sync.pastDays, settings.sync.futureDays) } } : {}),
   });
 
@@ -167,8 +182,11 @@ export async function resyncObject(
     deps.events?.emit("changed", { path: plan.path, op: plan.op, uid: plan.uid });
   }
   // Was nicht geschrieben wurde, gilt nicht als abgeglichen: das Objekt behaelt den alten etag, der naechste Sync holt es nach.
-  const done = failed.size > 0 ? keepFailed(applyResult.state, state, state.snapshot.etags, applyResult, failed) : applyResult.state;
-  await deps.stateStore.save(stampRead(done, state, mode));
+  const next = failed.size > 0 ? keepFailed(applyResult.state, state, state.snapshot.etags, applyResult, failed) : applyResult.state;
+  await deps.stateStore.save(stampRead(next, state, mode));
+  // Dieselbe Meldung wie nach einem Lauf; wer für diese Notiz gerade selbst „Server gewinnt“ gewählt hat, weiß es schon.
+  const done = applyResult.plans.filter((p) => !failed.has(p));
+  if (opts.handValues !== "server") notifyHandValues(deps.notify, loudPlaces(done), askedCount(done), undecidedIn(done));
 
   return { plans: applyResult.plans, ...(execErrors.length > 0 ? { error: execErrors.join("; ") } : {}) };
 }
@@ -378,7 +396,7 @@ async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings
       }
       return { ok: false, conflict: false, error: "transport-error" };
     }
-    const resync = await resyncObject(deps, settings, collectionId, plan.hrefForPut, undefined, [], plan.target.source);
+    const resync = await resyncObject(deps, settings, collectionId, plan.hrefForPut, { targetSource: plan.target.source });
     return { ok: true, uid: targetUid, etag: res.etag, resynced: !resync.error, ...(resync.error ? { resyncError: resync.error } : {}) };
   }
 
@@ -402,7 +420,7 @@ async function executeCommandPlanLocked(deps: SyncDeps, settings: PluginSettings
 
   // Bei einer Erstanlage aus einer Vault-Notiz bekommt der Resync gesagt, welche Notiz zu
   // der neuen UID gehoert — sie traegt sie ja noch nicht.
-  const resync = await resyncObject(deps, settings, collectionId, plan.hrefForPut, plan.claimsNote, plan.keep, plan.target.source);
+  const resync = await resyncObject(deps, settings, collectionId, plan.hrefForPut, { commanded: true, targetSource: plan.target.source, ...(plan.claimsNote ? { claim: plan.claimsNote } : {}), ...(plan.keep ? { keep: plan.keep } : {}) });
   const uid = resync.plans[0]?.uid ?? targetUid;
   return { ok: true, uid, etag: res.etag, resynced: !resync.error, ...(resync.error ? { resyncError: resync.error } : {}) };
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/mirror/profile.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizeVaultDir } from "../../../../kit/vault-path";
 export type ProfileKind = "contact" | "event" | "todo";
 export type FmScalar = string | number | boolean;
@@ -117,10 +117,23 @@ export function serverKeys(profile: MappingProfile, fields?: Record<string, unkn
   return [...identityKeys(p), ...Object.values(p.fields).filter((k): k is string => typeof k === "string" && k !== "")];
 }
 
+/** Felder, die nur zusammen stimmen: ein von Hand verlegter Beginn mit dem Ende des Servers ergäbe einen Termin, der vor seinem Beginn endet. */
+const BOUND_FIELDS: Record<MappingProfile["kind"], readonly string[]> = { event: ["start", "end", "allday", "tzid"], todo: ["status", "completed", "percent"], contact: [] };
+
+export function boundKeys(p: MappingProfile): string[] {
+  return BOUND_FIELDS[p.kind].map((f) => fmKeyFor(p, f)).filter((k) => k !== null);
+}
+
 export function managedKeys(p: MappingProfile): string[] {
   const out = [...identityKeys(p)];
   for (const v of Object.values(p.fields)) if (typeof v === "string" && v.length > 0 && !out.includes(v)) out.push(v);
   return out;
+}
+
+/** Die Schlüssel, deren Wert vom Server kommt: ohne die Kennungen und ohne einen Status, den der Nutzer über seine eigene Abbildung weiterschaltet. */
+export function mirroredKeys(p: MappingProfile): string[] {
+  const own = new Set([...identityKeys(p), p.kind === "event" && p.eventStatusMap ? fmKeyFor(p, "status") : null]);
+  return [...managedKeys(p), ...(p.kind === "event" && !Object.hasOwn(p.fields, "series") ? ["series"] : [])].filter((k) => !own.has(k));
 }
 
 /** A profile as the JSON the settings export and edit, and the CLI answers with. */

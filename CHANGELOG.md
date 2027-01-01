@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- New setting “Values changed by hand” with “Ask” (default), “Note stays” and “Server wins”. With “Ask” your value stays; a notice and the command “Decide on values changed on both sides” let you choose per field. A field that the server did not change is never overwritten.
+
+### Changed
+
+- A rebuild keeps values changed by hand field by field instead of leaving the whole note on the old state.
+- In a pseudonymizing collection, a field you changed by hand and keep stays as you wrote it, even if it holds a name. The preview and a notice list these fields.
+- “Sync all” syncs address books before calendars.
+- The record of saved passwords on each device is now kept up to date per entry. In some cases you are asked to enter one again.
+
+### Fixed
+
+- A server change to one field no longer overwrites other fields you changed by hand, and a link you set keeps its target.
+- “Write hand edits to the server” no longer sends a value of unknown origin over a newer server value, and it holds back start and end while the question about them is open or when the event is all-day on one side only. The notice names these fields.
+- Notes of past events and earlier occurrences no longer keep real names after the collection is pseudonymized.
+- The task window no longer sends over a change that arrived while it was open; a series that moves no longer leaves a second note when the app closed in between.
+- A single broken entry among the ones delivered earlier no longer makes the run take the whole server for down.
+- The message after a command no longer shows the internal word “pseudonymizer-waiting”.
+
 ## [0.19.1] — 2026-12-30
 ### Changed
 

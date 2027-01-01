@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/pure/frontmatter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // frontmatter.ts — yaml_lite: flache Skalare + einfache Listen. Kein obsidian-Import.
 //
 // Gehoben aus vault-rag/src/frontmatter.ts (Serialisier-/Parse-Pfad); die smart-apply-
@@ -412,6 +412,10 @@ export function wikilinkOf(path: string, opts?: { alias?: boolean }): string | n
   return opts?.alias === true && name !== target ? `[[${target}|${name}]]` : `[[${target}]]`;
 }
 
+/** `[[Ziel|Anzeigetext]]` mit freiem Anzeigetext, etwa einem Titel: `[`, `]` und `|` darin werden zu Leerzeichen, ein leerer Text wird zum Ziel.
+ *  Anders als `wikilinkOf` bleibt das Ziel, wie es ist, und es gibt kein `null`: Verbraucher vergleichen den Wert mit dem, was schon in Notizen steht. */
+export const wikilinkWithAlias = (path: string, text: string): string => `[[${path}|${text.replace(/[[\]|]/g, " ") || path}]]`;
+
 export interface ValueEqualsOptions {
   /** Ein Wikilink und sein Klartext gelten als gleich (`[[Ordner/Ort|Ort]]` = `[[Ort]]` = `Ort`), verglichen über `wikilinkDisplayText` und
    *  ohne Rand-Leerraum. Ein anderer Anzeigetext bleibt eine Abweichung (`[[a|Ort]]` ≠ `Orte`). Default `false`. */
@@ -506,6 +510,18 @@ export function assertParseable(fm: { data: Record<string, FmValue>; order: stri
       throw new Error(`Frontmatter-Self-Check: unerwarteter Key "${key}" nach Reparse`);
     }
   }
+}
+
+/** Ein Wikilink ohne Anführungszeichen ist für YAML eine Liste in einer Liste. Hier wird daraus wieder der Link als Text, auch als Eintrag einer Liste; alles andere
+ *  bleibt, wie es ist. Ein Name aus Ziffern kommt als Zahl an: führende Nullen und Exponenten (`[[007]]`, `[[1e3]]`) sind dann schon verloren.
+ *
+ *  bareLinkText([["Ziel|Name"]])          // feld: [[Ziel|Name]]  → "[[Ziel|Name]]"
+ *  bareLinkText([[["A"]], "B"])           // Liste aus [[A]] und B → ["[[A]]", "B"] */
+export function bareLinkText(v: unknown): unknown {
+  if (!Array.isArray(v)) return v;
+  const [inner] = v as unknown[];
+  if (v.length === 1 && Array.isArray(inner) && inner.length === 1 && (typeof inner[0] === "string" || typeof inner[0] === "number")) return `[[${inner[0]}]]`;
+  return v.map(bareLinkText);
 }
 
 /** Ein Wert mit mindestens einem Wikilink, ganz oder mitten im Text. */

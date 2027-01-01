@@ -1,4 +1,4 @@
-// vendored from code-kit@0.152.0, src/ts/pure/kept-lines.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.153.0, src/ts/pure/kept-lines.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Origin: obsidian-plugins `obsidian-kit/src/pure/kept-lines.ts`, code unchanged.
 //
 // Finds the lines of a text in its changed version without mixing up lines that read the same (patience matching). `diffLines` does not do that: it fills a

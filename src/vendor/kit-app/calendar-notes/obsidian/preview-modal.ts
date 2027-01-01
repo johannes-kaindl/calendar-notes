@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/obsidian/preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/obsidian/preview-modal.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { App } from "obsidian";
 import { askChoice } from "../../../kit-obsidian/choice-modal";
 import { renderPlanCard, type PlanCardGroup, type PlanCardModel } from "../../../kit-obsidian/plan-card";
@@ -65,7 +65,7 @@ const OPS: NotePlan["op"][] = ["create", "update", "archive", "delete"];
 const HAND_EDITED_ROWS = 20;
 
 /** Das Modell der Plan-Karte (Kit `renderPlanCard`): Zaehler und Fehler je Sammlung im Kopf, je Operation eine Gruppe mit den Notizen,
- *  Hand-Edits als eigene, offene Gruppe (der Lauf fasst diese Felder nicht an). */
+ *  Hand-Edits als eigene, offene Gruppe, und davon getrennt, was beim Pseudonymisieren im Klartext stehen bleibt. */
 export function previewCardModel(result: RunResult, summary: RunSummary, nameOf: (collectionId: string) => string): PlanCardModel {
   const reasons: string[] = [];
   const notes: string[] = [];
@@ -85,18 +85,20 @@ export function previewCardModel(result: RunResult, summary: RunSummary, nameOf:
     groups.push({ id: op, label: t(`preview.byOp.${op}`, list.length), rows: list.map((p, i) => ({ key: `${op}:${i}`, label: p.path, note: p.detail ?? null })) });
   }
 
-  const handEdited = result.collections.flatMap((c) => c.handEdited);
-  if (handEdited.length > 0) {
+  const handGroup = (id: "hand" | "plain", key: "preview.handPlain" | "preview.handEdited", places: { path: string; keys: string[] }[]): void => {
+    if (places.length === 0) return;
     groups.push({
-      id: "hand-edited",
-      label: t("preview.handEdited", handEdited.length),
+      id: id === "hand" ? "hand-edited" : "hand-plain",
+      label: t(key, places.length, places.reduce((n, p) => n + p.keys.length, 0)),
       open: true,
       separate: true,
-      hint: t("preview.handEdited.hint"),
-      rows: handEdited.slice(0, HAND_EDITED_ROWS).map((r, i) => ({ key: `hand:${i}`, label: t("preview.handEdited.item", r.path, r.keys.join(", ")) })),
-      ...(handEdited.length > HAND_EDITED_ROWS ? { more: t("preview.handEdited.more", handEdited.length - HAND_EDITED_ROWS) } : {}),
+      hint: t(`${key}.hint`),
+      rows: places.slice(0, HAND_EDITED_ROWS).map((r, i) => ({ key: `${id}:${i}`, label: t("preview.handEdited.item", r.path, r.keys.join(", ")) })),
+      ...(places.length > HAND_EDITED_ROWS ? { more: t("preview.handEdited.more", places.length - HAND_EDITED_ROWS) } : {}),
     });
-  }
+  };
+  handGroup("plain", "preview.handPlain", result.collections.flatMap((c) => c.handPlain ?? []));
+  handGroup("hand", "preview.handEdited", result.collections.flatMap((c) => c.handEdited));
 
   return {
     heading: t("preview.heading", summary.total),

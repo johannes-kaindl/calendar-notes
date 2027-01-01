@@ -1,4 +1,4 @@
-// vendored from code-kit@0.152.0, src/ts/pure/text-clip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.153.0, src/ts/pure/text-clip.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Cut a text to a budget and say so with a marker: {@link capText} (marker on top of the budget), {@link clipWithin} and {@link truncateMiddle}
  *  (marker inside it); without a marker {@link wholePrefix}. {@link wellFormedDeep} removes half surrogate pairs before a text is sent. Pure: no I/O.
  *

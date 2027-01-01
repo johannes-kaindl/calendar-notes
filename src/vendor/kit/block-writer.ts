@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/pure/block-writer.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/block-writer.ts` (Kit-Kandidat seit 2026-07-25 laut
 // Dach-REGISTRY, gehoben 2026-11-02 ins Kit nach Bibliothek-ab-Eins fuer svg-studio). Inhalt
 // unveraendert uebernommen: kein obsidian-Import, die Obsidian-Seite steht in
@@ -127,6 +127,9 @@ export interface WritePorts {
   /** Steht die Schreibmarke in der Seitenleiste in einem Eigenschaften-Feld der Notiz, das von `before` nach `after` ein anderes wird? Dann der Satz dazu für die Person, und es wird nichts geschrieben;
    *  sonst `null`. */
   heldField?(path: string, before: string, after: string): string | null;
+  /** Unmittelbar vor dem Schreiben gerufen. Zeigt die Seitenleiste Eigenschaften der Notiz, die von `before` nach `after` andere werden, wartet das Versprechen, bis dort der neue Stand steht (`null`).
+   *  Betritt die Person vorher ein solches Feld, liefert es den Satz dazu: Geschrieben ist, beim Verlassen kann der alte Wert zurückkommen. Ohne solche Zeilen gleich `null`, ohne Versprechen. */
+  fieldsShown?(path: string, before: string, after: string): Promise<string | null> | null;
   vault: VaultPort;
 }
 

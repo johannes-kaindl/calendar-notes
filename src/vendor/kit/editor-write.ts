@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/pure/editor-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/pure/editor-write.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // In einen Editor schreiben, ohne Zeilen anzufassen, die das Plugin nicht ändern will. Zwei Teile: der Anlass, mit dem geschrieben wird, und das Ersetzen Stück für Stück.
 //
 // Der Anlass (`origin`, in CodeMirror `userEvent`) ist der letzte Wert von `editor.replaceRange`, `editor.replaceSelection` und `editor.transaction`. Ohne ihn zählt Obsidian bei „Intelligente Listen“ (ab Werk an)

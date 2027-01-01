@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/transform/protect-delta.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/transform/protect-delta.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Vorlauf vor `applyDelta` (Welle 48, p-cal): jedes geänderte Objekt eines Termin- oder Kontakt-Abgleichs geht durch `protectData`, bevor aus ihm Notiz, Dateiname und Prüfsumme werden.
 //
 // `applyDelta` bleibt synchron und rein; der Vorlauf ist asynchron und gibt ihm die ersetzten Daten als Tabelle mit. Wartet oder scheitert ein Objekt (in „Verlangt“ ohne bereites Plugin, gesperrt,
@@ -7,12 +7,14 @@
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, parseEvents, type ContactData, type EventData } from "../ical";
+import type { TransformEntity } from "../../../../kit/pseudonymizer-source";
 import type { PseudonymizeMode } from "../../../../kit/pseudonymize-mode";
 import { errorMessage } from "../../../../code-kit/error-message";
 import type { CollectionState, ObjectState } from "../state/collection-state";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
+import { phraseIndex } from "../../../../code-kit/phrase-index";
 import { bytesDamaged, hidesValues, unfoldLines } from "../../../../kit/vcard-raw-shape";
-import { PROTECT_CALLER, protectObject, type ProtectKind, type ProtectPort } from "./protect-data";
+import { PROTECT_CALLER, peopleIn, protectObject, type ProtectKind, type ProtectPort } from "./protect-data";
 
 /** Die ersetzten Daten je Objekt (`hrefPath`) und Notiz darin (Wiederholungs-Kennung, leer für Master und Kontakt). */
 export type ProtectedItems = Map<string, Map<string, ContactData | EventData>>;
@@ -52,6 +54,18 @@ export async function answers(port: ProtectPort | undefined): Promise<boolean> {
   return (await port?.({ caller: PROTECT_CALLER, documentKey: PROTECT_CALLER, interactive: false, parts: [] }))?.kind === "pseudonymized";
 }
 
+const itemsOf = (kind: ProtectKind, raw: string): (ContactData | EventData)[] => (kind === "contact" ? [parseContact(raw)] : parseEvents(raw));
+
+/** Die Personen aller gelieferten Objekte, je Text nur die, deren Wörter darin vorkommen. Beim ersten Abgleich nennt ein Kontakt oft eine Person, deren eigener Kontakt erst danach an der Reihe ist: Ohne diese Liste
+ *  bliebe ihr Name dort im Klartext stehen, auch in späteren Läufen, denn am Server ändert sich ja nichts. */
+function peopleAround(kind: ProtectKind, items: readonly (readonly (ContactData | EventData)[] | undefined)[], raws: readonly string[]): ((text: string) => TransformEntity[]) | undefined {
+  if (raws.length < 2) return undefined;
+  const people = items.flatMap((list, k) => (list === undefined ? [] : peopleIn(kind, list, raws[k])));
+  const names = phraseIndex(people.flatMap((e) => e.name ?? []));
+  const emails = phraseIndex(people.flatMap((e) => e.email ?? []));
+  return (text) => [...names(text).map((name) => ({ name })), ...emails(text).map((email) => ({ email }))];
+}
+
 export async function protectDelta(i: ProtectDeltaInput): Promise<ProtectDeltaResult> {
   const protect: ProtectedItems = new Map();
   const protectRaw: ProtectedRaw = new Map();
@@ -71,7 +85,9 @@ export async function protectDelta(i: ProtectDeltaInput): Promise<ProtectDeltaRe
   const waiting: ProtectDeltaResult["waiting"] = [];
   const errors: ProtectDeltaResult["errors"] = [];
   let plain = 0;
-  for (const obj of i.delta.changed) {
+  const read = i.delta.changed.map((obj) => { try { return itemsOf(kind, obj.data); } catch { return undefined; } });
+  const others = peopleAround(kind, read, i.delta.changed.map((obj) => obj.data));
+  for (const [k, obj] of i.delta.changed.entries()) {
     const hp = hrefPath(obj.href);
     const staged = new Map<string, ContactData | EventData>();
     let stagedRaw: string | undefined;
@@ -79,14 +95,14 @@ export async function protectDelta(i: ProtectDeltaInput): Promise<ProtectDeltaRe
     let objPlain = false;
     let uids = [...unfoldLines(obj.data).matchAll(/^UID(?:;[^:\r\n]*)?:([^\r\n]+)/gim)].map((m) => (m[1] ?? "").trim());
     try {
-      const items: (ContactData | EventData)[] = kind === "contact" ? [parseContact(obj.data)] : parseEvents(obj.data);
+      const items = read[k] ?? itemsOf(kind, obj.data);
       uids = items.map((d) => d.uid);
-      const out = await protectObject(kind, items, obj.data, port, { documentKey: hp, interactive: i.interactive });
+      const out = await protectObject(kind, items, obj.data, port, { documentKey: hp, interactive: i.interactive, ...(others ? { others } : {}) });
       if (out.kind === "data") {
         if (out.plain && rereadOnly(i.known?.[hp], obj.etag)) stop = { kind: "wait", reason: "not-ready", message: "read again only to protect it" };
         else if (out.plain) objPlain = true;
         else {
-          out.items.forEach((d, k) => staged.set(kind === "event" ? ((items[k] as EventData).recurrenceId ?? "") : "", d));
+          out.items.forEach((d, n) => staged.set(kind === "event" ? ((items[n] as EventData).recurrenceId ?? "") : "", d));
           stagedRaw = out.raw;
         }
       } else { stop = out.kind === "wait" ? out : { kind: "error", message: out.message }; }

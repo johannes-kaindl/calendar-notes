@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/obsidian/write-ports.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/obsidian/write-ports.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: 3d-codeblocks `src/obsidian/write-ports.ts` (gehoben 2026-11-02, nur der Import auf
 // `../pure/block-writer` ist angepasst).
 // Die Obsidian-Seite der Schreib-Ports aus `block-writer.ts`. Bewusst winzig:
@@ -10,6 +10,7 @@ import { mainMarkdownView } from "./main-markdown-view";
 import { cellOpen, editingEmbeds, embedTarget, noteQuiet, saveSeen } from "./note-settled";
 import type { EditorHandle, WritePorts } from "../kit/block-writer";
 import { locateFrontmatter } from "../kit/frontmatter";
+import { defaultSleep } from "../kit/note-edit";
 import { strictText } from "../kit/strict-text";
 
 /** Der Quell-Editor der Notiz `path`: ein Markdown-Blatt, das sie im Quellmodus (Live-Vorschau zählt dazu) zeigt, sonst eine Canvas-Karte oder die Seitenvorschau, in der sie bearbeitet wird, sonst `null`.
@@ -58,6 +59,13 @@ export function noteFieldText(path: string, field: string): string {
     : `“${noteName(path)}” was not changed: in the sidebar, the cursor is in the property “${field}”. Leave it first, then try again.`;
 }
 
+/** Die Meldung, wenn geschrieben ist, das geänderte Feld der Seitenleiste aber betreten wurde, bevor es den neuen Wert zeigte; in der Sprache des Plugins, mit den Namen von Notiz und Feld. */
+export function noteFieldRevertText(path: string, field: string): string {
+  return getLang() === "de"
+    ? `„${noteName(path)}“ ist geändert, aber in der Seitenleiste wurde das Feld „${field}“ betreten, bevor dort der neue Wert stand. Beim Verlassen kann der alte Wert zurückkommen. Sieh in der Notiz nach, bevor du es noch einmal versuchst, sonst steht etwas doppelt da.`
+    : `“${noteName(path)}” was changed, but in the sidebar the property “${field}” was entered before it showed the new value. Leaving it can bring the old value back. Check the note before you try again, or something may be written twice.`;
+}
+
 /** Die Meldung, wenn die Datei nicht in UTF-8 gespeichert ist; in der Sprache des Plugins, mit dem Namen der Notiz. */
 export function noteNotUtf8Text(path: string): string {
   const name = noteName(path);
@@ -88,10 +96,62 @@ function openField(view: FileView): { el: HTMLElement; key: string } | null {
   return typeof key === "string" ? { el, key } : null;
 }
 
-/** Hat das Feld `key` (klein geschrieben, wie Obsidian es an der Zeile führt) in beiden Texten denselben Namen und Wert? Eigenschaften, die kein YAML sind, gelten als geändert. */
-function sameField(key: string, before: string, after: string): boolean {
-  const field = (text: string): string => JSON.stringify(Object.entries(Object(parseYaml(locateFrontmatter(text)?.raw ?? "")) as object).filter(([name]) => name.toLowerCase() === key));
-  try { return field(before) === field(after); } catch { return false; }
+/** Ist das Feld (klein geschrieben, wie Obsidian es an der Zeile führt) von `before` nach `after` ein anderes, in Namen oder Wert? Eigenschaften, die kein YAML sind, gelten als geändert. */
+function fieldChange(before: string, after: string): (key: string) => boolean {
+  const [old, now] = [before, after].map((text) => locateFrontmatter(text)?.raw ?? "") as [string, string];
+  if (old === now) return () => false;
+  const fields = (raw: string): [string, unknown][] => Object.entries(Object(parseYaml(raw)) as object);
+  try {
+    const [a, b] = [fields(old), fields(now)], field = (all: [string, unknown][], key: string): string => JSON.stringify(all.filter(([name]) => name.toLowerCase() === key));
+    return (key) => field(a, key) !== field(b, key);
+  } catch { return () => true; }
+}
+
+/** Die Ansichten „Dateieigenschaften“ dieser Notiz: mit Datei, aber keine Markdown-Ansicht. Wo sie liegen und in welchem Fenster, ist gleich. */
+function propertyPanes(app: App, path: string): FileView[] {
+  const panes: FileView[] = [];
+  app.workspace.iterateAllLeaves(({ view }) => { if (!(view instanceof MarkdownView) && view instanceof FileView && view.file?.path === path) panes.push(view); });
+  return panes;
+}
+
+/** Was eine Zeile der Eigenschaften zeigt, in jeder Feldart (Zahl, Datum und Kästchen stehen in `input`). */
+const rowFace = (row: HTMLElement): string => JSON.stringify([row.textContent, ...Array.from(row.querySelectorAll("input"), (i) => [i.value, i.checked])]);
+
+/** So oft wird nachgesehen, ob die Seitenleiste den neuen Stand zeigt. Gezählt statt gestoppt: Steht das Fenster still, zählt die Zeit nicht. */
+const SHOWN_LOOKS = 50;
+const SHOWN_EVERY_MS = 5;
+const TOUCHES = ["mousedown", "click", "keydown"] as const;
+
+/** Wartet auf die Zeilen `old` der Seitenleiste (`WritePorts.fieldsShown`). In einem verdeckten Fenster klickt niemand, und die Uhr geht dort langsam. */
+async function untilShown(path: string, old: { doc: Document; row: HTMLElement; face: string }[]): Promise<string | null> {
+  let caught: string | null = null;
+  const still = (): typeof old => old.filter(({ row, face }) => row.isConnected && rowFace(row) === face);
+  // Was die Zeile im Augenblick des Betretens zeigt, entscheidet: Den alten Wert sichert Obsidian beim Verlassen, den neuen nicht. Wer nur ab und zu nach dem Fokus sieht, verwechselt beides.
+  // Einen Link tauscht Obsidian erst beim Klick oder Tastendruck gegen das Feld mit seinem Quelltext; dort zählt, was die Zeile davor zeigte.
+  let touched: typeof old = [];
+  const touch = (): void => { touched = still(); };
+  const entered = (event: FocusEvent): void => {
+    const hit = [...still(), ...touched].find(({ row }) => row.contains(event.target as Node | null));
+    if (hit !== undefined) caught ??= noteFieldRevertText(path, hit.row.getAttribute("data-property-key") ?? "");
+  };
+  const docs = new Set(old.map(({ doc }) => doc));
+  for (const doc of docs) {
+    for (const type of TOUCHES) doc.addEventListener(type, touch, true);
+    doc.addEventListener("focus", entered, true);
+  }
+  try {
+    for (let look = 0; look < SHOWN_LOOKS && caught === null; look++) {
+      old = still().filter(({ doc }) => !doc.hidden);
+      if (old.length === 0) break;
+      await defaultSleep(SHOWN_EVERY_MS);
+    }
+    return caught;
+  } finally {
+    for (const doc of docs) {
+      for (const type of TOUCHES) doc.removeEventListener(type, touch, true);
+      doc.removeEventListener("focus", entered, true);
+    }
+  }
 }
 
 export function obsidianWritePorts(app: App): WritePorts {
@@ -121,22 +181,24 @@ export function obsidianWritePorts(app: App): WritePorts {
       for (const { view } of app.workspace.getLeavesOfType("markdown")) {
         if (!(view instanceof MarkdownView) || view.file?.path !== path) continue;
         const field = openField(view);
-        if (field === null || (before !== undefined && after !== undefined && sameField(field.key, before, after))) continue;
+        if (field === null || (before !== undefined && after !== undefined && !fieldChange(before, after)(field.key))) continue;
         field.el.blur();
         // Behält das Feld den Fokus, zählt es nicht: Der Schreiber finge sonst endlos von vorn an.
         left ||= view.containerEl.ownerDocument.activeElement !== field.el;
       }
       return left;
     },
-    // Die Ansicht „Dateieigenschaften“ ist eine Ansicht mit Datei, aber keine Markdown-Ansicht; wo sie liegt und in welchem Fenster, ist gleich.
     heldField(path, before, after): string | null {
-      let held: string | null = null;
-      app.workspace.iterateAllLeaves(({ view }) => {
-        if (held !== null || view instanceof MarkdownView || !(view instanceof FileView) || view.file?.path !== path) return;
-        const field = openField(view);
-        if (field !== null && !sameField(field.key, before, after)) held = noteFieldText(path, field.key);
-      });
-      return held;
+      const changes = fieldChange(before, after);
+      const held = propertyPanes(app, path).map(openField).find((field) => field !== null && changes(field.key));
+      return held ? noteFieldText(path, held.key) : null;
+    },
+    // Obsidian zeichnet die Zeilen erst rund 14 ms nach dem Schreiben neu (gemessen in 1.16.2), nach einem Stillstand des Fensters später.
+    fieldsShown(path, before, after): Promise<string | null> | null {
+      const changes = fieldChange(before, after);
+      const old = propertyPanes(app, path).flatMap(({ containerEl }) => Array.from(containerEl.querySelectorAll<HTMLElement>(".metadata-property"))
+        .filter((row) => changes(row.getAttribute("data-property-key") ?? "")).map((row) => ({ doc: containerEl.ownerDocument, row, face: rowFace(row) })));
+      return old.length === 0 ? null : untilShown(path, old);
     },
     vault: {
       async read(path: string): Promise<string> {

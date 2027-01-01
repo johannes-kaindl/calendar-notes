@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/pure/quiet-places.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/pure/quiet-places.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Welche Abfragen und Befehle in einer geänderten Notiz weiter der Person gehören: Es zählt der Ort, nicht der Wortlaut. Kern von `quiet-note` und `quiet-hits`.
  *
  *  `quietMarkdown` mit `keep` erkennt Eigenes am Wortlaut und nur, wo sicher ist, dass es eine Abfrage war. Hinter HTML, zwischen zwei `$` oder in einer Tabelle ist es das nicht, und die Person verlöre ihre Abfrage, sobald

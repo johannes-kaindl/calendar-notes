@@ -1,9 +1,9 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/filter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/sync/filter.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Der Import-Filter einer Sammlung: Serientermine auslassen, Titelmuster überspringen. Er entscheidet nur über NEUE Notizen:
 // hat ein Objekt schon eine Notiz, läuft es unverändert durch den Abgleich (nie löschen oder archivieren, weil ein Filter es jetzt träfe).
 import type { PseudonymizeMode } from "../../../../kit/pseudonymize-mode";
 import { findableName } from "../../../../kit/pseudonymizer-source";
-import { unfoldLines } from "../../../../kit/vcard-raw-shape";
+import { hidesCoded, unfoldLines } from "../../../../kit/vcard-raw-shape";
 import type { SyncDelta, SyncSnapshot } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseEvents, primaryEvent, type EventData } from "../ical";
@@ -141,6 +141,14 @@ export const readBefore = (state: CollectionState, mode: PseudonymizeMode, o: Ob
  *  Der Verlauf entfällt wie beim Neuaufbau, er kann dieselben Namen tragen.
  *  Ein Kontakt mit maskiertem Semikolon (in der Notiz steht noch der Rückstrich) kommt sofort, wenn an ihm nichts zu schützen ist. */
 export function markReread(state: CollectionState, profile: MappingProfile, mode: PseudonymizeMode): { snapshot: SyncSnapshot; state: CollectionState } {
+  const { snapshot, state: read } = markOlder(state, profile, mode);
+  if (mode === "off" || profile.kind === "todo" || read.codedRead === true) return { snapshot, state: read };
+  // Der Text in einem Verweis (Thunderbird: `ALTREP`) ging bis 0.18.1 kodiert durch die Erkennung und trägt die Namen noch. In die Notiz kommt er nie, ausgelassen werden muss der Eintrag deshalb nicht.
+  const objects = Object.fromEntries(Object.entries(read.objects).map(([hp, o]) => [hp, hidesCoded(o.raw) ? { ...o, history: [], retry: true as const } : o]));
+  return { snapshot, state: { ...read, objects, codedRead: true } };
+}
+
+function markOlder(state: CollectionState, profile: MappingProfile, mode: PseudonymizeMode): { snapshot: SyncSnapshot; state: CollectionState } {
   const { kind } = profile;
   if (state.readAs === READ_AS || (state.readAs === READ_WHILE_OFF && mode === "off")) return { snapshot: state.snapshot, state };
   const objects = { ...state.objects };
@@ -161,6 +169,13 @@ export function markReread(state: CollectionState, profile: MappingProfile, mode
 export const rereadDue = (state: CollectionState): string[] => Object.entries(state.objects).filter(([hp, o]) => o.retry === true && state.snapshot.etags[hp] !== undefined).map(([hp]) => hp);
 /** Holt das Vermerkte neu, ohne Änderung am Server. Erst rufen, wenn der Pseudonymizer antwortet: sonst käme in „Wenn verfügbar“ Klartext. */
 export const rereadMarked = (state: CollectionState, snapshot: SyncSnapshot): { snapshot: SyncSnapshot; state: CollectionState } => again(state, snapshot, rereadDue(state));
+
+/** Was nur neu gelesen wurde und noch nicht erledigt ist, weil eine seiner Notizen scheiterte, behält den Vermerk (`marked`: der Stand mit den Vermerken dieses Laufs). Der Rohtext ist dann schon ersetzt, aber ohne
+ *  Vermerk gälte der nächste Lauf als gewöhnlicher Abruf, und eine von Hand gelöschte Notiz derselben Serie entstünde neu. */
+export function keepMarks(state: CollectionState, marked: CollectionState, reread: ReadonlySet<string>): CollectionState {
+  const open = [...reread].filter((hp) => state.snapshot.etags[hp] === "*" && state.objects[hp] !== undefined && marked.objects[hp]?.retry === true);
+  return open.length === 0 ? state : { ...state, objects: { ...state.objects, ...Object.fromEntries(open.map((hp) => [hp, { ...state.objects[hp]!, retry: true as const }])) } };
+}
 
 /** Wie beim Neuaufbau bleibt eine von Hand geänderte Notiz stehen und wird gemeldet (`rebuildOpen`): am Server hat sich ja nichts geändert. */
 function again(state: CollectionState, snapshot: SyncSnapshot, hrefs: readonly string[]): { snapshot: SyncSnapshot; state: CollectionState } {

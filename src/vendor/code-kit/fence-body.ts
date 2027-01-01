@@ -1,4 +1,4 @@
-// vendored from code-kit@0.152.0, src/ts/pure/fence-body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.153.0, src/ts/pure/fence-body.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Replace the body of a fenced code block, or a run of whole lines, in the text of a note, but only while the place still holds what the
  *  caller saw. A rendered position goes stale when somebody types in between; writing by position alone overwrites foreign lines, so every
  *  replacement is decided by comparing first. Pure: text in, text or `null` out; the writing belongs to the caller.

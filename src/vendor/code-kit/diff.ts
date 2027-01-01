@@ -1,4 +1,4 @@
-// vendored from code-kit@0.152.0, src/ts/pure/diff.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from code-kit@0.153.0, src/ts/pure/diff.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 /** Zeilen-Diff (LCS) + Hunk-Gruppierung + selektives Übernehmen — obsidian-frei,
  *  in Node testbar (PROF-OBS-03/04).
  *

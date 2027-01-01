@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/obsidian/path-reservation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/obsidian/path-reservation.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { normalizePath, type App, type TFile } from "obsidian";
 import { errorMessage } from "../code-kit/error-message";
 import { newNoteText, type NoteOrigin } from "./foreign-note";

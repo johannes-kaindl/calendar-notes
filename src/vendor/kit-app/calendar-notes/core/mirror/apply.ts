@@ -1,19 +1,21 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/mirror/apply.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncDelta } from "../dav/sync";
 import { hrefPath } from "../dav/url";
 import { parseContact, type ContactData } from "../ical";
 import { parseEvents, type EventData } from "../ical";
 import { parseTodos, type TodoData } from "../ical";
 import { eventOccursWithin } from "../ical";
-import { contactValues, eventValues, type AttendeeResolver, type ManagedValues } from "./fields";
+import { contactValues, eventValues, toFrontmatter, type AttendeeResolver, type ManagedValues } from "./fields";
+import { fmEquals } from "./hash";
+import { type HandValueMode, type ServerMove } from "./hand-value";
 import { BrokenZoneError, renderContactBlock, renderEventBlock } from "./body";
 import { renderTodoBlock, todoInWindow, todoValues } from "./todo-values";
 import { noteBasename, notePath } from "./filename";
 import { firstFreeName } from "../../../../code-kit/filename-policy";
 import { planUpsert, planRemoval, planArchive, type ExistingNote, type NotePlan } from "./plan";
-import { fmKeyFor, seriesProfile, type MappingProfile, type ProfileKind } from "./profile";
+import { fmKeyFor, mirroredKeys, seriesProfile, type FmVal, type MappingProfile, type ProfileKind } from "./profile";
 import { DAY, type Window } from "./window";
-import { upsertObject, removeObject, withSnapshot, type CollectionState, type RunInfo } from "../state/collection-state";
+import { upsertObject, removeObject, withSnapshot, type CollectionState, type ObjectState, type RunInfo } from "../state/collection-state";
 import { findPlaceholders } from "../../../../code-kit/placeholder";
 import { sha256HexUtf8 } from "../../../../code-kit/sha256";
 import { assertNever } from "./kind";
@@ -22,6 +24,9 @@ import { noteFolder } from "./folder";
 import { expandSeries, type Series } from "./occurrences";
 import { errorMessage } from "../../../../code-kit/error-message";
 import { unquietValue } from "../../../../kit/quiet-marks";
+import { hasPlaceholder, sameButPlaceholders } from "../../../../kit/placeholder-names";
+import { frontmatterList, wikilinkWithAlias } from "../../../../kit/frontmatter";
+import { isWrittenValue } from "../../../../kit/written-value";
 import type { ProtectedItems, ProtectedRaw } from "../transform/protect-delta";
 
 export interface NoteLookup {
@@ -58,6 +63,10 @@ export interface ApplyInput {
    * genau eine UID; alles andere laeuft weiter ueber `byUid`.
    */
   claim?: { path: string; uid: string };
+  /** Was mit Handwerten geschieht (s. `planUpsert`); `server` auch dort, wo der Nutzer für eine Notiz ausdrücklich den Serverstand gewählt hat. */
+  handValues?: HandValueMode;
+  /** Der Lauf folgt auf ein Kommando, das genau dieses Objekt geändert hat: was sich gegenüber dem gespeicherten Rohtext unterscheidet, hat der Nutzer selbst gesetzt. */
+  commanded?: boolean;
   /** Serien als Notiz je Vorkommen in diesem Zeitraum. `noCreate`: Objekte, zu denen der Import-Filter nichts Neues entstehen lässt. `windowOnly`: Objekte, die nur
    *  wegen des gewanderten Zeitraums neu geholt wurden; bei unverändertem ETag bleiben ihre vorhandenen (und von Hand gelöschten) Notizen, wie sie sind. */
   expand?: { range: Window; noCreate?: ReadonlySet<string>; windowOnly?: ReadonlySet<string> };
@@ -72,6 +81,8 @@ export interface ApplyResult {
   movedFrom: Map<NotePlan, string>;
   /** Das Objekt (`hrefPath`), aus dem ein Plan entstand: fuer den Fall, dass sein Schreiben scheitert (`keepFailed`). */
   origin: Map<NotePlan, string>;
+  /** Objekte ohne Plan, die trotzdem erledigt sind: ihre Notiz ist gelöscht und bleibt es, nur der Stand wurde neu. */
+  stateOnly: Set<string>;
   state: CollectionState;
   errors: { href: string; message: string }[];
   counts: RunInfo["counts"];
@@ -94,6 +105,8 @@ interface Item {
   recurrenceId?: string;
   values: ReturnType<typeof contactValues>;
   block: string;
+  /** Die Kennung, wie der Rohtext sie schreibt, wenn die der Serie anders lautet. */
+  spelledRid?: string;
   /** Nur beim Pseudonymisieren: die unersetzten Werte. */
   plain?: ReturnType<typeof contactValues>;
   /** Die Werte sind pseudonymisiert. */
@@ -102,6 +115,16 @@ interface Item {
 
 /** Zeitpunkt einer Wiederholungs-Kennung, auf den Tag genau genug für die Frage „im Zeitraum?“ (eine Zonenzeit wird wie UTC gelesen). */
 const instant = (iso: string): number => Date.parse(iso.length === 10 ? `${iso}T00:00:00Z` : iso.endsWith("Z") ? iso : `${iso}Z`);
+
+/** Die Werte eines Termins. `shielded`: Verlinkt wird nur über Platzhalter-Gleichheit (die Teilnehmer-Adresse ist schon ersetzt), und nur auf eine Kontaktnotiz, deren Name selbst ersetzt ist:
+ *  Eine Notiz aus der Zeit vor dem Schalter trägt den Klarnamen im Dateinamen, der Link schriebe ihn in den Termin. */
+export function eventReader(profile: MappingProfile, resolve: AttendeeResolver | undefined): (e: EventData, shielded: boolean) => ReturnType<typeof eventValues> {
+  const shieldedResolver: AttendeeResolver | undefined = resolve && ((email) => {
+    const hit = resolve(email);
+    return hit && findPlaceholders(hit.display ?? hit.path).length > 0 && findPlaceholders(hit.path).length > 0 ? hit : undefined;
+  });
+  return (e, shielded) => eventValues(e, { resolveAttendee: shielded ? shieldedResolver : resolve, attendeeLinks: profile.attendeeLinks, externAttendees: fmKeyFor(profile, "attendees_extern") !== null });
+}
 
 function withoutNote(state: CollectionState, hp: string, rid: string): CollectionState {
   const obj = state.objects[hp];
@@ -143,6 +166,20 @@ export function surelyInWindow(kind: ProfileKind, raw: string, range: Window | u
   }
 }
 
+/** Die Notiz eines Zustandseintrags: am gespeicherten Pfad, wenn dort die Kennung passt; sonst vaultweit über die UID (verschoben oder umbenannt); eine Notiz ohne
+ *  Kennung am Pfad gilt weiter als gemeint. Eine fremde Notiz, die inzwischen am alten Pfad liegt, wird nie angefasst. */
+export function noteOfEntry(lookup: NoteLookup, profile: MappingProfile, source: string, wanted: string, rid: string, path: string): ExistingNote | undefined {
+  const atPath = lookup.byPath(path);
+  const uid = atPath?.frontmatter[profile.uidField];
+  const src = atPath?.frontmatter[profile.sourceField];
+  const unmarked = uid === undefined || uid === null || uid === "";
+  // Auch die Wiederholungs-Kennung muss passen: am alten Pfad kann inzwischen ein anderes Vorkommen derselben Serie liegen.
+  const marked = atPath?.frontmatter[profile.recurrenceIdField];
+  const sameRid = (typeof marked === "string" ? marked : "") === rid;
+  if (atPath && uid === unquietValue(wanted) && sameRid && (src === undefined || src === source)) return atPath;
+  return lookup.byUid(wanted, source, rid === "" ? undefined : rid) ?? (unmarked ? atPath : undefined);
+}
+
 export function applyDelta(i: ApplyInput): ApplyResult {
   const plans: NotePlan[] = [];
   const errors: ApplyResult["errors"] = [];
@@ -154,6 +191,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
   const ahead = new Set<string>();
   const at = i.now.toISOString();
   const origin = new Map<NotePlan, string>();
+  const stateOnly = new Set<string>();
   const movedFrom = new Map<NotePlan, string>();
   const push = (pl: NotePlan, hp: string): void => {
     plans.push(pl);
@@ -172,40 +210,76 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     hasBacklinks: i.lookup.hasBacklinks(note.path),
     hasCopies: i.lookup.hasCopies?.(os.uid, i.source, rid === "" ? undefined : rid) === true,
     written: os.notes[rid]?.written ?? {},
+    ...(os.notes[rid]?.stamped ? { stamped: os.notes[rid].stamped } : {}),
   });
-  // Geschützter Termin: verlinkt wird nur über Platzhalter-Gleichheit (die Teilnehmer-Adresse ist schon ersetzt), und nur auf eine Kontaktnotiz, deren Name selbst ersetzt ist:
-  // eine Notiz aus der Zeit vor dem Schalter trägt den Klarnamen im Dateinamen, der Link schriebe ihn in den Termin.
-  const resolve = i.resolveAttendee;
-  const shieldedResolver: AttendeeResolver | undefined = resolve && ((email) => {
-    const hit = resolve(email);
-    return hit && findPlaceholders(hit.display ?? hit.path).length > 0 && findPlaceholders(hit.path).length > 0 ? hit : undefined;
-  });
-  // Die Notiz eines Zustandseintrags: am gespeicherten Pfad, wenn dort die Kennung passt; sonst vaultweit über die UID (verschoben oder umbenannt); eine Notiz ohne Kennung am
-  // Pfad gilt weiter als gemeint. Eine fremde Notiz, die inzwischen am alten Pfad liegt, wird nie angefasst.
-  const noteOf = (os: CollectionState["objects"][string], rid: string, path: string): ExistingNote | undefined => {
-    const atPath = i.lookup.byPath(path);
-    const uid = atPath?.frontmatter[i.profile.uidField];
-    const src = atPath?.frontmatter[i.profile.sourceField];
-    const unmarked = uid === undefined || uid === null || uid === "";
-    // Auch die Wiederholungs-Kennung muss passen: am alten Pfad kann inzwischen ein anderes Vorkommen derselben Serie liegen.
-    const marked = atPath?.frontmatter[i.profile.recurrenceIdField];
-    const sameRid = (typeof marked === "string" ? marked : "") === rid;
-    if (atPath && uid === unquietValue(os.uid) && sameRid && (src === undefined || src === i.source)) return atPath;
-    return i.lookup.byUid(os.uid, i.source, rid === "" ? undefined : rid) ?? (unmarked ? atPath : undefined);
+  /** Die Notiz eines Vorkommens, die dem Stand voraus ist: Ein anderes Gerät oder ein Lauf, dessen Stand nicht mehr gespeichert wurde, hat sie schon auf eine Kennung umgeschrieben, die der Server
+   *  inzwischen wieder verlegt hat. Sie liegt am gespeicherten Pfad und trägt eine Kennung desselben Tages, die zu keinem Vorkommen mehr gehört. Ohne sie entstünde eine zweite Notiz neben ihr. */
+  const movedAhead = (os: ObjectState, from: string, items: readonly { recurrenceId?: string; spelledRid?: string }[]): ExistingNote | undefined => {
+    const note = i.lookup.byPath(os.notes[from]!.path);
+    const rid = note?.frontmatter[i.profile.recurrenceIdField];
+    if (!note || note.frontmatter[i.profile.uidField] !== unquietValue(os.uid) || note.frontmatter[i.profile.sourceField] !== i.source || typeof rid !== "string" || rid.slice(0, 10) !== from.slice(0, 10)) return undefined;
+    const taken = os.notes[rid] !== undefined || items.some((it) => it.recurrenceId === rid || it.spelledRid === rid);
+    return taken ? undefined : note;
   };
-  const eventValuesOf = (e: EventData, shielded: boolean): ReturnType<typeof eventValues> =>
-    eventValues(e, { resolveAttendee: shielded ? shieldedResolver : i.resolveAttendee, attendeeLinks: i.profile.attendeeLinks, externAttendees: fmKeyFor(i.profile, "attendees_extern") !== null });
-  /** Was der zuletzt gesehene Rohtext für diese Kennung ergab; `undefined`, wenn er sie nicht (lesbar) enthält. */
-  const valuesAt = (raw: string, rid: string | undefined): ManagedValues | undefined => {
+  const noteOf = (os: CollectionState["objects"][string], rid: string, path: string): ExistingNote | undefined => noteOfEntry(i.lookup, i.profile, i.source, os.uid, rid, path);
+  const eventValuesOf = eventReader(i.profile, i.resolveAttendee);
+  /** Was ein Rohtext für diesen Eintrag ergibt; `undefined`, wenn er ihn nicht (lesbar) enthält. `from`: die Kennung, unter der das Vorkommen dort noch stand. */
+  const valuesAt = (raw: string, it: Item, from: string | undefined, shielded = false): ManagedValues | undefined => {
     try {
       if (kind === "contact") return contactValues(parseContact(raw));
-      if (kind === "todo") { const td = parseTodos(raw)[0]; return td ? todoValues(td, i.profile) : undefined; }
-      const e = parseEvents(raw).find((x) => x.recurrenceId === rid);
-      return e ? eventValuesOf(e, false) : undefined;
+      if (kind === "todo") { const td = parseTodos(raw).find((x) => x.uid === it.uid); return td ? todoValues(td, i.profile) : undefined; }
+      const all = parseEvents(raw);
+      // Ein Vorkommen ohne eigenen Eintrag folgt der Serie.
+      const e = (it.recurrenceId === undefined ? undefined : all.find((x) => x.recurrenceId !== undefined && [it.spelledRid, it.recurrenceId, from].includes(x.recurrenceId))) ?? all.find((x) => x.recurrenceId === undefined);
+      return e ? eventValuesOf(e, shielded) : undefined;
     } catch {
       return undefined;
     }
   };
+  /** Was der Server zwischen zwei Rohtexten an den Feldern eines Eintrags getan hat. Beide Seiten mit demselben Profil und derselben Kontaktauflösung und beide ersetzt oder beide im Klartext:
+   *  sonst sähen eine neue Kontaktnotiz, eine geänderte Zuordnung und das Umschalten des Schutzes wie eine Serveränderung aus. */
+  const movesSince = (old: string, hp: string, data: string, it: Item, from: string | undefined, profile: MappingProfile): ReadonlyMap<string, ServerMove> => {
+    const safe = findPlaceholders(old).length > 0 ? i.protectRaw?.get(hp) : undefined;
+    const [was, now] = [valuesAt(old, it, from, safe !== undefined), valuesAt(safe ?? data, it, undefined, safe !== undefined)];
+    if (was === undefined || now === undefined) return new Map();
+    const [a, b] = [toFrontmatter(was, profile).set, toFrontmatter(now, profile).set];
+    const statusKey = profile.eventStatusMap ? fmKeyFor(profile, "status") : null;
+    // Eine Liste, die der Server nur umstellt, sagt nichts Neues.
+    const sorted = (v: FmVal | undefined): FmVal | undefined => (Array.isArray(v) ? v.map(String).sort() : v);
+    // Ein Rohtext aus einer früheren Fassung kann an einer Stelle noch den Klarnamen tragen, wo jetzt ein Platzhalter steht: gleicht jedes Stück dem Serverwert, ersetzt oder unersetzt, hat der Server nichts geändert.
+    const open = safe === undefined ? {} : toFrontmatter(valuesAt(data, it, undefined) ?? {}, profile).set;
+    const pieces = (v: FmVal | undefined): unknown[] => (v === undefined ? [] : [v].flat());
+    const leaked = (k: string): boolean => {
+      const [then, today, plain] = [pieces(a[k]), pieces(b[k]), pieces(open[k])];
+      return then.length > 0 && then.length === today.length && then.length === plain.length && then.every((v, n) => v === today[n] || v === plain[n]);
+    };
+    return new Map([...new Set([...Object.keys(a), ...Object.keys(b), ...(statusKey ? [statusKey] : [])])].map((k) => [k, fmEquals(sorted(a[k]), sorted(b[k])) || leaked(k) ? "unchanged" : (safe === undefined ? hasPlaceholder(a[k]) && !hasPlaceholder(b[k]) : sameButPlaceholders(a[k], b[k])) ? "unknown" : "changed"] as const));
+  };
+  /** Der Serverstand, aus dem die Notiz stammt: sie trägt sein ETag. Meist ist es der gespeicherte; hat ein anderes Gerät sie geschrieben oder kam eine ältere Fassung zurück, ist es ein anderer. */
+  const baseOf = (hp: string, os: ObjectState | undefined, own: Record<string, FmVal>, note: ExistingNote, it: Item, from: string | undefined, profile: MappingProfile, etag: string, linked: (v: ManagedValues) => ManagedValues): { raw?: string; written: Record<string, FmVal>; astray?: true; stale?: ReadonlySet<string> } => {
+    const known = os ? [{ etag: os.etag, raw: os.raw }, ...os.history] : [];
+    const rawFor = (e: unknown): string | undefined => known.find((h) => h.etag === e && h.raw !== "")?.raw;
+    const key = profile.etagField;
+    const carried = note.frontmatter[key];
+    const mine = rawFor(own[key]);
+    if (typeof carried !== "string" || carried === "" || carried === own[key]) return { written: own, ...(mine !== undefined ? { raw: mine } : {}) };
+    // Schon auf dem jetzigen Stand: jeder Unterschied kam danach von Hand. Bei „Nachfragen“ gilt trotzdem der eigene Stand, denn die Frage des anderen Geräts sieht hier niemand.
+    if (carried === etag && i.handValues !== "ask") {
+      const now: Record<string, FmVal> = { ...toFrontmatter(linked(it.values), profile).set, [key]: etag };
+      // Ein Feld, das noch trägt, was dieses Gerät früher schrieb, hat das andere nicht als Serverwert erkannt. (Führt der Server ihn weiter, gleicht er ohnehin `now`.)
+      const stale = new Set(mirroredKeys(profile).filter((k) => own[k] !== undefined && isWrittenValue(note.frontmatter[k], own[k])));
+      return { written: now, ...(stale.size > 0 ? { stale } : {}) };
+    }
+    // Trägt sie schon das jetzige und kennt der Stand es nur aus einem halb geschriebenen Lauf (`keepFailed`), ist das kein älterer Stand: was der Server änderte, wäre damit nie gefragt.
+    const older = carried === etag && os !== undefined && os.etag !== etag ? undefined : rawFor(carried);
+    // Aus einem ersetzten Rohtext lassen sich die geschriebenen Werte nicht genau zurückrechnen.
+    const values = older !== undefined && findPlaceholders(older).length === 0 ? valuesAt(older, it, from) : undefined;
+    // Die Notiz einer aufgelösten Serie trägt keine Zeit, auch wenn der Rohtext eine nennt.
+    if (values) return { written: { ...toFrontmatter(linked(kind === "event" && it.values["start"] === null ? { ...values, start: null, end: null, allday: null, tzid: null } : values), profile).set, [key]: carried }, raw: older! };
+    return { written: own, ...(mine !== undefined ? { raw: mine } : {}), ...(carried === etag ? {} : { astray: true as const }) };
+  };
+  /** Gleiche Kennung unter neuem Pfad: der Stand liegt noch beim alten, der in diesem Lauf entfällt. */
+  const replaced = new Map([...i.delta.deleted, ...i.delta.outOfWindow].flatMap((href) => { const o = i.state.objects[hrefPath(href)]; return o ? [[o.uid, o] as const] : []; }));
   // Nur was der Nutzer reparieren kann (unlesbares Frontmatter, beschädigte Zone); ein kaputtes Serverobjekt darf den Stand nicht festhalten.
   let retry = false;
   for (const obj of i.delta.changed) {
@@ -252,13 +326,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           items.unshift({ ...masterItem, data: { ...data, start: "", end: undefined }, values: { ...masterItem.values, start: null, end: null, allday: null, tzid: null } });
         }
       } else if (kind === "todo") {
-        const todos = parseTodos(obj.data);
-        for (const td of todos) {
-          const values = todoValues(td, i.profile);
-          // Mehrere VTODO (wiederkehrend mit Ausnahme) treffen dieselbe Notiz: was einer Ausnahme fehlt, darf nicht leeren, was der Master trägt.
-          if (todos.length > 1) for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
-          items.push({ data: td, uid: td.uid, values, block: renderTodoBlock(td) });
-        }
+        // Mehrere VTODO einer Kennung (wiederkehrend mit Ausnahme) treffen dieselbe Notiz: es gilt der erste, wie beim Zurückschreiben (`primaryTodo`).
+        for (const td of parseTodos(obj.data)) if (!items.some((it) => it.uid === td.uid)) items.push({ data: td, uid: td.uid, values: todoValues(td, i.profile), block: renderTodoBlock(td) });
       } else {
         assertNever(kind, "Notiz-Plan");
       }
@@ -268,6 +337,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         const canonical = it.recurrenceId === undefined ? undefined : series?.rids.get(it.recurrenceId);
         if (canonical === undefined) continue;
         aliases.set(canonical, it.recurrenceId!);
+        it.spelledRid = it.recurrenceId!;
         it.recurrenceId = canonical;
       }
       // Vorkommen, deren Zeit sich verschoben hat (Serie später, Ausnahme anders geschrieben): die Notiz zieht zur neuen Kennung um, statt weggelegt zu werden. Neue Kennung → alte.
@@ -297,7 +367,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         // eine bereits gespiegelte Notiz gewinnt immer gegen ihn.
         const from = moved.get(rid);
         const existing = i.lookup.byUid(it.uid, i.source, it.recurrenceId)
-          ?? (from !== undefined ? noteOf(stored!, from, stored!.notes[from]!.path) : undefined)
+          ?? (from !== undefined ? noteOf(stored!, from, stored!.notes[from]!.path) ?? movedAhead(stored!, from, items) : undefined)
           ?? (i.claim && i.claim.uid === it.uid && it.recurrenceId === undefined ? i.lookup.byPath(i.claim.path) : undefined);
         if (!inWindow) {
           if (existing) push(planArchive(i.profile, existing), hp);
@@ -305,7 +375,8 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           if (kind === "event" && os) state = { ...state, objects: { ...state.objects, [hp]: { ...os, left: obj.etag } } };
           continue;
         }
-        const prevNote = state.objects[hp]?.notes[from ?? rid];
+        const stand = i.state.objects[hp] ?? replaced.get(it.uid);
+        const prevNote = state.objects[hp]?.notes[from ?? rid] ?? (i.state.objects[hp] ? undefined : stand?.notes[rid]);
         // Unlesbares Frontmatter sieht wie keines aus: die Notiz am gespeicherten Pfad bleibt, sonst entstünde bei jeder Serveränderung eine zweite.
         const stuck = !existing && prevNote ? i.lookup.byPath(prevNote.path) : undefined;
         if (stuck && Object.keys(stuck.frontmatter).length === 0 && /^\uFEFF?---\r?\n/.test(stuck.raw ?? "")) {
@@ -337,8 +408,9 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         const deleted = (onlyReread || sameAsLeft) && !existing && prevNote !== undefined;
         const path = existing?.path ?? (keep || deleted ? prevNote?.path : undefined) ?? freePath({ ...profile, folder: noteFolder(profile, it.data, it.values) }, noteBasename(profile, it.data), it.uid, i.lookup, taken);
         taken.add(path);
-        if (series && rid === "") seriesLink = `[[${path}|${(it.data as EventData).summary.replace(/[[\]|]/g, " ") || path}]]`;
-        if (keep && prevNote) {
+        if (series && rid === "") seriesLink = wikilinkWithAlias(path, (it.data as EventData).summary);
+        // Ein Vorkommen, dessen Notiz beim letzten Mal nicht geschrieben werden konnte (beschädigte Zone), trägt noch den älteren Stand und ist fällig.
+        if (keep && prevNote && (prevNote.hash === "" || prevNote.written[profile.etagField] === obj.etag)) {
           // Nichts schreiben, aber den Pfad einer verschobenen Notiz nachführen.
           const os = state.objects[hp]!;
           // Zog das Vorkommen in diesem Lauf noch nicht um (ein Neuaufbau hat die Notiz verschont), bleibt ihr Stand unter der alten Kennung.
@@ -349,14 +421,27 @@ export function applyDelta(i: ApplyInput): ApplyResult {
           // Nur der Stand wird neu: Rohtext mit Platzhaltern, und die alten Werte der Notiz (vielleicht mit Klarnamen) entfallen.
           state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written: {}, hash: "", notePath: path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), ...(occurrence ? { occurrence: true } : {}), at });
           if (from !== undefined) state = withoutNote(state, hp, from);
+          stateOnly.add(hp);
           continue;
         }
-        const prevWritten = prevNote?.written;
         // Die Notiz gewinnt, solange der erste Abgleich aussteht: nach einer Adoption (State mit `hash: ""`) und ohne jeden Eintrag, denn der Stand liegt je Gerät
         // und wird nicht synchronisiert (weiteres Gerät, verlorener State-Ordner). Ohne Vergleichsstand ist nicht zu unterscheiden, was am Feld von Hand kam.
+        const link = occurrence ? seriesLink : undefined;
+        const linked = (v: ManagedValues): ManagedValues => (link ? { ...v, series: link } : v);
         const firstSync = existing !== undefined && (prevNote === undefined || prevNote.hash === "");
-        const oldRaw = i.state.objects[hp]?.raw;
-        const previousValues = firstSync && prevNote && oldRaw && oldRaw !== obj.data ? valuesAt(oldRaw, it.recurrenceId) : undefined;
+        const oldRaw = stand?.raw;
+        const previousValues = firstSync && prevNote && oldRaw && oldRaw !== obj.data ? valuesAt(oldRaw, it, from) : undefined;
+        const base = existing && prevNote && !firstSync ? baseOf(hp, stand, prevNote.written, existing, it, from, profile, obj.etag, linked) : undefined;
+        const prevWritten = base?.written ?? prevNote?.written;
+        let moves: ReadonlyMap<string, ServerMove> | undefined;
+        const baseRaw = base?.raw;
+        // Derselbe ETag wie beim Stand der Notiz: am Server hat sich nichts getan. Der Eintrag kommt nur neu, um geschützt zu werden, und sein alter Rohtext kann Klarnamen tragen, wo jetzt Platzhalter stehen.
+        const untouched = baseRaw !== undefined && baseRaw === stand?.raw && stand.etag === obj.etag;
+        const serverMove = baseRaw ? (key: string): ServerMove | undefined => (untouched ? "unchanged" : (moves ??= movesSince(baseRaw, hp, obj.data, it, from, profile)).get(key)) : undefined;
+        let then: Record<string, FmVal> | undefined;
+        const renewed = baseRaw ? (key: string): FmVal | undefined => (then ??= toFrontmatter(linked(valuesAt(baseRaw, it, from, findPlaceholders(baseRaw).length > 0 && i.protectRaw?.has(hp) === true) ?? {}), profile).set)[key] : undefined;
+        const commanded = i.commanded && oldRaw ? new Set([...movesSince(oldRaw, hp, obj.data, it, from, profile)].filter(([, m]) => m !== "unchanged").map(([k]) => k)) : undefined;
+        const newlyShielded = it.shielded === true && baseRaw !== undefined && findPlaceholders(baseRaw).length === 0 && findPlaceholders(i.protectRaw?.get(hp) ?? "").length > 0;
         let pl: NotePlan;
         try {
           pl = planUpsert({
@@ -365,7 +450,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
             uid: it.uid,
             ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}),
             etag: obj.etag,
-            values: occurrence && seriesLink ? { ...it.values, series: seriesLink } : it.values,
+            values: linked(it.values),
             block: it.block,
             path,
             ...(existing ? { existing } : {}),
@@ -375,6 +460,17 @@ export function applyDelta(i: ApplyInput): ApplyResult {
             ...(it.shielded ? { shielded: true } : {}),
             ...(previousValues ? { previousValues } : {}),
             ...(firstSync ? { firstSync } : {}),
+            ...(i.handValues ? { handValues: i.handValues } : {}),
+            ...(commanded ? { commanded } : {}),
+            ...(serverMove ? { serverMove } : {}),
+            ...(renewed ? { renewed } : {}),
+            ...(prevNote?.stamped ? { stamped: prevNote.stamped } : {}),
+            ...(base?.stale ? { stale: base.stale } : {}),
+            ...(newlyShielded ? { newlyShielded } : {}),
+            ...(base?.astray ? { astray: true } : {}),
+            ...(prevNote?.open ? { open: prevNote.open } : {}),
+            ...(prevNote?.unsure ? { unsure: prevNote.unsure } : {}),
+            ...(prevNote?.emptied ? { emptied: prevNote.emptied } : {}),
             ...(it.plain ? { plainValues: occurrence && plainSeriesTitle ? { ...it.plain, series: `[[x|${plainSeriesTitle.replace(/[[\]|]/g, " ")}]]` } : it.plain } : {}),
           });
         } catch (e) {
@@ -390,7 +486,10 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         if (from !== undefined) movedFrom.set(pl, from);
         const written = pl.op === "create" || pl.op === "update" ? pl.written : (pl.op === "skip" && pl.written) || (prevNote?.written ?? {});
         const hash = pl.op === "create" || pl.op === "update" ? pl.hash : (pl.op === "skip" && pl.hash) || (prevNote?.hash ?? "");
-        state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written, hash, notePath: pl.path, ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), ...(occurrence ? { occurrence: true } : {}), at });
+        const { open, unsure } = pl.op === "update" || pl.op === "skip" ? pl : {};
+        const stamped = pl.op === "create" ? pl.stamped : prevNote?.stamped;
+        const emptied = prevNote?.emptied?.filter((k) => frontmatterList(existing?.frontmatter[k]).length === 0 && !(pl.op === "update" && Object.hasOwn(pl.set, k)));
+        state = upsertObject(state, hp, { uid: it.uid, etag: obj.etag, raw: i.protectRaw?.get(hp) ?? obj.data, written, hash, notePath: pl.path, ...(open ? { open } : {}), ...(unsure ? { unsure } : {}), ...(emptied ? { emptied } : {}), ...(stamped ? { stamped } : {}), ...(it.recurrenceId ? { recurrenceId: it.recurrenceId } : {}), ...(occurrence ? { occurrence: true } : {}), at });
         if (from !== undefined) state = withoutNote(state, hp, from);
       }
       // Keine Serie mehr aufgelöst (Schalter aus, Regel entfernt): die Notizen der Vorkommen werden archiviert, sonst blieben sie als „live“ stehen und kein EXDATE erreichte sie.
@@ -432,12 +531,25 @@ export function applyDelta(i: ApplyInput): ApplyResult {
   // Gleiche UID unter neuem href: die Notiz gehört schon dem anderen Objekt. Es kann in diesem Lauf gekommen sein (`taken`) oder in einem früheren, wenn der Server erst jetzt sagt, dass es den alten Pfad nicht
   // mehr gibt. Als Besitzer zählt nur, was er noch nennt (etag im Schnappschuss): ein gewandertes Objekt bleibt im Stand liegen und hielte die Notiz sonst für immer.
   let sameUid: Map<string, string[]> | undefined;
-  const ownedElsewhere = (hp: string, uid: string): ReadonlySet<string> => {
+  const othersOf = (hp: string, uid: string): string[] => {
     if (sameUid === undefined) {
       sameUid = new Map();
       for (const [other, o] of Object.entries(state.objects)) if (i.delta.snapshot.etags[other] !== undefined) sameUid.set(o.uid, [...(sameUid.get(o.uid) ?? []), other]);
     }
-    const others = (sameUid.get(uid) ?? []).filter((other) => other !== hp);
+    return (sameUid.get(uid) ?? []).filter((other) => other !== hp);
+  };
+  /** Führt die Serie unter ihrem neuen Pfad das Vorkommen noch? Dann ist es nicht entfallen, sondern liegt vor dem Zeitraum, und dort hat das neue Objekt keine Notiz dazu. */
+  const occurrencesOf = new Map<string, ReadonlySet<string>>();
+  const goesOn = (hp: string, uid: string, rid: string): boolean => i.expand !== undefined && othersOf(hp, uid).some((other) => {
+    let all = occurrencesOf.get(other);
+    if (all === undefined) {
+      const series = expandSeries(state.objects[other]!.raw, i.expand!.range);
+      occurrencesOf.set(other, (all = typeof series === "object" ? series.all : new Set()));
+    }
+    return all.has(rid);
+  });
+  const ownedElsewhere = (hp: string, uid: string): ReadonlySet<string> => {
+    const others = othersOf(hp, uid);
     return others.length === 0 ? taken : new Set([...taken, ...others.flatMap((other) => Object.values(state.objects[other]?.notes ?? {}).map((n) => n.path))]);
   };
   for (const href of i.delta.deleted) {
@@ -449,7 +561,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
       if (owned.has(n.path)) continue;
       const note = noteOf(os, rid, n.path);
       if (note && (owned.has(note.path) || pastOccurrence(os, rid, note))) continue;
-      if (note) push(removal(i.profile, os, rid, note), hp);
+      if (note) push(os.notes[rid]?.occurrence && goesOn(hp, os.uid, rid) ? planArchive(i.profile, note) : removal(i.profile, os, rid, note), hp);
       else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
     }
     state = removeObject(state, hp);
@@ -477,7 +589,7 @@ export function applyDelta(i: ApplyInput): ApplyResult {
         if (owned.has(n.path)) continue;
         const note = noteOf(os, rid, n.path);
         if (note && (owned.has(note.path) || pastOccurrence(os, rid, note))) continue;
-        if (note) push(removal(i.profile, os, rid, note), hp);
+        if (note) push(os.notes[rid]?.occurrence && goesOn(hp, os.uid, rid) ? planArchive(i.profile, note) : removal(i.profile, os, rid, note), hp);
         else { errors.push({ href, message: `Notiz nicht auffindbar: ${n.path}` }); counts.errors++; }
       }
       state = removeObject(state, hp);
@@ -503,5 +615,5 @@ export function applyDelta(i: ApplyInput): ApplyResult {
     else snapshot.etags[hp] = "*";
   }
   state = withSnapshot(state, snapshot);
-  return { plans, origin, movedFrom, state, errors, counts, retry };
+  return { plans, origin, stateOnly, movedFrom, state, errors, counts, retry };
 }

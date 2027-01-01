@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/pure/note-edit.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Herkunft: vault-rag `src/note_edit.ts` (Welle 34, Minion rag2; Wunsch ans Kit über das Bibliothek-Gate), aufgenommen in Welle 35. Gegenüber der Vorlage geändert, jeweils mit Grund:
 // (1) Ergebnis mit `changed`, `via`, `persisted` und dem gefangenen Fehler (Z5), (2) ein Wurf von `decide` lehnt das Promise ab, auf beiden Wegen (Z6; die Vorlage meldete ihn auf dem
 // Vault-Weg als `not-found`), (3) Optionen statt einer Zahl, mit einsetzbarem Zeitgeber, (4) `swapNote` vergleicht ohne BOM und mit `\r\n` als `\n` und schreibt in den Zeilenenden der Notiz
@@ -55,8 +55,10 @@
 //   meldet `swapNote` `stale`, weil das Verlassen den Text übernimmt.
 //   **Seitenleiste („Dateieigenschaften“):** Steht die Schreibmarke dort im geänderten Feld, wird nichts geschrieben (`busy` mit `NoteFieldError`, Port `heldField`). Verlassen hilft dort nicht: Die Ansicht sichert
 //   über `vault.process` erst nach dem Neubeginn des Schreibers, und Getipptes ging verloren (gemessen in 1.16.2).
-//   Grenze: Wer das Feld dort kurz nach dem Schreiben betritt, bevor die Ansicht den neuen Wert zeigt, holt beim Verlassen den alten zurück, obwohl der Aufrufer Erfolg gemeldet hat (Nachbau: rund 14 ms; im
-//   echten Obsidian nicht gemessen).
+//   Die Ansicht zeigt den neuen Wert erst rund 14 ms nach dem Schreiben, nach einem Stillstand des Fensters später; wer das Feld vorher betritt, holt beim Verlassen den alten zurück (gemessen in 1.16.2: Klick bis
+//   15 ms danach, bei Stillstand jeder Klick währenddessen). Der Aufruf wartet deshalb auf die Zeilen (Port `fieldsShown`, höchstens 50 Blicke im Abstand von 5 ms) und meldet dann `write-failed` mit
+//   `NoteFieldRevertError`: Die Änderung ist geschrieben, das Feld kann sie zurücknehmen. Das ist kein `NoteBusyError`, denn wer den Befehl ungeprüft wiederholt, schreibt Angehängtes doppelt. Wer mit
+//   `persistWaitMs: 0` schreibt, wartet auch hier nicht.
 //
 // `swapNote(ports, path, expected, next, opts?)`: Vergleichen und Tauschen. `next` wird nur geschrieben, wenn die Notiz im Zug des Schreibens noch `expected` trägt.
 // - **Gleicher Stand (S1)** heißt: gleich nach Abzug eines führenden BOM und mit `\r\n` als `\n`. Adapter, Vault und Editor führen BOM und Zeilenenden verschieden; ein Editor liefert LF, die Platte
@@ -129,6 +131,15 @@ export class NoteFieldError extends NoteBusyError {
   constructor(path: string, message = `The cursor is in a property of ${path} that would change; nothing was written. Leave it first, then try again.`) {
     super(path, message);
     this.name = "NoteFieldError";
+  }
+}
+
+/** Geschrieben, aber in der Seitenleiste wurde ein geändertes Eigenschaften-Feld betreten, bevor dort der neue Wert stand (Z13): Beim Verlassen kann der alte zurückkommen. Kein `NoteBusyError` und ohne
+ *  `code` `refused`: Die Notiz ist geändert. */
+export class NoteFieldRevertError extends Error {
+  constructor(readonly path: string, message = `${path} was changed, but a property in the sidebar was entered before it showed the new value, and leaving it can bring the old value back. Check the note before you try again, or something may be written twice.`) {
+    super(message);
+    this.name = "NoteFieldRevertError";
   }
 }
 
@@ -253,11 +264,18 @@ function leaving(ports: WritePorts, path: string, before?: string, after?: strin
   try { return ports.leaveField?.(path, before, after) ?? false; } catch { return false; }
 }
 
+type Held = Extract<EditResult<never>, { kind: "error" }> | null;
+const heldBy = (path: string, message: string | null): Held => (message === null ? null : { kind: "error", reason: "busy", error: new NoteFieldError(path, message) });
+
 /** Hält die Seitenleiste ein Feld fest, das sich ändert (Z13)? Ein Fehler zählt nicht, wie bei `leaving`. */
-function holding(ports: WritePorts, path: string, before: string, after: string): Extract<EditResult<never>, { kind: "error" }> | null {
-  let message: string | null = null;
-  try { message = ports.heldField?.(path, before, after) ?? null; } catch { /* Dann bleibt es bei Obsidians Verhalten. */ }
-  return message === null ? null : { kind: "error", reason: "busy", error: new NoteFieldError(path, message) };
+function holding(ports: WritePorts, path: string, before: string, after: string): Held {
+  try { return heldBy(path, ports.heldField?.(path, before, after) ?? null); } catch { return null; }
+}
+
+/** Unmittelbar vor dem Schreiben gerufen, danach abgewartet: Hat die Person ein geändertes Feld der Seitenleiste betreten, bevor dort der neue Wert stand (Z13)? `null`: Es gibt nichts abzuwarten. */
+function catching(ports: WritePorts, path: string, before: string, after: string, wait: number): Promise<Held> | null {
+  if (!(wait > 0)) return null;
+  try { return ports.fieldsShown?.(path, before, after)?.then((message): Held => (message === null ? null : { kind: "error", reason: "write-failed", error: new NoteFieldRevertError(path, message) }), () => null) ?? null; } catch { return null; }
 }
 
 /** Sichert, was eben in den Editor geschrieben wurde. Wirft nie: Ob der Text auf der Platte steht, sagt danach das Lesen, einen Fehler meldet Obsidian selbst. Wartet höchstens die Frist von `inTime`. */
@@ -311,6 +329,8 @@ async function editIn<T>(ports: WritePorts, path: string, decide: (text: string)
     const held = holding(ports, path, source.text, d.next);
     if (held !== null) return held;
     if (leaving(ports, path, source.text, d.next)) return editIn(ports, path, decide, opts, utf8);
+    const wait = opts.persistWaitMs ?? DEFAULT_PERSIST_WAIT_MS;
+    const shown = catching(ports, path, source.text, d.next, wait);
     try {
       const inView = ports.setText !== undefined && ports.inView?.(path, source.editor) === true;
       replaceDiff(source.editor, source.text, d.next, inView ? FROM_DISK : KEEP_LISTS);
@@ -320,17 +340,19 @@ async function editIn<T>(ports: WritePorts, path: string, decide: (text: string)
         return { kind: "error", reason: "write-failed", error: new NoteAlteredError(path, changed, ports.alteredText?.(path, changed)) };
       }
     } catch (error) { return { kind: "error", reason: "write-failed", error }; }
-    const wait = opts.persistWaitMs ?? DEFAULT_PERSIST_WAIT_MS;
     const saved = saveNow(ports, path, source.editor);
     if (wait > 0) await saved;
     const persisted = await waitPersisted(ports, path, d.next, wait, opts.sleep ?? defaultSleep);
+    const caught = shown === null ? null : await shown;
+    if (caught !== null) return caught;
     return { kind: "done", outcome: d.outcome, changed: true, via: "editor", persisted };
   }
   // `vault.process` darf den Callback wiederholen: jeder Aufruf beginnt von vorn, es zählt der letzte.
   let decision: EditDecision<T> | null = null;
   let changed = false;
   let doubt = false;
-  let held: ReturnType<typeof holding> = null;
+  let held: Held = null;
+  let shown: Promise<Held> | null = null;
   let thrown: { error: unknown } | null = null;
   try {
     await ports.vault.process(path, (current) => {
@@ -346,19 +368,21 @@ async function editIn<T>(ports: WritePorts, path: string, decide: (text: string)
       doubt = changed && !utf8 && current.includes(REPLACED);
       held = changed && decision.next !== null ? holding(ports, path, current, decision.next) : null;
       if (doubt || held !== null) return current;
+      shown = changed && decision.next !== null ? catching(ports, path, current, decision.next, opts.persistWaitMs ?? DEFAULT_PERSIST_WAIT_MS) : null;
       return decision.next ?? current;
     });
   } catch (error) {
     if (thrown !== null) throw (thrown as { error: unknown }).error;
     return { kind: "error", reason: decision === null ? "not-found" : "write-failed", error };
   }
-  const refused = held as ReturnType<typeof holding>;
+  const refused = held as Held;
   if (refused !== null) return refused;
   if (doubt as boolean) return (await foreignBytes(ports, path)) ?? editIn(ports, path, decide, opts, true);
   const last = decision as EditDecision<T> | null;
   // `process` kehrte zurück, ohne den Callback je zu rufen: die Notiz war nicht zu lesen.
   if (last === null) return { kind: "error", reason: "not-found", error: new Error("vault.process did not run") };
-  return { kind: "done", outcome: last.outcome, changed, via: "vault", persisted: true };
+  const waiting = shown as Promise<Held> | null, caught = waiting === null ? null : await waiting;
+  return caught ?? { kind: "done", outcome: last.outcome, changed, via: "vault", persisted: true };
 }
 
 type Swap = "swap" | "same" | "stale";

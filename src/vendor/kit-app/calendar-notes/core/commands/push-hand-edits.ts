@@ -1,7 +1,7 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/commands/push-hand-edits.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { asReadNow } from "../../../../kit/vcard-raw-shape";
 import { scalarToString as str } from "../../../../code-kit/string-list";
-import { fmKeyFor, type FmVal } from "../mirror/profile";
+import { boundKeys, fmKeyFor, type FmVal, type MappingProfile } from "../mirror/profile";
 import { contactValues, toFrontmatter } from "../mirror/fields";
 import { fmEquals } from "../mirror/hash";
 import { frontmatterList, keepUserLinks, wikilinkDate, wikilinkPlainText } from "../../../../kit/frontmatter";
@@ -22,6 +22,23 @@ import { CoreError } from "../errors";
 export interface SkippedField {
   key: string;
   reason: string;
+  /** Ohne diese Angabe: das Feld ist nicht sendbar. `undecided`: welcher Wert gilt, ist offen. `allDay`: eine Seite ganztägig, die andere mit Uhrzeit. */
+  why?: "undecided" | "allDay";
+}
+
+/** Die Fragen und die Felder ungewisser Herkunft aus dem gespeicherten Stand der Notiz. */
+export interface HandMarks {
+  open?: readonly string[];
+  unsure?: readonly string[];
+}
+
+/** Ein Wert ungewisser Herkunft kann ein überholter Serverwert sein. Bei Zeiten zählt auch die offene Frage, und zwar für die ganze Angabe: die Uhrzeit der Notiz
+ *  meint den Stand von vor der Änderung, also vielleicht eine andere Zone. Ein geleertes Feld ist immer die eigene Tat. */
+function undecided(profile: MappingProfile, frontmatter: Record<string, unknown>, keys: string[], marks: HandMarks): string[] {
+  const filled = (k: string): boolean => frontmatterList(frontmatter[k]).length > 0;
+  const bound = profile.kind === "event" ? boundKeys(profile) : [];
+  const timeInDoubt = bound.some((k) => filled(k) && (marks.open?.includes(k) || marks.unsure?.includes(k)));
+  return keys.filter((k) => filled(k) && (marks.unsure?.includes(k) || (timeInDoubt && bound.includes(k))));
 }
 
 export interface PushHandEditsResult {
@@ -76,6 +93,8 @@ function handEditedKeys(frontmatter: Record<string, unknown>, prevWritten: Recor
 
 function planEventHandEdits(ctx: CommandContext, frontmatter: Record<string, unknown>, prevWritten: Record<string, FmVal>, keys: string[], skipped: SkippedField[]): CommandPlan | null {
   const before = ctx.raw;
+  // Geändert würde der erste Eintrag des Objekts, also die ganze Serie samt der Vorkommen, um die es nicht geht.
+  if (frontmatterList(frontmatter[ctx.profile.recurrenceIdField]).length > 0) throw new CoreError("occurrenceNote", "push-hand-edits: the note is one occurrence of a series");
   if (before === undefined) throw new CoreError("noRaw", "push-hand-edits: no raw data available", ["push-hand-edits"]);
   const beforeEv = primaryEvent(parseEvents(before));
   if (!beforeEv) throw new CoreError("noVevent", "push-hand-edits: no VEVENT present");
@@ -95,7 +114,11 @@ function planEventHandEdits(ctx: CommandContext, frontmatter: Record<string, unk
       case "end": times = { ...times, end: str(raw) }; break;
     }
   }
-  if (times) mutations.push({ kind: "times", start: times.start ?? beforeEv.start, end: times.end ?? beforeEv.end, allDay: beforeEv.allDay, tzid: beforeEv.tzid });
+  // Ein Datum ohne Uhrzeit an einem Termin mit Uhrzeit (oder umgekehrt) ergäbe Ende gleich Beginn oder einen kaputten Eintrag.
+  const misfit = (v: string | undefined): boolean => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) !== beforeEv.allDay;
+  if (times && (misfit(times.start) || misfit(times.end))) {
+    for (const sf of ["start", "end"] as const) if (sf in times) skipped.push({ key: fmKeyFor(ctx.profile, sf)!, reason: "all-day on one side only", why: "allDay" });
+  } else if (times) mutations.push({ kind: "times", start: times.start ?? beforeEv.start, end: times.end ?? beforeEv.end, allDay: beforeEv.allDay, tzid: beforeEv.tzid });
   if (mutations.length === 0) return null;
   const newRaw = mutations.reduce((raw, m) => applyMutation(raw, m, { now: ctx.now }), before);
   const afterEv = primaryEvent(parseEvents(newRaw));
@@ -230,11 +253,13 @@ function readNow(ctx: CommandContext, values: Record<string, unknown>): Record<s
   return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, asReadNow(v, server[k])]));
 }
 
-export function planPushHandEdits(ctx: CommandContext, noteValues: Record<string, unknown>, written: Record<string, FmVal>): PushHandEditsResult {
+export function planPushHandEdits(ctx: CommandContext, noteValues: Record<string, unknown>, written: Record<string, FmVal>, marks: HandMarks = {}): PushHandEditsResult {
   const frontmatter = readNow(ctx, noteValues);
   const prevWritten = readNow(ctx, written) as Record<string, FmVal>;
-  const keys = handEditedKeys(frontmatter, prevWritten);
-  const skipped: SkippedField[] = [];
+  const edited = handEditedKeys(frontmatter, prevWritten);
+  const held = undecided(ctx.profile, frontmatter, edited, marks);
+  const keys = edited.filter((k) => !held.includes(k));
+  const skipped: SkippedField[] = held.map((key) => ({ key, reason: "undecided", why: "undecided" }));
   if (keys.length === 0) return { plan: null, skipped };
   let plan: CommandPlan | null;
   if (ctx.profile.kind === "event") plan = planEventHandEdits(ctx, frontmatter, prevWritten, keys, skipped);

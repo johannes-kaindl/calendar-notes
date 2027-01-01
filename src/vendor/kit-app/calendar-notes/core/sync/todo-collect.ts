@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/todo-collect.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/sync/todo-collect.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { FmVal } from "../mirror/profile";
 import { fmEquals } from "../mirror/hash";
 import { keepUserLinks } from "../../../../kit/frontmatter";
@@ -16,6 +16,10 @@ export interface TodoNoteState {
   /** Der zuletzt gesehene Serverstand. Grundlage des Konflikt-Vergleichs. */
   etag?: string;
   collectionId?: string;
+  /** Felder mit offener Entscheidung: den Serverstand hat der Abgleich schon gesehen, entschieden ist noch nichts. */
+  open?: string[];
+  /** Felder, bei denen nicht feststeht, ob der Notizwert von Hand kam oder ein überholter Serverwert ist. */
+  unsure?: string[];
 }
 
 export type TodoGroup = "vault-only" | "new" | "conflict";
@@ -62,7 +66,7 @@ export function classifyTodos(notes: TodoNoteState[], serverEtags: Map<string, s
     }
     if (keys.length === 0) continue; // im Vault unveraendert — nicht unser Fall
     const serverEtag = note.href ? byPath.get(decodePercent(note.href)) : undefined;
-    if (serverEtag !== undefined && serverEtag === note.etag) {
+    if (serverEtag !== undefined && serverEtag === note.etag && !keys.some((k) => note.open?.includes(k) || note.unsure?.includes(k))) {
       out.push({ note, group: "vault-only", changedKeys: keys });
     } else {
       // Abweichendes ODER fehlendes Server-ETag: beide Seiten sind auseinander. Ein fehlender

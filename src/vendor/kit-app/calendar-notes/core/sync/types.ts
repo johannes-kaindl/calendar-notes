@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/sync/types.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { NotePlan } from "../mirror/plan";
 import type { NoteLookup } from "../mirror/apply";
 import type { MappingProfile } from "../mirror/profile";
@@ -25,8 +25,13 @@ export interface Notifier {
   warn(msg: string): void;
   /** Strukturierter Ruf statt eines fertig formatierten Strings: `src/core/**` darf keine
    *  deutschsprachigen Literale enthalten (kein i18n-Import, `check:pure`). Der Aufrufer
-   *  (`plugin-host.ts`) formatiert mit `t("notice.handEdited", count)`. */
-  handEdited(count: number): void;
+   *  (`plugin-host.ts`) formatiert. Genannt werden Notiz und Feldname, nie ein Wert. `undecided`: bei manchen davon steht nicht fest, ob der Wert
+   *  von Hand kam; das Fenster der Entscheidungen führt sie auf. */
+  handEdited(places: { path: string; keys: string[] }[], undecided?: boolean): void;
+  /** Nach einem Neuaufbau unter Pseudonymisierung: von Hand geänderte Felder, die im Klartext stehen bleiben. */
+  handPlain?(places: { path: string; keys: string[] }[]): void;
+  /** Neue offene Entscheidungen (Anzahl der Felder); ein Lauf im Hintergrund meldet nur, das Fenster öffnet der Nutzer. */
+  decisions?(count: number): void;
   /** Einträge, die auf den Pseudonymizer warten: nach jedem Abgleich von Hand, sonst nur, wenn neue dazukamen, denen eine Entscheidung fehlt. */
   waiting?(count: number): void;
 }
@@ -100,6 +105,14 @@ export interface CollectionRunResult {
   newUndecided?: true;
   plainCount?: number;
   handEdited: { path: string; keys: string[] }[];
+  /** Aus `handEdited`: nur Felder, die überschrieben, am Server entfernt oder ohne Vergleichswert behalten wurden. Nur sie werden gemeldet; fehlt es, alle. */
+  handEditedLoud?: { path: string; keys: string[] }[];
+  /** Neue offene Entscheidungen dieses Laufs (Anzahl der Felder); bei einer Vorschau die, die entstünden. */
+  asked?: number;
+  /** Neuaufbau unter Pseudonymisierung: Handwerte, die im Klartext stehen bleiben. */
+  handPlain?: { path: string; keys: string[] }[];
+  /** Unter den gemeldeten Handwerten sind solche ungewisser Herkunft. */
+  undecided?: boolean;
   strategy?: string;
   skippedReason?: "disabled" | "no-secret" | "no-profile" | "busy" | "unsupported-components";
 }

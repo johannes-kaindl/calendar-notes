@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/obsidian/app.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, Plugin, Platform, TFile, type App } from "obsidian";
 import { candidateNotes, countTypeExcluded, matchItemsRevealed, type CandidateNote, type ServerItem } from "../core/adopt/match";
 import { revealText } from "../core/sync/execute";
@@ -18,6 +18,7 @@ import { ensureDefaultCommands } from "../core/commands/registry";
 import type { RunInfo } from "../core/state/collection-state";
 import { createEmitter, type SyncEvents } from "../core/sync/events";
 import { SyncService } from "../core/sync/service";
+import { applyHandDecisions, listHandDecisions } from "../core/sync/hand-decisions";
 import type { CollectionRunResult, SyncDeps } from "../core/sync/types";
 import { STRINGS, t } from "../strings";
 import { initPluginLanguage } from "../../../kit-obsidian/plugin-language";
@@ -25,14 +26,16 @@ import { AdoptionModal, summarizeAdoption } from "./adoption-modal";
 import { countWithheld, createPluginApi } from "./api";
 import { calendarCliActions, cliState } from "./cli";
 import { CommandFlow } from "./command-flow";
+import { DecisionModal } from "./decision-modal";
 import { InviteRouter } from "./invite";
-import { buildSyncDeps, createMailTransportRegistry, type MailTransportRegistry } from "./plugin-host";
+import { buildSyncDeps, createMailTransportRegistry, handEditedText, type MailTransportRegistry } from "./plugin-host";
 import { openPreview } from "./preview-modal";
 import { CalendarNotesSettingTab, type SettingsHost } from "./settings-tab";
 import { accountTransport } from "./transport";
 import { deviceHosts, type DeviceHosts } from "./device-hosts";
 import { noteFields, writeFields } from "./vault-notes";
 import { isHttpsOrLoopbackUrl } from "../../../code-kit/loopback";
+import { actionNotice } from "../../../kit-obsidian/action-notice";
 import { pickItem } from "../../../kit-obsidian/pick-note";
 import { settingsFile } from "../../../kit-obsidian/external-settings";
 import { createDeviceSecrets, type DeviceSecrets, type DeviceSecretStore } from "../../../kit-obsidian/device-secrets";
@@ -51,6 +54,9 @@ type NoteProfileKind = Exclude<ProfileKind, "todo">;
 function toRunInfo(finishedAt: string, r: CollectionRunResult): RunInfo {
   return { at: finishedAt, ok: r.ok, ...(r.error !== undefined ? { error: r.error } : {}), counts: r.counts, ...(r.composition ? { composition: r.composition } : {}) };
 }
+
+/** Lange genug, um den Knopf zu treffen; danach führen Befehl und Einstellungen ins Fenster. */
+const DECISION_NOTICE_MS = 20000;
 
 /** Der Ablauf der App. Die Mitglieder, die `mountCalendarNotes` am Plugin spiegelt (`index.ts`), sind die Naht fuer
  *  Plugin-API, GUI-Smoke und Aufnahme-Treiber. */
@@ -74,6 +80,9 @@ export class CalendarNotesApp {
   settingTab!: CalendarNotesSettingTab;
   private intervalHandle: number | undefined;
   private armedMinutes: number | undefined;
+  private unloaded = false;
+  private readonly decisionNotices = new Map<"asked" | "undecided", Notice>();
+  private decisionModal: DecisionModal | undefined;
   private readonly lastRunCache = new Map<string, RunInfo>();
 
   constructor(readonly plugin: Plugin) {
@@ -116,6 +125,9 @@ export class CalendarNotesApp {
     // nachtraeglich angehaengt (`SyncDeps.events` ist optional) — SyncService/executeCommandPlan
     // lesen denselben Emitter ueber `this.deps`, die Plugin-API abonniert ihn unten.
     this.deps.events = createEmitter<SyncEvents>();
+    this.deps.notify.decisions = (count) => this.announceDecisions("asked", t("notice.decisions", count));
+    const handEdited = this.deps.notify.handEdited.bind(this.deps.notify);
+    this.deps.notify.handEdited = (places, undecided) => (undecided ? this.announceDecisions("undecided", handEditedText(places)) : handEdited(places));
     this.service = new SyncService(this.deps);
     this.mailTransports = createMailTransportRegistry();
     this.inviteRouter = new InviteRouter(() => this.mailTransports.list(), this.app);
@@ -144,6 +156,10 @@ export class CalendarNotesApp {
 
   unload(): void {
     if (this.intervalHandle !== undefined) window.clearInterval(this.intervalHandle);
+    // Die Fragen selbst liegen im gespeicherten Stand und sind nach dem nächsten Laden wieder da.
+    this.unloaded = true;
+    for (const n of this.decisionNotices.values()) n.hide();
+    this.decisionModal?.close();
   }
 
   // ── Settings ─────────────────────────────────────────────────────────────
@@ -230,6 +246,7 @@ export class CalendarNotesApp {
         else this.fireAndForget(this.runAll({ interactive: true }), t("notice.what.sync"));
       },
       preview: () => this.fireAndForget(this.previewSync(), t("notice.what.preview")),
+      decide: () => this.fireAndForget(this.openDecisions(), t("notice.what.decide")),
       status: (collectionId) => ({ lastRun: this.lastRunCache.get(collectionId), running: this.service.isRunning() }),
       rand: () => Math.random(),
       removeState: (source) => this.fireAndForget(this.deps.stateStore.remove(source), t("notice.what.removeState")),
@@ -291,6 +308,7 @@ export class CalendarNotesApp {
     this.plugin.addCommand({ id: "new-event", name: t("cmd.newEvent"), callback: () => this.commandFlow.newEvent() });
     this.plugin.addCommand({ id: "new-contact", name: t("cmd.newContact"), callback: () => this.commandFlow.newContact() });
     this.plugin.addCommand({ id: "undo-last-change", name: t("cmd.undo"), callback: () => this.commandFlow.undoLast() });
+    this.plugin.addCommand({ id: "decide-hand-values", name: t("cmd.decide"), callback: () => this.fireAndForget(this.openDecisions(), t("notice.what.decide")) });
     this.plugin.addCommand({ id: "push-hand-edits", name: t("cmd.pushHandEdits"), callback: () => this.commandFlow.pushHandEdits() });
     this.plugin.addCommand({
       id: "todo-sync",
@@ -310,6 +328,31 @@ export class CalendarNotesApp {
   async runAll(opts?: { interactive?: boolean }): Promise<void> {
     const result = await this.service.runAll(opts?.interactive ? { interactive: true } : undefined);
     this.recordRun(result.finishedAt, result.collections, opts?.interactive === true);
+  }
+
+  // ── Offene Entscheidungen ────────────────────────────────────────────────
+  /** Ein Lauf im Hintergrund meldet nur; das Fenster öffnet der Nutzer. Eine neue Meldung löst die alte derselben Art ab. */
+  private announceDecisions(kind: "asked" | "undecided", text: string): void {
+    if (this.unloaded) return;
+    this.decisionNotices.get(kind)?.hide();
+    this.decisionNotices.set(kind, actionNotice(text, [{ label: t("notice.decisions.open"), run: () => this.fireAndForget(this.openDecisions(), t("notice.what.decide")) }], { duration: DECISION_NOTICE_MS }));
+  }
+
+  async openDecisions(): Promise<void> {
+    const open = await listHandDecisions(this.deps);
+    if (this.unloaded) return;
+    this.decisionModal?.close();
+    if (open.length === 0) {
+      new Notice(t("decide.none"));
+      return;
+    }
+    // Pseudonymisierende Sammlung: der Serverwert trägt Platzhalter; gezeigt wird der Klartext, soweit der Rückweg ihn hergibt.
+    const reveal = (source: string, text: string): string => {
+      const r = revealText(this.deps, this.settings.collections.find((c) => sourceOf(c) === source), text);
+      return r.ok ? r.text : text;
+    };
+    this.decisionModal = new DecisionModal(this.app, open, { apply: (d) => applyHandDecisions(this.deps, d), reveal });
+    this.decisionModal.open();
   }
 
   private async previewSync(): Promise<void> {

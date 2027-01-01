@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/obsidian/settings-tab.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Deklarative Settings — `minAppVersion` liegt über 1.13.0 (manifest.json), deshalb OHNE
 // den zweigleisigen Fallback-Walker (REGISTRY „Zweigleisige deklarative Settings — eine-
 // Wahrheit-Walker" rät ausdrücklich zum Abbau, sobald der deklarative Floor trägt; der Store-Scanner
@@ -21,6 +21,7 @@ import {
 } from "obsidian";
 import type { DiscoveryResult } from "../core/dav/discovery";
 import { defaultTodoProfile, profileTemplates, validateProfile, type MappingProfile, type ProfileTemplate, profileJson } from "../core/mirror/profile";
+import { HAND_VALUE_MODES, type HandValueMode } from "../core/mirror/hand-value";
 import { addressHosts, collectionSupports, effectiveProfile, newId, sourceOf, type Account, type CollectionConfig, type PluginSettings } from "../core/settings";
 import type { RunInfo } from "../core/state/collection-state";
 import { t } from "../strings";
@@ -52,6 +53,8 @@ export interface SettingsHost {
   allowedHosts(account: Account): string[];
   syncNow(collectionId?: string): void;
   preview(): void;
+  /** Öffnet das Fenster der offenen Entscheidungen. */
+  decide(): void;
   status(collectionId: string): { lastRun?: RunInfo; running: boolean };
   rand(): number;
   /** Entfernt den gespeicherten Sync-Zustand einer Sammlung (`state/<source>.json`) —
@@ -658,8 +661,19 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
       { name: t("settings.sync.pastDays"), desc: t("settings.sync.pastDaysDesc"), control: { type: "number", key: "sync.pastDays", min: 0 } },
       { name: t("settings.sync.futureDays"), desc: t("settings.sync.futureDaysDesc"), control: { type: "number", key: "sync.futureDays", min: 0 } },
       { name: t("settings.sync.startupDelaySeconds"), desc: t("settings.sync.startupDelaySecondsDesc"), control: { type: "number", key: "sync.startupDelaySeconds", min: 0 } },
+      { name: t("settings.sync.handValues"), desc: t("settings.sync.handValuesDesc"), render: (setting) => this.renderHandValues(setting) },
     ];
     return { type: "group", items };
+  }
+
+  /** Die drei Stellungen für Handwerte als Segment-Schalter (UI-STANDARD §8), wie „Pseudonymisieren“. */
+  private renderHandValues(setting: Setting): void {
+    buildSegmentedControl<HandValueMode>(setting.controlEl, {
+      options: HAND_VALUE_MODES.map((value) => ({ value, label: t(`settings.sync.handValues.${value}`) })),
+      value: this.host.settings.sync.handValues,
+      ariaLabel: t("settings.sync.handValues"),
+      onChange: (v) => { void this.setControlValue("sync.handValues", v); },
+    });
   }
 
   // ── Aktionen ─────────────────────────────────────────────────────────────
@@ -669,6 +683,7 @@ export class CalendarNotesSettingTab extends PluginSettingTab {
       items: [
         { name: t("settings.actions.preview"), desc: t("settings.actions.previewDesc"), action: () => this.host.preview() },
         { name: t("settings.actions.syncAll"), desc: t("settings.actions.syncAllDesc"), action: () => this.host.syncNow() },
+        { name: t("settings.actions.decide"), desc: t("settings.actions.decideDesc"), action: () => this.host.decide() },
       ],
     };
   }

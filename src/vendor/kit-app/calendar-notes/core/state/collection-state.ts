@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/state/collection-state.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { SyncSnapshot } from "../dav/sync";
 import type { FmVal } from "../mirror/profile";
 
@@ -11,6 +11,17 @@ export interface ObjectNoteState {
   /** Leseweise und Prüfsumme des Rohtexts, mit dem der Eintrag zuletzt aufgenommen wurde (`stampRead`). Steht bei der Notiz, weil ein Gerät mit 0.18.0 am selben Stand `readAs` und Unbekanntes am Objekt fallen
    *  lässt, die Angaben zu einer Notiz aber nur dort ersetzt, wo es selbst etwas aufnimmt. */
   read?: string;
+  /** Offene Entscheidungen: Felder, deren Handwert stehen blieb, obwohl der Server sie geändert hat. Der Serverwert steht in `written` (fehlt er dort, hat der Server
+   *  das Feld entfernt), der Handwert in der Notiz; hier liegt keiner von beiden ein zweites Mal. */
+  open?: string[];
+  /** Felder, deren Notizwert stehen blieb, ohne dass feststeht, ob er von Hand kam oder ein überholter Serverwert ist. */
+  unsure?: string[];
+  /** Von Hand geleerte Angaben, zu denen im Fenster „Notiz behalten“ gewählt wurde: danach fragt niemand noch einmal. */
+  emptied?: string[];
+  /** Die beim Anlegen aus `{now}` und `{today}` der Vorlage eingesetzten Werte. */
+  stamped?: Record<string, FmVal>;
+  /** Der Rohtext ist geschützt, diese Notiz vielleicht noch nicht: Das Ersetzen der Klarnamen (`shieldNotes`) scheiterte oder konnte nicht laufen, der nächste Lauf versucht es wieder. */
+  plain?: true;
 }
 export interface ObjectState {
   uid: string;
@@ -42,7 +53,7 @@ export interface CollectionState {
   /** Objekte (`hrefPath`), die der Import-Filter gerade überspringt, und die Filterwerte, unter denen das gilt. */
   filtered?: string[];
   filterKey?: string;
-  /** Objekte (href-Pfad), deren Neuaufbau am Schreiben gescheitert ist: der nächste Lauf holt sie nach und verschont dabei wie der Neuaufbau. */
+  /** Objekte (href-Pfad), deren Neuaufbau am Schreiben gescheitert ist: der nächste Lauf holt sie nach. */
   rebuildOpen?: string[];
   /** Mit welcher Fassung des Schutzes die vorhandenen Notizen durchgesehen sind (`QUIET_AS`, `quietNotes`). */
   quietAs?: number;
@@ -52,6 +63,10 @@ export interface CollectionState {
   announced?: string[];
   /** Mit welcher Leseweise die Objekte aufgenommen sind (`READ_AS`, `markReread`). */
   readAs?: number;
+  /** Der Text in Verweisen (`hidesCoded`) ist aufgenommen, wie er heute gelesen wird. Ein eigenes Feld statt einer höheren `READ_AS`: Ein zweites Gerät mit 0.18.1 läse sonst nach jedem Wechsel den ganzen Bestand neu. */
+  codedRead?: true;
+  /** Die Notizen, die kein Lauf mehr neu schreibt (vor dem Zeitraum, frühere Vorkommen), sind einmal auf Klarnamen durchgesehen: Bis 0.18.1 ersetzte der Schutz dort nur den gespeicherten Rohtext. */
+  notesShielded?: true;
   /** Zeitraum, für den der Kalender zuletzt gelistet wurde (nur Termine). */
   windowKey?: string;
 }
@@ -61,18 +76,18 @@ export const HISTORY_MAX = 10;
 export const READ_AS = 1;
 
 export function emptyState(source: string): CollectionState {
-  return { version: 1, source, snapshot: { etags: {} }, objects: {}, readAs: READ_AS };
+  return { version: 1, source, snapshot: { etags: {} }, objects: {}, readAs: READ_AS, codedRead: true, notesShielded: true };
 }
 
 export function upsertObject(
   s: CollectionState,
   hrefPath: string,
-  o: { uid: string; etag: string; raw: string; written: Record<string, FmVal>; hash: string; notePath: string; recurrenceId?: string; occurrence?: boolean; at: string },
+  o: { uid: string; etag: string; raw: string; written: Record<string, FmVal>; hash: string; notePath: string; recurrenceId?: string; occurrence?: boolean; open?: string[]; unsure?: string[]; emptied?: string[]; stamped?: Record<string, FmVal>; at: string },
 ): CollectionState {
   const prev = s.objects[hrefPath];
   // Ein Klartext-Stand kommt nicht in den Verlauf.
   const history = prev && prev.etag !== o.etag && !prev.unprotected && !prev.retry ? [{ etag: prev.etag, raw: prev.raw, at: o.at }, ...prev.history].slice(0, HISTORY_MAX) : (prev?.history ?? []);
-  const notes = { ...(prev?.notes ?? {}), [o.recurrenceId ?? ""]: { path: o.notePath, written: { ...o.written }, hash: o.hash, ...(o.occurrence ? { occurrence: true } : {}) } };
+  const notes = { ...(prev?.notes ?? {}), [o.recurrenceId ?? ""]: { path: o.notePath, written: { ...o.written }, hash: o.hash, ...(o.occurrence ? { occurrence: true } : {}), ...(o.open?.length ? { open: [...o.open] } : {}), ...(o.unsure?.length ? { unsure: [...o.unsure] } : {}), ...(o.emptied?.length ? { emptied: [...o.emptied] } : {}), ...(o.stamped ? { stamped: { ...o.stamped } } : {}) } };
   const next: ObjectState = { uid: o.uid, etag: o.etag, raw: o.raw, notes, history };
   return { ...s, objects: { ...s.objects, [hrefPath]: next } };
 }
@@ -100,6 +115,13 @@ interface LegacyObjectState {
   left?: unknown;
 }
 
+function withValidKeys(n: ObjectNoteState): ObjectNoteState {
+  if (!n || typeof n !== "object" || (n.open === undefined && n.unsure === undefined && n.emptied === undefined)) return n;
+  const { open, unsure, emptied, ...rest } = n;
+  const keysOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
+  return { ...rest, ...(keysOf(open).length > 0 ? { open: keysOf(open) } : {}), ...(keysOf(unsure).length > 0 ? { unsure: keysOf(unsure) } : {}), ...(keysOf(emptied).length > 0 ? { emptied: keysOf(emptied) } : {}) };
+}
+
 function migrateObject(o: LegacyObjectState): ObjectState {
   const uid = typeof o.uid === "string" ? o.uid : "";
   const etag = typeof o.etag === "string" ? o.etag : "";
@@ -109,7 +131,7 @@ function migrateObject(o: LegacyObjectState): ObjectState {
   const retry = o.retry === true ? { retry: true as const } : {};
   if (o.notes && typeof o.notes === "object") {
     const left = typeof o.left === "string" ? { left: o.left } : {};
-    return { uid, etag, raw, notes: o.notes, history, ...unprotected, ...retry, ...left };
+    return { uid, etag, raw, notes: Object.fromEntries(Object.entries(o.notes).map(([rid, n]) => [rid, withValidKeys(n)])), history, ...unprotected, ...retry, ...left };
   }
   // altes Schema: notePaths + written + hash galten fuer alle Pfade gemeinsam
   const notePaths = o.notePaths && typeof o.notePaths === "object" ? o.notePaths : {};
@@ -145,6 +167,8 @@ export function parseState(json: unknown, source: string): CollectionState {
     ...(typeof j["expandKey"] === "string" ? { expandKey: j["expandKey"] } : {}),
     ...(Array.isArray(j["announced"]) ? { announced: j["announced"].filter((h): h is string => typeof h === "string") } : {}),
     ...(typeof j["readAs"] === "number" ? { readAs: j["readAs"] } : {}),
+    ...(j["codedRead"] === true ? { codedRead: true as const } : {}),
+    ...(j["notesShielded"] === true ? { notesShielded: true as const } : {}),
     ...(typeof j["windowKey"] === "string" ? { windowKey: j["windowKey"] } : {}),
   };
 }

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/obsidian/plugin-host.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import { Notice, type App } from "obsidian";
 import type { Transport } from "../core/dav/types";
 import type { NoteLookup } from "../core/mirror/apply";
@@ -52,6 +52,9 @@ export function createMailTransportRegistry(): MailTransportRegistry {
   };
 }
 
+/** So viele Notizen nennt die Meldung beim Namen, der Rest steht als Zahl. */
+const HAND_EDITED_SHOWN = 3;
+
 /** `Notice` als `Notifier`: `warn` bekommt keinen eigenen Obsidian-Kanal, zeigt sich also
  *  ebenfalls als Notice (mit "Warnung:"-Präfix, damit sie sich von `info` unterscheidet). */
 function noticeNotifier(): Notifier {
@@ -62,13 +65,25 @@ function noticeNotifier(): Notifier {
     warn(msg: string): void {
       new Notice(`⚠ ${msg}`);
     },
-    handEdited(count: number): void {
-      new Notice(t("notice.handEdited", count));
+    handEdited(places): void {
+      new Notice(handEditedText(places), 10000);
+    },
+    handPlain(places): void {
+      new Notice(handPlacesText("notice.handPlain", places), 10000);
     },
     waiting(count: number): void {
       new Notice(t("notice.waiting", count));
     },
   };
+}
+
+export const handEditedText = (places: { path: string; keys: string[] }[]): string => handPlacesText("notice.handEdited", places);
+
+/** Die ersten Notizen mit Feldnamen, der Rest als Zahl; nie ein Wert. */
+function handPlacesText(key: "notice.handEdited" | "notice.handPlain", places: { path: string; keys: string[] }[]): string {
+  const shown = places.slice(0, HAND_EDITED_SHOWN).map((p) => t("preview.handEdited.item", p.path.split("/").pop()!.replace(/\.md$/, ""), p.keys.join(", ")));
+  const more = places.length > shown.length ? ` ${t("preview.handEdited.more", places.length - shown.length)}` : "";
+  return t(key, places.length, `${shown.join("; ")}${more}`);
 }
 
 /** Baut den E-Mail→Notiz-Index ueber ALLE Sammlungen, deren effektives Profil `kind: "contact"`

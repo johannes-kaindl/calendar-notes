@@ -1,10 +1,10 @@
 {
   "sources": {
     "obsidian-kit": {
-      "ref": "0.173.0"
+      "ref": "0.178.0"
     },
     "code-kit": {
-      "ref": "0.152.0"
+      "ref": "0.153.0"
     }
   },
   "targets": [
@@ -79,7 +79,8 @@
         "word-diff",
         "safe-markdown",
         "diff",
-        "fence-body"
+        "fence-body",
+        "phrase-index"
       ]
     },
     {
@@ -135,12 +136,22 @@
         "editor-write",
         "note-edit",
         "strict-text",
-        "unanswered-status"
+        "unanswered-status",
+        "placeholder-names",
+        "written-value"
       ],
       "rewrite": [
         [
           "../vendor/code-kit/pure/",
           "../code-kit/"
+        ],
+        [
+          "../vendor/code-kit/web/",
+          "../code-kit/"
+        ],
+        [
+          "../obsidian/",
+          "../kit-obsidian/"
         ]
       ]
     },
@@ -197,7 +208,8 @@
         "main-markdown-view",
         "note-flush",
         "note-settled",
-        "write-ports"
+        "write-ports",
+        "action-notice"
       ],
       "rewrite": [
         [
@@ -244,6 +256,10 @@
         [
           "../../obsidian/",
           "../../kit-obsidian/"
+        ],
+        [
+          "../../vendor/code-kit/web/",
+          "../../code-kit/"
         ]
       ]
     },
@@ -263,6 +279,10 @@
         [
           "../../../obsidian/",
           "../../../kit-obsidian/"
+        ],
+        [
+          "../../../vendor/code-kit/web/",
+          "../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -283,6 +303,10 @@
         [
           "../../../../obsidian/",
           "../../../../kit-obsidian/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -303,6 +327,10 @@
         [
           "../../../../obsidian/",
           "../../../../kit-obsidian/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -323,6 +351,10 @@
         [
           "../../../../obsidian/",
           "../../../../kit-obsidian/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -343,6 +375,10 @@
         [
           "../../../../obsidian/",
           "../../../../kit-obsidian/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -363,6 +399,10 @@
         [
           "../../../../obsidian/",
           "../../../../kit-obsidian/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -383,6 +423,10 @@
         [
           "../../../../obsidian/",
           "../../../../kit-obsidian/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -403,6 +447,10 @@
         [
           "../../../../obsidian/",
           "../../../../kit-obsidian/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -423,6 +471,10 @@
         [
           "../../../obsidian/",
           "../../../kit-obsidian/"
+        ],
+        [
+          "../../../vendor/code-kit/web/",
+          "../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"
@@ -443,6 +495,10 @@
         [
           "../../../../obsidian/",
           "../../../../kit-obsidian/"
+        ],
+        [
+          "../../../../vendor/code-kit/web/",
+          "../../../../code-kit/"
         ]
       ],
       "vendorJson": "src/vendor/kit-app/calendar-notes"

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/core/transform/protect-data.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/core/transform/protect-data.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Termin und Kontakt gehen durch den Pseudonymizer, bevor aus ihnen Werte, Block, Dateiname und Prüfsumme werden (Welle 48, p-cal; Spec `2026-12-17-pseudonymisieren-design`).
 //
 // Rein: der Port `(req) => Promise<PortOutcome>` kommt hinein, die obsidian-Schicht bindet ihn an `pseudonymizeFor(app, mode, req)` (Kit, `obsidian/pseudonymizer-call`). Der Schalter
@@ -40,7 +40,7 @@ function addSlot(slots: Slot[], id: string, kind: Slot["kind"], value: string | 
 type Hider = ReturnType<typeof markupHider>;
 const addName = (slots: Slot[], hider: Hider, id: string, value: string | undefined, set: (v: string) => void): void => { addSlot(slots, id, "line", value === undefined ? undefined : hider.hide(value), (v) => { set(hider.show(v)); }); };
 
-function eventSlots(e: EventData, slots: Slot[], entities: TransformEntity[], hider: Hider): void {
+function eventSlots(e: EventData, slots: Slot[], hider: Hider): void {
   addSlot(slots, "summary", "line", e.summary, (v) => { e.summary = v; });
   addSlot(slots, "description", "text", e.description, (v) => { e.description = v; });
   addSlot(slots, "location", "line", e.location, (v) => { e.location = v; });
@@ -49,13 +49,11 @@ function eventSlots(e: EventData, slots: Slot[], entities: TransformEntity[], hi
   for (const { label, a } of people) {
     addName(slots, hider, `${label}.name`, a.name, (v) => { a.name = v; });
     addSlot(slots, `${label}.email`, "line", a.email, (v) => { a.email = v; });
-    const ent: TransformEntity = {};
-    if (a.name) ent.name = a.name;
-    if (a.email) ent.email = a.email;
-    if (ent.name !== undefined || ent.email !== undefined) entities.push(ent);
-    if (a.name) entities.push(...nameVariants(a.name));
   }
 }
+/** Name und Adresse zusammen, danach der Name, wie er im Fließtext anders steht. */
+const personOf = (name: string | undefined, email: string | undefined): TransformEntity[] => (name || email ? [{ ...(name ? { name } : {}), ...(email ? { email } : {}) }] : []);
+const eventPeople = (e: EventData): TransformEntity[] => [...e.attendees, ...(e.organizer ? [e.organizer] : [])].flatMap((a) => [...personOf(a.name, a.email), ...(a.name ? nameVariants(a.name) : [])]);
 
 const ADR_PARTS = ["street", "city", "zip", "region", "country", "pobox", "ext"] as const;
 /** Die Teile einer Anschrift in lesbarer Reihenfolge, PLZ und Ort zusammen (wie `shapeAdr` im Rohtext). */
@@ -95,7 +93,7 @@ function relatedNames(raw: string): string[] {
 
 const N_PARTS = ["family", "given", "additional", "prefix", "suffix"] as const;
 
-function contactSlots(c: ContactData, slots: Slot[], entities: TransformEntity[], hider: Hider): void {
+function contactSlots(c: ContactData, slots: Slot[], hider: Hider): void {
   addName(slots, hider, "fn", c.fn, (v) => { c.fn = v; });
   if (c.n) { const n = c.n; for (const k of N_PARTS) addName(slots, hider, `n.${k}`, n[k], (v) => { n[k] = v; }); }
   addName(slots, hider, "nickname", c.nickname, (v) => { c.nickname = v; });
@@ -110,15 +108,13 @@ function contactSlots(c: ContactData, slots: Slot[], entities: TransformEntity[]
   // Ein Geburtsdatum erkennt die Erkennung nicht und kein Platzhalter bildet ein Datum ab: die Notiz zeigt es im geschützten Modus nicht. Im Rohtext (Zustand) bleibt es, sonst löschte ein Zurückschreiben es beim Anbieter; offen, Task Reste.
   delete c.bday;
   addSlot(slots, "note", "text", c.note, (v) => { c.note = v; });
-  const ent: TransformEntity = {};
-  if (c.fn) ent.name = c.fn;
-  const mail = c.emails[0]?.value;
-  if (mail) ent.email = mail;
-  if (ent.name !== undefined || ent.email !== undefined) entities.push(ent);
-  // Im Rohtext steht der Name auch gegliedert (`N:Familie;Vorname;;;`), dort fände die Erkennung „Anna Muster“ nicht: seine Teile und der Spitzname gehen als eigene bekannte Namen mit.
-  for (const part of [c.n?.given, c.n?.family, c.n?.additional, c.nickname]) if (part && part !== c.fn) entities.push({ name: part }, ...nameVariants(part));
-  if (c.fn) entities.push(...nameVariants(c.fn));
 }
+// Im Rohtext steht der Name auch gegliedert (`N:Familie;Vorname;;;`), dort fände die Erkennung „Anna Muster“ nicht: seine Teile und der Spitzname gehen als eigene bekannte Namen mit.
+const contactPeople = (c: ContactData): TransformEntity[] => [
+  ...personOf(c.fn, c.emails[0]?.value),
+  ...[c.n?.given, c.n?.family, c.n?.additional, c.nickname].flatMap((part) => (part && part !== c.fn ? [{ name: part }, ...nameVariants(part)] : [])),
+  ...(c.fn ? nameVariants(c.fn) : []),
+];
 
 /** Die Namen der Teilnehmenden so, wie sie im Rohtext stehen, wörtlich und mit echten Umbrüchen (`openBreaks`): In einem Parameter maskiert der Rückstrich nichts, `ical.js` liest `CN="A\; B"` aber als „A; B“. Im Titel
  *  kann beides stehen. */
@@ -238,6 +234,7 @@ async function keepBreaks(req: TransformRequest, values: Map<string, string>, po
   return undefined;
 }
 
+const CHANGED = "The pseudonymizer changed the lines of the stored text.";
 const GONE = "The pseudonymizer was no longer ready for the second request.";
 type Answer = { kind: "values"; values: Map<string, string> } | { kind: "plain" } | Extract<ProtectOutcome, { kind: "wait" | "error" }>;
 
@@ -265,38 +262,43 @@ export type ProtectObjectOutcome =
   | { kind: "wait"; reason: string; message: string }
   | { kind: "error"; reason: string; message: string };
 
-/** Schickt ein ganzes Objekt (alle Notizen eines Termins samt Ausnahmen, oder einen Kontakt) und optional dessen Rohtext in EINER Anfrage durch den Pseudonymizer: ein Prüffenster, eine Entscheidung.
- *  Der Rohtext geht entfaltet mit (`unfoldLines`) und in Teilen (`splitRaw`: eine Beschreibung mit offenem Codeblock versteckte sonst die Teilnehmenden dahinter; Felder mit maskierten Trennzeichen dazu in ihren Stücken; nur wenn Stück und Zeile beide etwas trugen, folgt eine zweite Anfrage), die UIDs stehen in `keep` (eine UID wie `x@example.org` sähe sonst wie eine Adresse aus). `data` bleibt unverändert. */
-export async function protectObject(kind: ProtectKind, items: (ContactData | EventData)[], raw: string | undefined, port: ProtectPort, opts: { documentKey: string; interactive: boolean; title?: string }): Promise<ProtectObjectOutcome> {
-  const copies = items.map((d) => structuredClone(d));
-  const slots: Slot[] = [];
-  const entities: TransformEntity[] = [];
-  const hider = markupHider([raw ?? "", JSON.stringify(items)]);
-  copies.forEach((copy, k) => {
-    const mine: Slot[] = [];
-    if (kind === "event") eventSlots(copy as EventData, mine, entities, hider);
-    else contactSlots(copy as ContactData, mine, entities, hider);
-    for (const sl of mine) slots.push({ ...sl, id: `${String(k)}:${sl.id}` });
-  });
-  const rawText = raw === undefined ? undefined : hider.hideInNames(shapeAdr(unfoldLines(raw)));
-  if (kind === "contact" && raw !== undefined) {
-    for (const n of relatedNames(raw)) { entities.push({ name: n }); entities.push(...nameVariants(n)); }
-    for (const n of socialHandles(raw)) entities.push({ name: n });
-  }
-  if (kind === "event" && raw !== undefined) for (const name of writtenNames(raw)) entities.push({ name }, ...nameVariants(name));
+/** Die Personen, die ein Objekt selbst nennt (Teilnehmende, der Kontakt, seine Angehörigen und Profile), als bekannte Namen für die Erkennung. */
+export function peopleIn(kind: ProtectKind, items: readonly (ContactData | EventData)[], raw: string | undefined): TransformEntity[] {
+  const named = items.flatMap((d) => (kind === "event" ? eventPeople(d as EventData) : contactPeople(d as ContactData)));
+  const more = raw === undefined ? [] : kind === "event" ? writtenNames(raw) : relatedNames(raw);
+  const all: TransformEntity[] = [...named, ...more.flatMap((name) => [{ name }, ...nameVariants(name)]), ...(raw !== undefined && kind === "contact" ? socialHandles(raw).map((name) => ({ name })) : [])];
   // Ein schon ersetzter Text (Neuaufbau eines gespeicherten Standes) nennt Platzhalter als Namen; als bekannte Namen gemeldet gälten sie als neue Werte, die eine Entscheidung brauchen.
   const fresh = (v: string): boolean => v !== "" && findPlaceholders(v).length === 0;
-  const people = entities.flatMap((e): TransformEntity[] => {
+  return all.flatMap((e): TransformEntity[] => {
     const name = knownName(e.name ?? "");
     const email = e.email ?? "";
     return fresh(name) || fresh(email) ? [{ ...(fresh(name) ? { name } : {}), ...(fresh(email) ? { email } : {}) }] : [];
   });
+}
+
+/** Schickt ein ganzes Objekt (alle Notizen eines Termins samt Ausnahmen, oder einen Kontakt) und optional dessen Rohtext in EINER Anfrage durch den Pseudonymizer: ein Prüffenster, eine Entscheidung.
+ *  Der Rohtext geht entfaltet mit (`unfoldLines`) und in Teilen (`splitRaw`: eine Beschreibung mit offenem Codeblock versteckte sonst die Teilnehmenden dahinter; Felder mit maskierten Trennzeichen dazu in ihren Stücken; nur wenn Stück und Zeile beide etwas trugen, folgt eine zweite Anfrage), die UIDs stehen in `keep` (eine UID wie `x@example.org` sähe sonst wie eine Adresse aus). `data` bleibt unverändert. */
+export async function protectObject(kind: ProtectKind, items: (ContactData | EventData)[], raw: string | undefined, port: ProtectPort, opts: { documentKey: string; interactive: boolean; title?: string; others?: (text: string) => TransformEntity[] }): Promise<ProtectObjectOutcome> {
+  const copies = items.map((d) => structuredClone(d));
+  const slots: Slot[] = [];
+  const hider = markupHider([raw ?? "", JSON.stringify(items)]);
+  copies.forEach((copy, k) => {
+    const mine: Slot[] = [];
+    if (kind === "event") eventSlots(copy as EventData, mine, hider);
+    else contactSlots(copy as ContactData, mine, hider);
+    for (const sl of mine) slots.push({ ...sl, id: `${String(k)}:${sl.id}` });
+  });
+  const rawText = raw === undefined ? undefined : hider.hideInNames(shapeAdr(unfoldLines(raw)));
   if (slots.length === 0 && (rawText === undefined || rawText === "")) return { kind: "data", items };
 
   const parts: TransformPart[] = slots.map((s) => ({ id: s.id, kind: s.kind, value: s.value }));
   const split = rawText === undefined || rawText === "" ? undefined : splitRaw(rawText);
   const sent = (list: readonly RawPart[]): TransformPart[] => list.flatMap((p) => (p.value === "" ? [] : [{ id: p.id, kind: "text" as const, value: p.value }]));
   parts.push(...sent(split?.parts ?? []));
+  const own = peopleIn(kind, items, raw);
+  const known = new Set(own.flatMap((e) => [e.name, e.email]));
+  // `\\n` steht im Rohtext für einen Umbruch und hinge sonst am nächsten Wort.
+  const people = [...own, ...(opts.others?.(parts.map((p) => p.value.replace(/\\[nN]/g, " ")).join("\n")) ?? []).filter((e) => !known.has(e.name ?? e.email))];
   const keep = [...new Set(items.map((d) => d.uid).filter((u) => u !== ""))];
   const req: TransformRequest = {
     caller: PROTECT_CALLER, documentKey: opts.documentKey, interactive: opts.interactive,
@@ -308,11 +310,12 @@ export async function protectObject(kind: ProtectKind, items: (ContactData | Eve
   let nextRaw: string | undefined;
   if (split !== undefined) {
     const lines = split.join((id) => first.values.get(id) ?? "");
-    if (lines === undefined) return { kind: "error", reason: "incomplete", message: "The pseudonymizer changed the lines of the stored text." };
+    if (lines === undefined) return { kind: "error", reason: "incomplete", message: CHANGED };
     const second = lines.parts.length === 0 ? undefined : await ask({ ...req, parts: sent(lines.parts) }, port);
     if (second?.kind === "plain") return { kind: "wait", reason: "not-ready", message: GONE };
     if (second !== undefined && second.kind !== "values") return second;
     nextRaw = lines.join((id) => second?.values.get(id) ?? "");
+    if (nextRaw === undefined) return { kind: "error", reason: "incomplete", message: CHANGED };
   }
   for (const s of slots) s.set(first.values.get(s.id) as string);
   return { kind: "data", items: copies, ...(nextRaw !== undefined ? { raw: hider.show(nextRaw) } : {}) };

@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/apps/calendar-notes/obsidian/device-hosts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/apps/calendar-notes/obsidian/device-hosts.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 // Welche Server das Passwort eines Kontos auf DIESEM Gerät bekommen darf. `account.hosts` wandert mit `data.json` und wird aus den Sammlungen abgeleitet, wenn eine Datei das Feld nicht trägt.
 // Hier zählt deshalb nur, was dieses Gerät beim ersten Sehen des Kontos vorfand und was es selbst geprüft hat. Was später in der Datei dazukommt, nimmt erst „Verbindung prüfen“ auf.
 // Der Vermerk gilt je Server der Kontoadresse: Kehrt eine frühere zurück, gilt ihrer wieder; für eine neue gilt nur ihr eigener Server. Festgehalten wird erst, wenn hier ein Passwort liegt:

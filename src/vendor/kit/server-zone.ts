@@ -1,4 +1,4 @@
-// vendored from obsidian-kit@0.173.0, src/pure/server-zone.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
+// vendored from obsidian-kit@0.178.0, src/pure/server-zone.ts — do not hand-edit; re-vendor via tools/sync-kit.sh
 import type { ZoneMarkers } from "../code-kit/marker-zone";
 import { neutralizeRemoteResources } from "../code-kit/safe-markdown";
 import { quietZone, quietZoneBlock } from "./quiet-fields";
