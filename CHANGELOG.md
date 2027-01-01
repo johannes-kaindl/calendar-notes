@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.20.0] — 2027-01-01
+
 ### Added
 
 - New setting “Values changed by hand” with “Ask” (default), “Note stays” and “Server wins”. With “Ask” your value stays; a notice and the command “Decide on values changed on both sides” let you choose per field. A field that the server did not change is never overwritten.
